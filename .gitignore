@@ -9,6 +9,7 @@ launcher/tls-key.pem
 apps/server/prisma/dev.db
 apps/server/prisma/*.bak-*
 apps/server/data-export/
+apps/server/backups/
 .DS_Store
 
 # Claude Code local/machine-specific state — not meant to be shared.

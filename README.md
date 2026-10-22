@@ -106,6 +106,29 @@ load that button from in the first place. The control server solves that by bein
   which would silently take down the one thing that's supposed to always be reachable.
 - Same instructions live in-app under **Settings → Read Me**.
 
+### Backups
+
+`apps/server/scripts/backup-db.ps1` runs `pg_dump` against the live Postgres database (reads
+`DATABASE_URL` straight out of `apps/server/.env`, so there's no password duplicated anywhere else)
+and writes a timestamped, compressed, `pg_restore`-able dump to `apps/server/backups/` (gitignored).
+It also deletes anything older than 14 days on each run, so the folder doesn't grow forever.
+
+- Registered as a Windows scheduled task, **"GymTracker DB Backup"**, daily at 03:30 (`-StartWhenAvailable`,
+  so it still runs shortly after if the laptop's asleep/off at that time). Recreate it with:
+  ```powershell
+  $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument '-ExecutionPolicy Bypass -File "<repo path>\apps\server\scripts\backup-db.ps1"'
+  $trigger = New-ScheduledTaskTrigger -Daily -At 3:30AM
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopOnIdleEnd -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+  Register-ScheduledTask -TaskName "GymTracker DB Backup" -Action $action -Trigger $trigger -Settings $settings -Description "Daily pg_dump of the gymtracker Postgres database, 14-day retention." -RunLevel Limited
+  ```
+- `apps/server/backups/` lives inside the OneDrive-synced project folder on purpose — every dump gets
+  an automatic offsite copy for free, with no extra setup, which is the actual point of a backup (a
+  laptop-local-only backup doesn't protect against the laptop itself failing).
+- To restore: `pg_restore -h 127.0.0.1 -U gym -d gymtracker --clean --if-exists <dump file>` (stop the
+  app server first so nothing's writing to the DB mid-restore).
+- Run it manually any time with `powershell -ExecutionPolicy Bypass -File apps\server\scripts\backup-db.ps1`,
+  or trigger the scheduled task on demand with `Start-ScheduledTask -TaskName "GymTracker DB Backup"`.
+
 ### Login / logout
 
 There's still only one local user (`getDefaultUser()` — see below), so "login" is a single shared
