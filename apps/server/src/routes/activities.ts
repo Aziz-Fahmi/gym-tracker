@@ -91,12 +91,15 @@ activitiesRouter.post(
       return res.status(409).json({ error: `An activity named "${name.trim()}" already exists` });
     }
 
-    const persistedUrls = imageUrls?.length ? imageUrls.map((u) => persistDataUrl(user.id, u) as string) : null;
+    const persistedUrls = imageUrls?.length
+      ? await Promise.all(imageUrls.map((u) => persistDataUrl(user.id, u) as Promise<string>))
+      : null;
+    const persistedImageUrl = persistedUrls?.length ? persistedUrls[0] : (await persistDataUrl(user.id, imageUrl)) ?? null;
     const activity = await prisma.activity.create({
       data: {
         name: name.trim(),
         icon: icon ?? null,
-        imageUrl: persistedUrls?.length ? persistedUrls[0] : persistDataUrl(user.id, imageUrl) ?? null,
+        imageUrl: persistedImageUrl,
         imageUrls: persistedUrls?.length ? JSON.stringify(persistedUrls) : null,
         hasDistance: hasDistance ?? true,
         isCustom: true,
@@ -136,13 +139,18 @@ activitiesRouter.patch(
       }
     }
 
-    const persistedUrls = imageUrls !== undefined && imageUrls?.length ? imageUrls.map((u) => persistDataUrl(user.id, u) as string) : imageUrls;
+    const persistedUrls =
+      imageUrls !== undefined && imageUrls?.length
+        ? await Promise.all(imageUrls.map((u) => persistDataUrl(user.id, u) as Promise<string>))
+        : imageUrls;
+    const persistedImageUrl =
+      persistedUrls !== undefined ? (persistedUrls?.length ? persistedUrls[0] : null) : await persistDataUrl(user.id, imageUrl);
     const activity = await prisma.activity.update({
       where: { id: req.params.id },
       data: {
         name: name?.trim(),
         icon,
-        imageUrl: persistedUrls !== undefined ? (persistedUrls?.length ? persistedUrls[0] : null) : persistDataUrl(user.id, imageUrl),
+        imageUrl: persistedImageUrl,
         imageUrls: persistedUrls !== undefined ? (persistedUrls?.length ? JSON.stringify(persistedUrls) : null) : undefined,
         hasDistance,
       },

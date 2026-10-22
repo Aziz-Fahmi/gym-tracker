@@ -116,6 +116,7 @@ userRouter.patch(
       }
     }
 
+    const persistedPictureUrl = await persistDataUrl(user.id, pictureUrl);
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: {
@@ -126,7 +127,7 @@ userRouter.patch(
         sex,
         birthday: birthday === undefined ? undefined : birthday ? new Date(birthday) : null,
         heightCm,
-        pictureUrl: persistDataUrl(user.id, pictureUrl),
+        pictureUrl: persistedPictureUrl,
         unit,
         distanceUnit,
         lengthUnit,

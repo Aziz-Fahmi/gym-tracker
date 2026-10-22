@@ -13,7 +13,7 @@ async function main() {
 
   const users = await prisma.user.findMany({ where: { pictureUrl: { startsWith: "data:" } } });
   for (const u of users) {
-    const pictureUrl = persistDataUrl(u.id, u.pictureUrl);
+    const pictureUrl = await persistDataUrl(u.id, u.pictureUrl);
     await prisma.user.update({ where: { id: u.id }, data: { pictureUrl } });
     migrated++;
   }
@@ -21,7 +21,7 @@ async function main() {
 
   const sessions = await prisma.workoutSession.findMany({ where: { mediaUrl: { startsWith: "data:" } } });
   for (const s of sessions) {
-    const mediaUrl = persistDataUrl(s.userId, s.mediaUrl);
+    const mediaUrl = await persistDataUrl(s.userId, s.mediaUrl);
     await prisma.workoutSession.update({ where: { id: s.id }, data: { mediaUrl } });
     migrated++;
   }
@@ -29,7 +29,7 @@ async function main() {
 
   const bodyMetrics = await prisma.bodyMetricLog.findMany({ where: { imageUrl: { startsWith: "data:" } } });
   for (const b of bodyMetrics) {
-    const imageUrl = persistDataUrl(b.userId, b.imageUrl);
+    const imageUrl = await persistDataUrl(b.userId, b.imageUrl);
     await prisma.bodyMetricLog.update({ where: { id: b.id }, data: { imageUrl } });
     migrated++;
   }
@@ -43,8 +43,8 @@ async function main() {
   for (const a of activities) {
     const bucket = a.createdById ?? "shared";
     const urls: string[] | null = a.imageUrls ? JSON.parse(a.imageUrls) : null;
-    const persistedUrls = urls?.map((u) => persistDataUrl(bucket, u) as string) ?? null;
-    const imageUrl = persistedUrls?.length ? persistedUrls[0] : persistDataUrl(bucket, a.imageUrl);
+    const persistedUrls = urls ? await Promise.all(urls.map((u) => persistDataUrl(bucket, u) as Promise<string>)) : null;
+    const imageUrl = persistedUrls?.length ? persistedUrls[0] : await persistDataUrl(bucket, a.imageUrl);
     await prisma.activity.update({
       where: { id: a.id },
       data: { imageUrl, imageUrls: persistedUrls ? JSON.stringify(persistedUrls) : a.imageUrls },
@@ -56,11 +56,22 @@ async function main() {
   const activityLogs = await prisma.activityLog.findMany({ where: { media: { contains: "data:" } } });
   for (const log of activityLogs) {
     const items: Array<{ url: string; type: string }> = log.media ? JSON.parse(log.media) : [];
-    const persisted = items.map((m) => ({ ...m, url: persistDataUrl(log.userId, m.url) as string }));
+    const persisted = await Promise.all(items.map(async (m) => ({ ...m, url: (await persistDataUrl(log.userId, m.url)) as string })));
     await prisma.activityLog.update({ where: { id: log.id }, data: { media: JSON.stringify(persisted) } });
     migrated++;
   }
   console.log(`ActivityLog.media: ${activityLogs.length} migrated`);
+
+  // Shared exercise library images (same persistDataUrl() call, same data:
+  // URL hazard — custom exercises carry a photo too).
+  const exercises = await prisma.exercise.findMany({ where: { imageUrl: { startsWith: "data:" } } });
+  for (const e of exercises) {
+    const bucket = e.createdById ?? "shared";
+    const imageUrl = await persistDataUrl(bucket, e.imageUrl);
+    await prisma.exercise.update({ where: { id: e.id }, data: { imageUrl } });
+    migrated++;
+  }
+  console.log(`Exercise.imageUrl: ${exercises.length} migrated`);
 
   console.log(`Done. ${migrated} rows touched.`);
 }

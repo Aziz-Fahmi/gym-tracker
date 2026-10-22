@@ -21,7 +21,8 @@
     "import:exercise-dataset": "tsx scripts/import-exercises.ts",
     "setup:exercises": "npm run fetch:exercise-dataset && npm run import:exercise-dataset",
     "star:top-exercises": "tsx scripts/star-top-exercises.ts",
-    "backfill:xp": "tsx scripts/backfill-xp.ts"
+    "backfill:xp": "tsx scripts/backfill-xp.ts",
+    "migrate:media": "tsx scripts/migrate-media-to-disk.ts"
   },
   "dependencies": {
     "@gym-tracker/shared": "0.1.0",
@@ -29,7 +30,8 @@
     "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
-    "express": "^4.21.0"
+    "express": "^4.21.0",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

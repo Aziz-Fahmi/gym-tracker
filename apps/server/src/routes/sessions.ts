@@ -315,8 +315,13 @@ sessionsRouter.patch(
     // last photo" the same as "didn't touch media", silently keeping the old
     // photo in the DB despite the client showing it gone.
     const persistedMedia =
-      media !== undefined ? (media ? media.map((item) => ({ url: persistDataUrl(user.id, item.url) as string, type: item.type })) : []) : undefined;
+      media !== undefined
+        ? media
+          ? await Promise.all(media.map(async (item) => ({ url: (await persistDataUrl(user.id, item.url)) as string, type: item.type })))
+          : []
+        : undefined;
     const cover = persistedMedia !== undefined ? persistedMedia[0] ?? null : undefined;
+    const persistedMediaUrl = persistedMedia !== undefined ? cover?.url ?? null : await persistDataUrl(user.id, mediaUrl);
 
     const session = await prisma.workoutSession.update({
       where: { id: req.params.id },
@@ -324,7 +329,7 @@ sessionsRouter.patch(
         notes,
         status,
         name,
-        mediaUrl: persistedMedia !== undefined ? cover?.url ?? null : persistDataUrl(user.id, mediaUrl),
+        mediaUrl: persistedMediaUrl,
         mediaType: persistedMedia !== undefined ? cover?.type ?? null : mediaType,
         media: persistedMedia !== undefined ? (persistedMedia.length ? JSON.stringify(persistedMedia) : null) : undefined,
         date: date ? new Date(date) : undefined,

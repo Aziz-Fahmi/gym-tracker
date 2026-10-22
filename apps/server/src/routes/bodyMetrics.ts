@@ -48,7 +48,7 @@ bodyMetricsRouter.post(
       weight: weight ?? null,
       bodyFatPct: bodyFatPct ?? null,
       measurements: measurements ? JSON.stringify(measurements) : null,
-      imageUrl: persistDataUrl(user.id, imageUrl) ?? null,
+      imageUrl: (await persistDataUrl(user.id, imageUrl)) ?? null,
     };
     let log;
     if (id) {
@@ -95,7 +95,7 @@ bodyMetricsRouter.patch(
         bodyFatPct,
         measurements:
           measurements === undefined ? undefined : measurements ? JSON.stringify(measurements) : null,
-        imageUrl: persistDataUrl(user.id, imageUrl),
+        imageUrl: await persistDataUrl(user.id, imageUrl),
       },
     });
 

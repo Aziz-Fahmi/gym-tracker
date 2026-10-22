@@ -184,7 +184,7 @@ exercisesRouter.post(
         muscleGroups: JSON.stringify(muscleGroups),
         equipment: equipment ?? null,
         isTimed: isTimed ?? false,
-        imageUrl: persistDataUrl(user.id, imageUrl) ?? null,
+        imageUrl: (await persistDataUrl(user.id, imageUrl)) ?? null,
         isCustom: true,
         createdById: user.id,
       },
@@ -233,7 +233,7 @@ exercisesRouter.patch(
         muscleGroups: muscleGroups ? JSON.stringify(muscleGroups) : undefined,
         equipment: equipment === undefined ? undefined : equipment,
         isTimed,
-        imageUrl: persistDataUrl(user.id, imageUrl),
+        imageUrl: await persistDataUrl(user.id, imageUrl),
       },
     });
 

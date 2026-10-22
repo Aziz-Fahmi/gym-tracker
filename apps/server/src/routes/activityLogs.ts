@@ -145,6 +145,13 @@ activityLogsRouter.patch(
       }
     }
 
+    const persistedMedia =
+      media !== undefined
+        ? media?.length
+          ? await Promise.all(media.map(async (m) => ({ ...m, url: (await persistDataUrl(user.id, m.url)) as string })))
+          : null
+        : undefined;
+
     const log = await prisma.activityLog.update({
       where: { id: req.params.id },
       data: {
@@ -156,12 +163,7 @@ activityLogsRouter.patch(
         targetDurationSec,
         date: date ? new Date(date) : undefined,
         finishedAt: finishedAtUpdate,
-        media:
-          media !== undefined
-            ? media?.length
-              ? JSON.stringify(media.map((m) => ({ ...m, url: persistDataUrl(user.id, m.url) as string })))
-              : null
-            : undefined,
+        media: persistedMedia !== undefined ? (persistedMedia?.length ? JSON.stringify(persistedMedia) : null) : undefined,
       },
       include: logInclude,
     });
