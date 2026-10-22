@@ -1,52 +1,61 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { HashRouter, Route, Routes } from "react-router-dom";
 import { getAuthStatus, getUser } from "./api";
 import { applyAppTheme } from "./components/cardColors";
 import { SplashScreen } from "./components/SplashScreen";
 import Login from "./pages/Login";
 import Onboarding from "./pages/Onboarding";
-import Home from "./pages/Home";
-import GoalNudge from "./pages/GoalNudge";
-import WorkoutHub from "./pages/WorkoutHub";
-import StartWorkout from "./pages/StartWorkout";
-import RoutinesManage from "./pages/RoutinesManage";
-import ActivitiesPicker from "./pages/ActivitiesPicker";
-import ExerciseLibraryPage from "./pages/ExerciseLibraryPage";
-import ExerciseDetail from "./pages/ExerciseDetail";
-import ExercisePickerPage from "./pages/ExercisePickerPage";
-import AddActivityPickerPage from "./pages/AddActivityPickerPage";
-import ExploreProgramDetail from "./pages/ExploreProgramDetail";
-import ExplorePage from "./pages/ExplorePage";
-import ProgramGenerator from "./pages/ProgramGenerator";
-import BlockBuilder from "./pages/BlockBuilder";
-import PowerSplitHub from "./pages/PowerSplitHub";
-import PowerSplitBlockPage from "./pages/PowerSplitBlock";
-import WorkoutBuilderPage from "./pages/WorkoutBuilderPage";
-import MuscleNewWorkoutPage from "./pages/MuscleNewWorkoutPage";
-import MuscleAppendPage from "./pages/MuscleAppendPage";
-import Profile from "./pages/Profile";
-import Progress from "./pages/Progress";
-import PublicProfile from "./pages/PublicProfile";
-import PublicRoutineDetail from "./pages/PublicRoutineDetail";
-import FindFriends from "./pages/FindFriends";
-import Notifications from "./pages/Notifications";
-import ActiveSession from "./pages/ActiveSession";
-import ActiveActivity from "./pages/ActiveActivity";
-import CreateRoutine from "./pages/CreateRoutine";
-import Settings from "./pages/Settings";
-import AccountSettings from "./pages/AccountSettings";
-import AdminUserDetail from "./pages/AdminUserDetail";
-import ThemeSettings from "./pages/ThemeSettings";
-import DataSettings from "./pages/DataSettings";
-import AboutSettings from "./pages/AboutSettings";
-import ParametersSettings from "./pages/ParametersSettings";
-import TrashSettings from "./pages/TrashSettings";
-import ReadMeSettings from "./pages/ReadMeSettings";
 import { FloatingWorkoutBar } from "./components/FloatingWorkoutBar";
 import { OfflineSyncBadge } from "./components/OfflineSyncBadge";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { clearWorkoutNotification, clearActivityNotification } from "./lib/workoutNotification";
 import { I18nProvider } from "./i18n/I18nContext";
+
+// Every route below is code-split (one JS chunk per page, fetched on first
+// visit) instead of bundled into the single ~1.3MB chunk Vite was warning
+// about on every build — most of that weight is pages a given session never
+// opens (settings sub-pages, the block/power-split builders, admin). Login
+// and Onboarding stay eager imports above since they're the very first thing
+// an unauthenticated session needs, before the router (and Suspense fallback)
+// even mounts — splitting those would just add a loading flash with no
+// payload win.
+const Home = lazy(() => import("./pages/Home"));
+const GoalNudge = lazy(() => import("./pages/GoalNudge"));
+const WorkoutHub = lazy(() => import("./pages/WorkoutHub"));
+const StartWorkout = lazy(() => import("./pages/StartWorkout"));
+const RoutinesManage = lazy(() => import("./pages/RoutinesManage"));
+const ActivitiesPicker = lazy(() => import("./pages/ActivitiesPicker"));
+const ExerciseLibraryPage = lazy(() => import("./pages/ExerciseLibraryPage"));
+const ExerciseDetail = lazy(() => import("./pages/ExerciseDetail"));
+const ExercisePickerPage = lazy(() => import("./pages/ExercisePickerPage"));
+const AddActivityPickerPage = lazy(() => import("./pages/AddActivityPickerPage"));
+const ExploreProgramDetail = lazy(() => import("./pages/ExploreProgramDetail"));
+const ExplorePage = lazy(() => import("./pages/ExplorePage"));
+const ProgramGenerator = lazy(() => import("./pages/ProgramGenerator"));
+const BlockBuilder = lazy(() => import("./pages/BlockBuilder"));
+const PowerSplitHub = lazy(() => import("./pages/PowerSplitHub"));
+const PowerSplitBlockPage = lazy(() => import("./pages/PowerSplitBlock"));
+const WorkoutBuilderPage = lazy(() => import("./pages/WorkoutBuilderPage"));
+const MuscleNewWorkoutPage = lazy(() => import("./pages/MuscleNewWorkoutPage"));
+const MuscleAppendPage = lazy(() => import("./pages/MuscleAppendPage"));
+const Profile = lazy(() => import("./pages/Profile"));
+const Progress = lazy(() => import("./pages/Progress"));
+const PublicProfile = lazy(() => import("./pages/PublicProfile"));
+const PublicRoutineDetail = lazy(() => import("./pages/PublicRoutineDetail"));
+const FindFriends = lazy(() => import("./pages/FindFriends"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const ActiveSession = lazy(() => import("./pages/ActiveSession"));
+const ActiveActivity = lazy(() => import("./pages/ActiveActivity"));
+const CreateRoutine = lazy(() => import("./pages/CreateRoutine"));
+const Settings = lazy(() => import("./pages/Settings"));
+const AccountSettings = lazy(() => import("./pages/AccountSettings"));
+const AdminUserDetail = lazy(() => import("./pages/AdminUserDetail"));
+const ThemeSettings = lazy(() => import("./pages/ThemeSettings"));
+const DataSettings = lazy(() => import("./pages/DataSettings"));
+const AboutSettings = lazy(() => import("./pages/AboutSettings"));
+const ParametersSettings = lazy(() => import("./pages/ParametersSettings"));
+const TrashSettings = lazy(() => import("./pages/TrashSettings"));
+const ReadMeSettings = lazy(() => import("./pages/ReadMeSettings"));
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
@@ -114,6 +123,7 @@ export default function App() {
       <ScrollToTop />
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
       <OfflineSyncBadge />
+      <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--color-bg)" }} />}>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/goal-nudge" element={<GoalNudge />} />
@@ -154,6 +164,7 @@ export default function App() {
         <Route path="/settings/trash" element={<TrashSettings />} />
         <Route path="/settings/readme" element={<ReadMeSettings />} />
       </Routes>
+      </Suspense>
       <FloatingWorkoutBar />
     </HashRouter>
     </I18nProvider>
