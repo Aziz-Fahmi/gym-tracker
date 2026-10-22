@@ -1,0 +1,365 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Barbell, HourglassMedium, TrendUp, TrendDown, Trophy, Medal, Scales, ChartLineUp } from "@phosphor-icons/react";
+import {
+  ActivityLogDto,
+  BodyMetricLogDto,
+  getBodyMetrics,
+  getStrengthGrowth,
+  listActivityLogs,
+  listSessions,
+  SessionDto,
+  StrengthGrowthRow,
+} from "../api";
+import { Nav } from "../components/Nav";
+import { SettingsButton } from "../components/SettingsButton";
+import { WeeklyGoalRing } from "../components/WeeklyGoalRing";
+import { ChartInfoButton } from "../components/ChartInfo";
+import { dayKey, fromKey } from "../components/RangeCalendar";
+import { DateRangeFilterCard } from "../components/DateRangeFilterCard";
+import { WeightChart } from "../components/WeightChart";
+import { MuscleDistribution } from "../components/MuscleDistribution";
+import { WorkoutFrequencyChart } from "../components/WorkoutFrequencyChart";
+import { SwipeBlocks } from "../components/SwipeBlocks";
+import { useUserUnits } from "../lib/units";
+import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
+import { useT } from "../i18n/I18nContext";
+
+// Persisted so that tapping into an exercise's detail page from Top Movers
+// or the PR timeline and hitting back doesn't lose the date-range pick —
+// this page fully unmounts/remounts on that round trip (a real route
+// change), so plain useState would otherwise always reset it.
+const RANGE_KEY = "gt-progress-range";
+
+function loadProgressRange(): { rangeStart: number | null; rangeEnd: number | null } {
+  try {
+    const raw = sessionStorage.getItem(RANGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore — just start from defaults
+  }
+  return { rangeStart: null, rangeEnd: null };
+}
+
+function startOfWeek(d: Date): Date {
+  const offset = (d.getDay() + 6) % 7; // Monday-first
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset);
+}
+
+function endOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+}
+
+interface PrTimelineRow {
+  date: string;
+  exerciseId: string;
+  exerciseName: string;
+  badges: number[];
+  weight: number;
+  reps: number;
+}
+
+export default function Progress() {
+  const navigate = useNavigate();
+  const { t } = useT();
+  const { weightUnit } = useUserUnits();
+  const [sessions, setSessions] = useState<SessionDto[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogDto[]>([]);
+  const [bodyLogs, setBodyLogs] = useState<BodyMetricLogDto[]>([]);
+  const restoredRange = useRef(loadProgressRange());
+  const [rangeStart, setRangeStart] = useState<number | null>(restoredRange.current.rangeStart);
+  const [rangeEnd, setRangeEnd] = useState<number | null>(restoredRange.current.rangeEnd);
+  const [calendarExpanded, setCalendarExpanded] = useState(false);
+  const [growth, setGrowth] = useState<{ overallGrowthPct: number | null; exercises: StrengthGrowthRow[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const scrollRestoredRef = useRef(false);
+
+  useEffect(() => {
+    listSessions().then(setSessions).catch((e) => setError(e.message));
+    listActivityLogs().then(setActivityLogs).catch((e) => setError(e.message));
+    getBodyMetrics().then(setBodyLogs).catch((e) => setError(e.message));
+  }, []);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(RANGE_KEY, JSON.stringify({ rangeStart, rangeEnd }));
+    } catch {
+      // ignore — worst case the range just doesn't survive a remount
+    }
+  }, [rangeStart, rangeEnd]);
+
+  // Restores scroll position after returning from an exercise's detail page
+  // opened from Top Movers or the PR timeline — a real route change, so
+  // this page unmounts.
+  useEffect(() => {
+    if (scrollRestoredRef.current) return;
+    scrollRestoredRef.current = true;
+    const y = consumeReturnScroll(window.location.pathname);
+    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+  }, []);
+
+  const hasExplicitRange = rangeStart != null;
+
+  // The effective window every section on this page filters by: the
+  // explicit calendar pick when one's set, otherwise the last 90 days — a
+  // true "all time" default would leave "Overall Strength" with no
+  // before/after split to compare (every set would land in "during"), so
+  // this stays a bounded lookback even with the period pills gone.
+  const { windowStart, windowEnd } = useMemo(() => {
+    if (hasExplicitRange) {
+      return { windowStart: fromKey(rangeStart!), windowEnd: endOfDay(fromKey(rangeEnd ?? rangeStart!)) };
+    }
+    const start = new Date();
+    start.setDate(start.getDate() - 90);
+    return { windowStart: start, windowEnd: new Date() };
+  }, [hasExplicitRange, rangeStart, rangeEnd]);
+
+  useEffect(() => {
+    getStrengthGrowth({ from: windowStart.toISOString(), to: windowEnd.toISOString() })
+      .then(setGrowth)
+      .catch((e) => setError(e.message));
+  }, [windowStart.getTime(), windowEnd.getTime()]);
+
+  const standaloneActivityLogs = useMemo(() => activityLogs.filter((l) => !l.sessionId), [activityLogs]);
+
+  const weekStart = startOfWeek(new Date());
+  const doneThisWeek = [...sessions, ...standaloneActivityLogs].filter((h) => h.status === "completed" && new Date(h.date) >= weekStart).length;
+
+  function inWindow(iso: string): boolean {
+    const d = new Date(iso);
+    return d >= windowStart && d <= windowEnd;
+  }
+
+  const periodSessions = useMemo(() => sessions.filter((s) => s.status === "completed" && inWindow(s.date)), [sessions, windowStart, windowEnd]);
+  const periodActivityLogs = useMemo(
+    () => standaloneActivityLogs.filter((l) => l.status === "completed" && inWindow(l.date)),
+    [standaloneActivityLogs, windowStart, windowEnd]
+  );
+  const periodBodyLogs = useMemo(() => bodyLogs.filter((l) => inWindow(l.date)), [bodyLogs, windowStart, windowEnd]);
+
+  const workoutsInPeriod = periodSessions.length + periodActivityLogs.length;
+  const hoursInPeriod =
+    periodSessions.reduce((sum, s) => {
+      if (!s.finishedAt) return sum;
+      const ms = new Date(s.finishedAt).getTime() - new Date(s.date).getTime();
+      return sum + Math.max(0, ms) / 3600000;
+    }, 0) + periodActivityLogs.reduce((sum, l) => sum + (l.durationSec ?? 0) / 3600, 0);
+
+  const chartDates = useMemo(() => [...periodSessions.map((s) => s.date), ...periodActivityLogs.map((l) => l.date)], [periodSessions, periodActivityLogs]);
+
+  const prTimeline = useMemo(() => {
+    const rows: PrTimelineRow[] = [];
+    for (const s of periodSessions) {
+      for (const entry of s.entries) {
+        for (const set of entry.sets) {
+          if (set.prBadges?.length) {
+            rows.push({ date: s.date, exerciseId: entry.exerciseId, exerciseName: entry.exercise.name, badges: set.prBadges, weight: set.weight, reps: set.reps });
+          }
+        }
+      }
+    }
+    return rows.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 25);
+  }, [periodSessions]);
+
+  const calendarDates = useMemo(() => [...sessions.map((s) => s.date), ...standaloneActivityLogs.map((l) => l.date)], [sessions, standaloneActivityLogs]);
+
+  const topMovers = growth?.exercises ?? [];
+  const overall = growth?.overallGrowthPct ?? null;
+
+  return (
+    <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+      <Nav />
+      <div className="sticky top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[18px] pb-3 min-h-11" style={{ background: "var(--color-bg)" }}>
+        <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+          {t("progressPage.title")}
+        </div>
+        <SettingsButton />
+      </div>
+
+      {error && (
+        <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      )}
+
+      <div className="mx-4">
+        <DateRangeFilterCard
+          workoutDates={new Set(calendarDates.map((d) => dayKey(new Date(d))))}
+          start={rangeStart}
+          end={rangeEnd}
+          expanded={calendarExpanded}
+          onToggleExpanded={() => setCalendarExpanded((v) => !v)}
+          onChange={(s, e) => {
+            setRangeStart(s);
+            setRangeEnd(e);
+          }}
+          placeholder={t("progressPage.last90Days")}
+        />
+      </div>
+
+      <div className="px-4 grid gap-2" style={{ gridTemplateColumns: "1.2fr 1fr" }}>
+        <WeeklyGoalRing doneThisWeek={doneThisWeek} infoDescription={t("progressPage.weeklyGoalDesc")} />
+        <div className="flex flex-col gap-2">
+          <div className="flex-1 rounded-[24px] p-3.5 flex flex-col items-center justify-center gap-1 text-center relative" style={{ background: "var(--color-surface)" }}>
+            <span className="absolute top-2 right-2">
+              <ChartInfoButton title={t("progressPage.workouts")} description={t("progressPage.workoutsDesc")} />
+            </span>
+            <span className="w-[42px] h-[42px] rounded-full flex items-center justify-center" style={{ background: "color-mix(in oklab, var(--neon) 14%, var(--color-neutral-900))" }}>
+              <Barbell size={21} weight="fill" color="var(--color-accent)" />
+            </span>
+            <span className="text-[30px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
+              {workoutsInPeriod}
+            </span>
+            <span className="text-xs font-semibold" style={{ color: "var(--color-accent)" }}>
+              {t("progressPage.workouts")}
+            </span>
+          </div>
+          <div className="flex-1 rounded-[24px] p-3.5 flex flex-col items-center justify-center gap-1 text-center relative" style={{ background: "var(--color-surface)" }}>
+            <span className="absolute top-2 right-2">
+              <ChartInfoButton title={t("progressPage.hoursTrained")} description={t("progressPage.hoursTrainedDesc")} />
+            </span>
+            <span className="w-[42px] h-[42px] rounded-full flex items-center justify-center" style={{ background: "color-mix(in oklab, var(--neon) 14%, var(--color-neutral-900))" }}>
+              <HourglassMedium size={21} weight="fill" color="var(--color-accent)" />
+            </span>
+            <span className="text-[30px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
+              {Math.round(hoursInPeriod)}
+            </span>
+            <span className="text-xs font-semibold" style={{ color: "var(--color-accent)" }}>
+              {t("progressPage.hoursTrained")}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mx-4">
+        <div className="flex items-center gap-1.5 mb-2 px-0.5">
+          <Scales size={16} weight="fill" color="var(--color-accent)" />
+          <span className="text-[15px] font-semibold">{t("progressPage.bodyweight")}</span>
+        </div>
+        <WeightChart logs={periodBodyLogs} unit={weightUnit} onChanged={() => getBodyMetrics().then(setBodyLogs).catch((e) => setError((e as Error).message))} />
+      </div>
+
+      <div className="mx-4 rounded-[20px] p-4 flex flex-col items-center gap-1.5 text-center" style={{ background: "var(--color-surface)" }}>
+        <div className="flex items-center gap-1.5">
+          <ChartLineUp size={16} weight="fill" color="var(--color-accent)" />
+          <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+            {t("progressPage.overallStrength")}
+          </span>
+          <ChartInfoButton title={t("progressPage.overallStrength")} description={t("progressPage.overallStrengthDesc")} />
+        </div>
+        {overall == null ? (
+          <p className="text-sm py-3" style={{ color: "var(--color-neutral-500)" }}>
+            {t("progressPage.notEnoughData")}
+          </p>
+        ) : (
+          <>
+            <div className="flex items-center gap-1.5">
+              {overall >= 0 ? <TrendUp size={26} weight="bold" color="var(--color-accent)" /> : <TrendDown size={26} weight="bold" color="var(--danger)" />}
+              <span className="text-[38px] font-bold leading-none" style={{ fontFamily: "var(--font-display)", color: overall >= 0 ? "var(--color-accent)" : "var(--danger)" }}>
+                {overall >= 0 ? "+" : ""}
+                {overall}%
+              </span>
+            </div>
+            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              {t("progressPage.vsStart")}
+            </span>
+          </>
+        )}
+      </div>
+
+      <div className="mx-4 flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 px-0.5">
+          <Trophy size={16} weight="fill" color="var(--color-accent)" />
+          <span className="text-[15px] font-semibold">{t("progressPage.topMovers")}</span>
+          <ChartInfoButton title={t("progressPage.topMovers")} description={t("progressPage.topMoversDesc")} />
+        </div>
+        {topMovers.length === 0 ? (
+          <p className="text-sm px-0.5" style={{ color: "var(--color-neutral-500)" }}>
+            {t("progressPage.topMoversEmpty")}
+          </p>
+        ) : (
+          <SwipeBlocks
+            items={topMovers}
+            blockSize={5}
+            renderItem={(row) => (
+              <div
+                key={row.exerciseId}
+                onClick={() => {
+                  saveReturnScroll();
+                  navigate(`/exercise/${row.exerciseId}`);
+                }}
+                className="rounded-2xl p-3.5 flex items-center gap-3 cursor-pointer"
+                style={{ background: "var(--color-surface)" }}
+              >
+                <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                  <span className="text-[14px] font-semibold truncate">{row.name}</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    {row.baseline}kg → {row.current}kg
+                  </span>
+                </div>
+                <span
+                  className="shrink-0 text-sm font-bold px-2.5 py-1 rounded-full"
+                  style={{
+                    background: row.growthPct >= 0 ? "var(--color-accent-900)" : "color-mix(in oklab, var(--danger) 18%, transparent)",
+                    color: row.growthPct >= 0 ? "var(--color-accent-200)" : "var(--danger)",
+                  }}
+                >
+                  {row.growthPct >= 0 ? "+" : ""}
+                  {row.growthPct}%
+                </span>
+              </div>
+            )}
+          />
+        )}
+      </div>
+
+      <div className="mx-4">
+        <WorkoutFrequencyChart dates={chartDates} />
+      </div>
+
+      <MuscleDistribution sessions={periodSessions} />
+
+      <div className="mx-4 flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 px-0.5">
+          <Medal size={16} weight="fill" color="var(--color-accent)" />
+          <span className="text-[15px] font-semibold">{t("progressPage.prTimeline")}</span>
+          <ChartInfoButton title={t("progressPage.prTimeline")} description={t("progressPage.prTimelineDesc")} />
+        </div>
+        {prTimeline.length === 0 ? (
+          <p className="text-sm px-0.5" style={{ color: "var(--color-neutral-500)" }}>
+            {t("progressPage.prTimelineEmpty")}
+          </p>
+        ) : (
+          <SwipeBlocks
+            items={prTimeline}
+            blockSize={5}
+            renderItem={(row, i) => (
+              <div
+                key={i}
+                onClick={() => {
+                  saveReturnScroll();
+                  navigate(`/exercise/${row.exerciseId}`);
+                }}
+                className="rounded-2xl p-3 pl-3.5 flex items-center gap-3 cursor-pointer"
+                style={{ background: "var(--color-surface)" }}
+              >
+                <span className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
+                  <Trophy size={16} weight="fill" color="var(--color-accent)" />
+                </span>
+                <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                  <span className="text-[14px] font-semibold truncate">{row.exerciseName}</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    {row.weight}kg × {row.reps} · {new Date(row.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  </span>
+                </div>
+                <span className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: "var(--color-accent-900)", color: "var(--color-accent-200)" }}>
+                  {row.badges.map((n) => `${n}RM`).join(" & ")}
+                </span>
+              </div>
+            )}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

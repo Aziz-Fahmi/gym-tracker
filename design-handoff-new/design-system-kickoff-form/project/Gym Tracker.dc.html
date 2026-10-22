@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><link rel="stylesheet" href="./nocturne.css"><style>body{margin:0;background:#10121c}a{color:var(--color-accent)}a:hover{color:var(--color-accent-300)}.dv-turn{padding:40px 44px 44px;scroll-margin-top:16px}.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}.dv-tid{font:600 10px ui-monospace,Menlo,monospace;padding:3px 7px;background:var(--color-accent);color:#10121c;border-radius:4px;text-decoration:none}.dv-tname{font:500 15px/1.2 var(--font-body);color:var(--color-text)}.dv-opts{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}.dv-opt{flex:none;display:flex;flex-direction:column;gap:12px;scroll-margin-top:16px}.dv-oid{font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 7px;background:var(--color-neutral-800);color:var(--color-text);border-radius:5px;text-decoration:none}.dv-olabel{display:flex;align-items:baseline;gap:8px;font:400 12px/1.4 var(--font-body);color:var(--color-neutral-400);max-width:412px}.dv-opt:target .dv-oid{background:var(--color-accent);color:#10121c}.dv-next{margin:28px 0 0;font:12px/1.5 var(--font-body);color:var(--color-neutral-500)}</style></helmet>
+<section class="dv-turn" id="t4">
+  <div class="dv-thd"><a class="dv-tid" href="#t4">4</a><span class="dv-tname">Full app in the <a class="dv-oid" href="#3a">3a</a> style — every feature from your reference, plus ruler pickers for height and weight</span></div>
+  <div class="dv-opts">
+    <div class="dv-opt" id="4a">
+      <div class="dv-olabel"><a class="dv-oid" href="#4a">4a</a><span>Password: <b style="font-weight:600;color:var(--color-text)">gym</b>. First login runs the weight → height ruler onboarding. Rulers also open from Account (Height/Weight) and Profile → Bodyweight → Add. Drag, scroll or swipe the ruler.</span></div>
+      <x-import component-from-global-scope="AndroidDevice" from="./android-frame.jsx" dark="{{ true }}" hint-size="412px,892px"><dc-import name="Gym Tracker App" hint-size="396px,812px" style="display:block;height:812px"></dc-import></x-import>
+    </div>
+  </div>
+  <p class="dv-next">Try next: "open the app full-screen" · "tweak the 5/3/1 program layout" · "add the phone notification mock"</p>
+</section>
+<section class="dv-turn" id="t3">
+  <div class="dv-thd"><a class="dv-tid" href="#t3">3</a><span class="dv-tname"><a class="dv-oid" href="#2a">2a</a> with the one-exercise-at-a-time board from <a class="dv-oid" href="#2b">2b</a></span></div>
+  <div class="dv-opts">
+    <div class="dv-opt" id="3a">
+      <div class="dv-olabel"><a class="dv-oid" href="#3a">3a</a><span>Only the focused exercise is expanded, with ± stepper sets. The others collapse to summary rows (tap one to switch). Completing the last set auto-advances; "Finished — next exercise" does it by hand.</span></div>
+      <x-import component-from-global-scope="AndroidDevice" from="./android-frame.jsx" dark="{{ true }}" hint-size="412px,892px"><dc-import name="GymApp v2" variant="D" hint-size="396px,812px" style="display:block;height:812px"></dc-import></x-import>
+    </div>
+  </div>
+  <p class="dv-next">Try next: "add inline workout-name editing and pause" · "add the plate calculator keypad" · "build settings and bodyweight"</p>
+</section>
+<section class="dv-turn" id="t2">
+  <div class="dv-thd"><a class="dv-tid" href="#t2">2</a><span class="dv-tname">Black + neon: logging from <a class="dv-oid" href="#1b">1b</a> or <a class="dv-oid" href="#1c">1c</a>, calendar history, <a class="dv-oid" href="#1b">1b</a> stats with muscle distribution</span></div>
+  <p style="margin:0 0 28px;max-width:720px;font-size:13px;line-height:1.55;color:var(--color-neutral-400)">History and Stats are shared; only the live workout differs. Primary actions are filled neon pills, per your reference.</p>
+  <div class="dv-opts">
+    <div class="dv-opt" id="2a">
+      <div class="dv-olabel"><a class="dv-oid" href="#2a">2a</a><span><b style="font-weight:500;color:var(--color-text)">Thumb logging</b>: ± steppers on every set.</span></div>
+      <x-import component-from-global-scope="AndroidDevice" from="./android-frame.jsx" dark="{{ true }}" hint-size="412px,892px"><dc-import name="GymApp v2" variant="B" hint-size="396px,812px" style="display:block;height:812px"></dc-import></x-import>
+    </div>
+    <div class="dv-opt" id="2b">
+      <div class="dv-olabel"><a class="dv-oid" href="#2b">2b</a><span><b style="font-weight:500;color:var(--color-text)">Focus logging</b>: one exercise at a time, auto-advance.</span></div>
+      <x-import component-from-global-scope="AndroidDevice" from="./android-frame.jsx" dark="{{ true }}" hint-size="412px,892px"><dc-import name="GymApp v2" variant="C" hint-size="396px,812px" style="display:block;height:812px"></dc-import></x-import>
+    </div>
+  </div>
+  <p class="dv-next">Try next: "go with <a class="dv-oid" href="#2a">2a</a>" · "add a squared display font like the reference" · "build the plate calculator keypad"</p>
+</section>
+<section class="dv-turn" id="t1">
+  <div class="dv-thd"><a class="dv-tid" href="#t1">1</a><span class="dv-tname">Gym tracker: three directions, each fully clickable</span></div>
+  <p style="margin:0 0 28px;max-width:720px;font-size:13px;line-height:1.55;color:var(--color-neutral-400)">Nocturne dark theme, kg, Android. Try it: Start routine → tap ✓ to start the rest timer → tap a set number to change its type (a drop set skips the rest timer) → swipe a set left to delete → Finish → Save → celebration → History. Push A's bench includes a warm-up and a drop set.</p>
+  <div class="dv-opts">
+    <div class="dv-opt" id="1a">
+      <div class="dv-olabel"><a class="dv-oid" href="#1a">1a</a><span><b style="font-weight:500;color:var(--color-text)">Ledger</b>: dense set table, history as a month-grouped list, bar charts.</span></div>
+      <x-import component-from-global-scope="AndroidDevice" from="./android-frame.jsx" dark="{{ true }}" hint-size="412px,892px"><dc-import name="GymApp" variant="A" hint-size="396px,812px" style="display:block;height:812px"></dc-import></x-import>
+    </div>
+    <div class="dv-opt" id="1b">
+      <div class="dv-olabel"><a class="dv-oid" href="#1b">1b</a><span><b style="font-weight:500;color:var(--color-text)">Thumb</b>: 48px ± steppers per set for one-handed logging, calendar-first history, bar charts.</span></div>
+      <x-import component-from-global-scope="AndroidDevice" from="./android-frame.jsx" dark="{{ true }}" hint-size="412px,892px"><dc-import name="GymApp" variant="B" hint-size="396px,812px" style="display:block;height:812px"></dc-import></x-import>
+    </div>
+    <div class="dv-opt" id="1c">
+      <div class="dv-olabel"><a class="dv-oid" href="#1c">1c</a><span><b style="font-weight:500;color:var(--color-text)">Focus</b>: one exercise at a time with huge numbers and auto-advance, calendar history, headline-number stats.</span></div>
+      <x-import component-from-global-scope="AndroidDevice" from="./android-frame.jsx" dark="{{ true }}" hint-size="412px,892px"><dc-import name="GymApp" variant="C" hint-size="396px,812px" style="display:block;height:812px"></dc-import></x-import>
+    </div>
+  </div>
+  <p class="dv-next">Try next: "logging from <a class="dv-oid" href="#1b">1b</a> with the stats from <a class="dv-oid" href="#1c">1c</a>" · "add the plate calculator keypad" · "build out the exercise detail screen"</p>
+</section>
+</x-dc>
+</body>
+</html>

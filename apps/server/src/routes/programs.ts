@@ -1,0 +1,659 @@
+import { Router } from "express";
+import { prisma } from "../lib/prisma";
+import { asyncHandler } from "../lib/asyncHandler";
+import { Owned } from "../lib/ownership";
+import { canView } from "../lib/visibility";
+
+export const programsRouter = Router();
+
+// Exercise `muscleGroups` is stored as a raw JSON string column (see
+// exercises.ts's own JSON.parse on its own routes) — any route here that
+// includes `exercise: true` needs the same treatment, or callers get a JSON
+// string instead of a string[].
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseProgramMuscleGroups(program: any): any {
+  return {
+    ...program,
+    weeks: program.weeks.map((week: any) => ({
+      ...week,
+      days: week.days.map((day: any) => ({
+        ...day,
+        exerciseSlots: day.exerciseSlots.map((slot: any) => ({
+          ...slot,
+          exercise: slot.exercise ? { ...slot.exercise, muscleGroups: JSON.parse(slot.exercise.muscleGroups) } : slot.exercise,
+        })),
+        activities: (day.activities ?? []).map((a: any) => ({
+          ...a,
+          activity: a.activity ? { ...a.activity, imageUrls: a.activity.imageUrls ? JSON.parse(a.activity.imageUrls) : null } : a.activity,
+        })),
+      })),
+    })),
+  };
+}
+
+async function findDuplicateProgramName(userId: string, name: string, excludeId?: string) {
+  const matches = await prisma.program.findMany({ where: { userId, deletedAt: null } });
+  return matches.find(
+    (p) => p.id !== excludeId && p.name.toLowerCase() === name.trim().toLowerCase()
+  );
+}
+
+interface CustomDayInput {
+  label: string;
+  exercises: Array<{
+    exerciseId: string;
+    notes?: string | null;
+    // One entry per set, in order — each set can carry its own target reps
+    // and (optionally) a fixed weight, rather than one value shared by every
+    // set in the exercise.
+    sets: Array<{
+      targetReps: number;
+      fixedWeight?: number | null;
+      percentOfTM?: number | null;
+      isWarmup?: boolean;
+      isDropset?: boolean;
+      isAmrap?: boolean;
+      targetRpe?: number | null;
+      targetRir?: number | null;
+    }>;
+  }>;
+  // Planned cardio/activity work for this day (e.g. "Cycling, 20 min") —
+  // separate from exercises since it's tracked by time, not sets/reps.
+  activities?: Array<{ activityId: string; targetDurationSec?: number | null }>;
+}
+
+// Creates one day (with its exercise slots and sets) under an existing week —
+// shared by routine creation/replacement and the "append a day" endpoint.
+async function createDay(weekId: string, dayNumber: number, day: CustomDayInput) {
+  const createdDay = await prisma.programDay.create({
+    data: { weekId, dayNumber, label: day.label },
+  });
+
+  for (const [slotIndex, ex] of day.exercises.entries()) {
+    const slot = await prisma.programExerciseSlot.create({
+      data: { dayId: createdDay.id, orderIndex: slotIndex, exerciseId: ex.exerciseId, notes: ex.notes ?? null },
+    });
+
+    for (const [i, set] of ex.sets.entries()) {
+      await prisma.programSet.create({
+        data: {
+          slotId: slot.id,
+          setNumber: i + 1,
+          targetReps: set.targetReps,
+          fixedWeight: set.fixedWeight ?? null,
+          percentOfTM: set.percentOfTM ?? null,
+          isWarmup: set.isWarmup ?? false,
+          isDropset: set.isDropset ?? false,
+          isAmrap: set.isAmrap ?? false,
+          targetRpe: set.targetRpe ?? null,
+          targetRir: set.targetRir ?? null,
+          exerciseId: ex.exerciseId,
+        },
+      });
+    }
+  }
+
+  for (const [i, act] of (day.activities ?? []).entries()) {
+    await prisma.programDayActivity.create({
+      data: { dayId: createdDay.id, activityId: act.activityId, orderIndex: i, targetDurationSec: act.targetDurationSec ?? null },
+    });
+  }
+
+  return createdDay;
+}
+
+// Creates week 1 plus all its days/slots/sets for a custom routine — shared by
+// both the "create" and "replace" (edit) endpoints below.
+async function createCustomWeek(programId: string, days: CustomDayInput[]) {
+  const week = await prisma.programWeek.create({
+    data: { programId, weekNumber: 1, isDeload: false, label: null },
+  });
+
+  for (const [dayIndex, day] of days.entries()) {
+    await createDay(week.id, dayIndex + 1, day);
+  }
+}
+
+interface BlockWeekInput {
+  weekNumber: number;
+  isDeload: boolean;
+  label?: string | null;
+  days: CustomDayInput[];
+}
+
+// Creates an arbitrary week (any weekNumber/isDeload/label) plus its days —
+// generalizes createCustomWeek (which is hardcoded to week 1) for the
+// multi-week block builder below.
+async function createWeek(programId: string, week: BlockWeekInput) {
+  const createdWeek = await prisma.programWeek.create({
+    data: { programId, weekNumber: week.weekNumber, isDeload: week.isDeload, label: week.label ?? null },
+  });
+  for (const [dayIndex, day] of week.days.entries()) {
+    await createDay(createdWeek.id, dayIndex + 1, day);
+  }
+}
+
+// Deletes every week/day/slot/set under a program, leaving the Program row itself intact.
+async function deleteProgramStructure(programId: string) {
+  const weeks = await prisma.programWeek.findMany({ where: { programId }, select: { id: true } });
+  const weekIds = weeks.map((w) => w.id);
+  const dayRows = await prisma.programDay.findMany({ where: { weekId: { in: weekIds } }, select: { id: true } });
+  const dayIds = dayRows.map((d) => d.id);
+  const slotRows = await prisma.programExerciseSlot.findMany({
+    where: { dayId: { in: dayIds } },
+    select: { id: true },
+  });
+  const slotIds = slotRows.map((s) => s.id);
+
+  await prisma.programSet.deleteMany({ where: { slotId: { in: slotIds } } });
+  await prisma.programExerciseSlot.deleteMany({ where: { dayId: { in: dayIds } } });
+  await prisma.programDayActivity.deleteMany({ where: { dayId: { in: dayIds } } });
+  await prisma.programDay.deleteMany({ where: { weekId: { in: weekIds } } });
+  await prisma.programWeek.deleteMany({ where: { programId } });
+}
+
+// GET /api/programs
+programsRouter.get(
+  "/",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const programs = await prisma.program.findMany({
+      where: { userId: user.id, deletedAt: null },
+      orderBy: { createdAt: "desc" },
+    });
+    const favoriteRows = await prisma.programFavorite.findMany({ where: { userId: user.id }, select: { programId: true } });
+    const favoriteIds = new Set(favoriteRows.map((r) => r.programId));
+    const dtos = programs.map((p) => ({ ...p, isFavorite: favoriteIds.has(p.id) }));
+    // Stable sort — starred routines bubble to the top, same as exercises/activities.
+    dtos.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite));
+    res.json(dtos);
+  })
+);
+
+// POST /api/programs/:id/favorite — star a routine (idempotent)
+programsRouter.post(
+  "/:id/favorite",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const program = await prisma.program.findFirst({ where: { id: req.params.id, userId: user.id, deletedAt: null } });
+    if (!program) return res.status(404).json({ error: "Routine not found" });
+
+    await prisma.programFavorite.upsert({
+      where: { userId_programId: { userId: user.id, programId: program.id } },
+      create: { userId: user.id, programId: program.id },
+      update: {},
+    });
+    res.status(204).send();
+  })
+);
+
+// DELETE /api/programs/:id/favorite — unstar
+programsRouter.delete(
+  "/:id/favorite",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    await prisma.programFavorite.deleteMany({ where: { userId: user.id, programId: req.params.id } });
+    res.status(204).send();
+  })
+);
+
+// POST /api/programs/custom — build a simple custom routine in one shot
+// (one week containing the given days, each with exercises and fixed set/rep targets)
+programsRouter.post(
+  "/custom",
+  asyncHandler(async (req, res) => {
+    const { name, description, days } = req.body as {
+      name: string;
+      description?: string;
+      days: CustomDayInput[];
+    };
+
+    if (!name || !Array.isArray(days) || days.length === 0) {
+      return res.status(400).json({ error: "name and at least one day are required" });
+    }
+    if (days.some((d) => !Array.isArray(d.exercises) || d.exercises.length === 0)) {
+      return res.status(400).json({ error: "every day needs at least one exercise" });
+    }
+    if (days.some((d) => d.exercises.some((ex) => !Array.isArray(ex.sets) || ex.sets.length === 0))) {
+      return res.status(400).json({ error: "every exercise needs at least one set" });
+    }
+
+    const user = req.user!;
+
+    if (await findDuplicateProgramName(user.id, name)) {
+      return res.status(409).json({ error: `A routine named "${name.trim()}" already exists` });
+    }
+
+    const program = await prisma.program.create({
+      data: { userId: user.id, name: name.trim(), type: "custom", description: description ?? null },
+    });
+
+    await createCustomWeek(program.id, days);
+
+    const full = await prisma.program.findUnique({
+      where: { id: program.id },
+      include: {
+        weeks: {
+          include: {
+            days: {
+              include: {
+                exerciseSlots: { include: { sets: true } },
+                activities: { orderBy: { orderIndex: "asc" }, include: { activity: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    res.status(201).json(parseProgramMuscleGroups(full!));
+  })
+);
+
+// POST /api/programs/block — premium multi-week periodized block (percent-of-
+// training-max sets across several weeks/mesocycles). Same split as /custom:
+// the client (lib/generateBlock.ts) decides the full content from a fixed
+// preset, this just persists it as a type:"531" program.
+programsRouter.post(
+  "/block",
+  asyncHandler(async (req, res) => {
+    const { name, description, weeks } = req.body as {
+      name: string;
+      description?: string;
+      weeks: BlockWeekInput[];
+    };
+
+    if (!name || !Array.isArray(weeks) || weeks.length === 0) {
+      return res.status(400).json({ error: "name and at least one week are required" });
+    }
+
+    const user = req.user!;
+    if (await findDuplicateProgramName(user.id, name)) {
+      return res.status(409).json({ error: `A split named "${name.trim()}" already exists` });
+    }
+
+    const program = await prisma.program.create({
+      data: { userId: user.id, name: name.trim(), type: "531", description: description ?? null },
+    });
+
+    for (const week of weeks) {
+      await createWeek(program.id, week);
+    }
+
+    const full = await prisma.program.findUnique({
+      where: { id: program.id },
+      include: {
+        weeks: {
+          include: {
+            days: {
+              include: {
+                exerciseSlots: { include: { sets: true } },
+                activities: { orderBy: { orderIndex: "asc" }, include: { activity: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    res.status(201).json(parseProgramMuscleGroups(full!));
+  })
+);
+
+// PUT /api/programs/:id/custom — replace a custom routine's days/exercises in one shot
+// (used by the "edit routine" flow). Only works on type === "custom" programs.
+programsRouter.put(
+  "/:id/custom",
+  asyncHandler(async (req, res) => {
+    const { name, description, days } = req.body as {
+      name: string;
+      description?: string;
+      days: CustomDayInput[];
+    };
+
+    if (!name || !Array.isArray(days) || days.length === 0) {
+      return res.status(400).json({ error: "name and at least one day are required" });
+    }
+    if (days.some((d) => !Array.isArray(d.exercises) || d.exercises.length === 0)) {
+      return res.status(400).json({ error: "every day needs at least one exercise" });
+    }
+    if (days.some((d) => d.exercises.some((ex) => !Array.isArray(ex.sets) || ex.sets.length === 0))) {
+      return res.status(400).json({ error: "every exercise needs at least one set" });
+    }
+
+    const user = req.user!;
+    const existing = await Owned.program(req.params.id, user.id);
+    if (!existing) return res.status(404).json({ error: "Program not found" });
+    if (existing.type !== "custom") {
+      return res.status(400).json({ error: "Only custom routines can be edited" });
+    }
+
+    if (await findDuplicateProgramName(existing.userId, name, existing.id)) {
+      return res.status(409).json({ error: `A routine named "${name.trim()}" already exists` });
+    }
+
+    await deleteProgramStructure(req.params.id);
+    await prisma.program.update({
+      where: { id: req.params.id },
+      data: { name: name.trim(), description: description ?? null },
+    });
+    await createCustomWeek(req.params.id, days);
+
+    const full = await prisma.program.findUnique({
+      where: { id: req.params.id },
+      include: {
+        weeks: {
+          include: {
+            days: {
+              include: {
+                exerciseSlots: { include: { sets: true } },
+                activities: { orderBy: { orderIndex: "asc" }, include: { activity: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    res.json(parseProgramMuscleGroups(full!));
+  })
+);
+
+// POST /api/programs/:id/days — append a single day to an existing custom routine
+// (used by "add this workout as a day to a routine"). Only works on custom programs.
+programsRouter.post(
+  "/:id/days",
+  asyncHandler(async (req, res) => {
+    const { label, exercises } = req.body as { label: string; exercises: CustomDayInput["exercises"] };
+
+    if (!label || !Array.isArray(exercises) || exercises.length === 0) {
+      return res.status(400).json({ error: "label and at least one exercise are required" });
+    }
+
+    const user = req.user!;
+    const ownedProgram = await Owned.program(req.params.id, user.id);
+    if (!ownedProgram) return res.status(404).json({ error: "Program not found" });
+
+    const program = await prisma.program.findUnique({
+      where: { id: req.params.id },
+      include: { weeks: { include: { days: true } } },
+    });
+    if (!program) return res.status(404).json({ error: "Program not found" });
+    if (program.type !== "custom") {
+      return res.status(400).json({ error: "Only custom routines support adding days" });
+    }
+
+    const week = program.weeks[0] ?? (await prisma.programWeek.create({
+      data: { programId: program.id, weekNumber: 1, isDeload: false, label: null },
+    }));
+    const nextDayNumber = week.days?.length ? Math.max(...week.days.map((d) => d.dayNumber)) + 1 : 1;
+
+    await createDay(week.id, nextDayNumber, { label, exercises });
+
+    const full = await prisma.program.findUnique({
+      where: { id: program.id },
+      include: {
+        weeks: {
+          include: {
+            days: {
+              include: {
+                exerciseSlots: { include: { sets: true } },
+                activities: { orderBy: { orderIndex: "asc" }, include: { activity: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    res.status(201).json(parseProgramMuscleGroups(full!));
+  })
+);
+
+// POST /api/programs/:id/duplicate — deep-copies a routine's full structure
+// (weeks/days/slots/sets/activities) under a new "<name> (Copy)" program,
+// auto-numbered if that name is already taken. Also doubles as "copy a
+// friend's routine into mine": the source just needs to be visible to this
+// viewer (their own program, or one belonging to someone they can view),
+// not owned by them — the copy itself is always created under the viewer.
+programsRouter.post(
+  "/:id/duplicate",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const source = await prisma.program.findFirst({ where: { id: req.params.id, deletedAt: null } });
+    if (!source) return res.status(404).json({ error: "Program not found" });
+    const visible = source.userId === user.id || (await canView(user.id, source.userId));
+    if (!visible) return res.status(404).json({ error: "Program not found" });
+
+    let name = `${source.name} (Copy)`;
+    for (let n = 2; await findDuplicateProgramName(user.id, name); n++) {
+      name = `${source.name} (Copy ${n})`;
+    }
+
+    const full = await prisma.program.findUnique({
+      where: { id: source.id },
+      include: {
+        weeks: {
+          orderBy: { weekNumber: "asc" },
+          include: {
+            days: {
+              orderBy: { dayNumber: "asc" },
+              include: {
+                exerciseSlots: { orderBy: { orderIndex: "asc" }, include: { sets: true } },
+                activities: { orderBy: { orderIndex: "asc" } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!full) return res.status(404).json({ error: "Program not found" });
+
+    const copy = await prisma.program.create({
+      data: { userId: user.id, name, type: full.type, description: full.description },
+    });
+
+    for (const week of full.weeks) {
+      const copiedWeek = await prisma.programWeek.create({
+        data: { programId: copy.id, weekNumber: week.weekNumber, isDeload: week.isDeload, label: week.label },
+      });
+
+      for (const day of week.days) {
+        const copiedDay = await prisma.programDay.create({
+          data: { weekId: copiedWeek.id, dayNumber: day.dayNumber, label: day.label },
+        });
+
+        for (const slot of day.exerciseSlots) {
+          const copiedSlot = await prisma.programExerciseSlot.create({
+            data: { dayId: copiedDay.id, orderIndex: slot.orderIndex, exerciseId: slot.exerciseId, notes: slot.notes },
+          });
+          for (const set of slot.sets) {
+            await prisma.programSet.create({
+              data: {
+                slotId: copiedSlot.id,
+                setNumber: set.setNumber,
+                percentOfTM: set.percentOfTM,
+                targetReps: set.targetReps,
+                isAmrap: set.isAmrap,
+                isWarmup: set.isWarmup,
+                isDropset: set.isDropset,
+                targetRpe: set.targetRpe,
+                targetRir: set.targetRir,
+                fixedWeight: set.fixedWeight,
+                exerciseId: set.exerciseId,
+              },
+            });
+          }
+        }
+
+        for (const act of day.activities) {
+          await prisma.programDayActivity.create({
+            data: { dayId: copiedDay.id, activityId: act.activityId, orderIndex: act.orderIndex, targetDurationSec: act.targetDurationSec },
+          });
+        }
+      }
+    }
+
+    res.status(201).json(copy);
+  })
+);
+
+// PATCH /api/programs/:id — rename / update description
+programsRouter.patch(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const { name, description } = req.body as { name?: string; description?: string | null };
+
+    const user = req.user!;
+    const existing = await Owned.program(req.params.id, user.id);
+    if (!existing) return res.status(404).json({ error: "Program not found" });
+
+    if (name && (await findDuplicateProgramName(existing.userId, name, existing.id))) {
+      return res.status(409).json({ error: `A routine named "${name.trim()}" already exists` });
+    }
+
+    const program = await prisma.program.update({
+      where: { id: req.params.id },
+      data: { name: name?.trim(), description },
+    });
+    res.json(program);
+  })
+);
+
+// DELETE /api/programs/:id — soft-delete (see lib/trash.ts — restorable from
+// Settings > Trash for 30 days, then purged for good). Structure (weeks/
+// days/slots/sets) is left intact so restore brings the routine back exactly
+// as it was.
+programsRouter.delete(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const owned = await Owned.program(req.params.id, user.id);
+    if (!owned) return res.status(404).json({ error: "Program not found" });
+
+    await prisma.program.update({ where: { id: req.params.id }, data: { deletedAt: new Date() } });
+    res.status(204).send();
+  })
+);
+
+// GET /api/programs/days/:dayId/resolved — resolves %TM sets into actual weights
+// for the user's current training maxes. This is what the "start workout" flow calls.
+// Registered before "/:id" so "days" is never captured as a program id.
+programsRouter.get(
+  "/days/:dayId/resolved",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+
+    const ownedDay = await Owned.programDay(req.params.dayId, user.id);
+    if (!ownedDay) return res.status(404).json({ error: "Program day not found" });
+
+    const day = await prisma.programDay.findUnique({
+      where: { id: req.params.dayId },
+      include: {
+        week: true,
+        exerciseSlots: {
+          orderBy: { orderIndex: "asc" },
+          include: {
+            exercise: true,
+            sets: { orderBy: { setNumber: "asc" }, include: { exercise: true } },
+          },
+        },
+        activities: { orderBy: { orderIndex: "asc" }, include: { activity: true } },
+      },
+    });
+
+    if (!day) return res.status(404).json({ error: "Program day not found" });
+
+    const tmHistory = await prisma.trainingMax.findMany({
+      where: { userId: user.id },
+      orderBy: { effectiveDate: "asc" },
+    });
+    const latestTmByExercise = new Map<string, number>();
+    for (const tm of tmHistory) latestTmByExercise.set(tm.exerciseId, tm.value);
+
+    const resolvedSlots = day.exerciseSlots.map((slot) => ({
+      id: slot.id,
+      notes: slot.notes,
+      exercise: slot.exercise ? { ...slot.exercise, muscleGroups: JSON.parse(slot.exercise.muscleGroups) } : slot.exercise,
+      sets: slot.sets.map((set) => {
+        const tmExerciseId = set.exerciseId ?? slot.exerciseId;
+        const tm = tmExerciseId ? latestTmByExercise.get(tmExerciseId) : undefined;
+        const weight =
+          set.percentOfTM != null && tm != null
+            ? Math.round(tm * set.percentOfTM * 2) / 2 // round to nearest 0.5
+            : set.fixedWeight ?? null;
+
+        return {
+          id: set.id,
+          setNumber: set.setNumber,
+          percentOfTM: set.percentOfTM,
+          targetReps: set.targetReps,
+          isAmrap: set.isAmrap,
+          isWarmup: set.isWarmup,
+          isDropset: set.isDropset,
+          targetRpe: set.targetRpe,
+          targetRir: set.targetRir,
+          resolvedWeight: weight,
+        };
+      }),
+    }));
+
+    const resolvedActivities = day.activities.map((a) => ({
+      id: a.id,
+      activity: { ...a.activity, imageUrls: a.activity.imageUrls ? JSON.parse(a.activity.imageUrls) : null },
+      targetDurationSec: a.targetDurationSec,
+    }));
+
+    res.json({
+      dayId: day.id,
+      dayNumber: day.dayNumber,
+      label: day.label,
+      week: { weekNumber: day.week.weekNumber, isDeload: day.week.isDeload, label: day.week.label },
+      slots: resolvedSlots,
+      activities: resolvedActivities,
+    });
+  })
+);
+
+// GET /api/programs/:id — full nested structure (weeks > days > slots > sets).
+// Also reachable for someone else's routine — visible if it's this viewer's
+// own, or the owner is visible to them (public / accepted follow) — same
+// rule GET /sessions/:id uses, so a routine tapped from someone's public
+// profile or copied-from-feed source actually opens instead of 404ing.
+programsRouter.get(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const owner = await prisma.program.findFirst({ where: { id: req.params.id, deletedAt: null }, select: { userId: true } });
+    if (!owner) return res.status(404).json({ error: "Program not found" });
+    const visible = owner.userId === user.id || (await canView(user.id, owner.userId));
+    if (!visible) return res.status(404).json({ error: "Program not found" });
+
+    const program = await prisma.program.findUnique({
+      where: { id: req.params.id },
+      include: {
+        weeks: {
+          orderBy: { weekNumber: "asc" },
+          include: {
+            days: {
+              orderBy: { dayNumber: "asc" },
+              include: {
+                exerciseSlots: {
+                  orderBy: { orderIndex: "asc" },
+                  include: {
+                    exercise: true,
+                    sets: { orderBy: { setNumber: "asc" } },
+                  },
+                },
+                activities: { orderBy: { orderIndex: "asc" }, include: { activity: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!program) return res.status(404).json({ error: "Program not found" });
+    res.json(parseProgramMuscleGroups(program));
+  })
+);

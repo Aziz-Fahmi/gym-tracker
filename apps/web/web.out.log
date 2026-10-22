@@ -1,0 +1,13 @@
+
+> dev:web
+> npm run dev --workspace=apps/web
+
+
+> @gym-tracker/web@0.1.0 dev
+> vite
+
+
+  VITE v5.4.21  ready in 426 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose

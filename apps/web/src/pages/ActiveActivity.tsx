@@ -1,0 +1,677 @@
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Camera, CaretRight, Check, PencilSimple, X } from "@phosphor-icons/react";
+import { ActivityLogDto, ActivityMediaItem, deleteActivityLog, getActivityLog, getUser, updateActivityLog } from "../api";
+import { useConfirm } from "../components/ConfirmDialog";
+import { MediaViewer } from "../components/MediaViewer";
+import { CommentsSheet, SocialBar } from "../components/SocialActions";
+import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
+import { toDisplayDistance, toStoredDistance, useUserUnits } from "../lib/units";
+import { getActivityIcon } from "../lib/activityIcons";
+import { getActivityName } from "../lib/workoutActions";
+import { SessionActivityCard } from "./ActiveSession";
+import {
+  clearActivityNotification,
+  onWorkoutNotificationAction,
+  requestNotificationPermission,
+  showActivityNotification,
+} from "../lib/workoutNotification";
+import { useT } from "../i18n/I18nContext";
+import { compressImageFile } from "../lib/imageCompress";
+
+export default function ActiveActivity() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { t } = useT();
+  const [searchParams] = useSearchParams();
+  const readOnly = searchParams.get("readonly") === "1";
+  const { confirm, dialog } = useConfirm();
+  const { distanceUnit } = useUserUnits();
+  const [log, setLog] = useState<ActivityLogDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [distance, setDistance] = useState("");
+  const [notes, setNotes] = useState("");
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  // Staged photo edits — adding/removing a photo no longer writes to the
+  // server right away; it only sits here until Save is pressed, same as the
+  // notes/distance fields below. null = no pending edit.
+  const [pendingMedia, setPendingMedia] = useState<ActivityMediaItem[] | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [savingMedia, setSavingMedia] = useState(false);
+  const [editingDate, setEditingDate] = useState(false);
+  const [showInfoModal, setShowInfoModal] = useState(false);
+  const [selfId, setSelfId] = useState<string | null>(null);
+  const [likeCount, setLikeCount] = useState(0);
+  const [commentCount, setCommentCount] = useState(0);
+  const [likedByMe, setLikedByMe] = useState(false);
+  const [showComments, setShowComments] = useState(false);
+  useEffect(() => {
+    getUser()
+      .then((u) => setSelfId(u.id))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!log) return;
+    setLikeCount(log.likeCount ?? 0);
+    setCommentCount(log.commentCount ?? 0);
+    setLikedByMe(log.likedByMe ?? false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [log?.id]);
+
+  async function saveEditDate(newDate: Date) {
+    if (!id) return;
+    try {
+      const updated = await updateActivityLog(id, { date: newDate.toISOString() });
+      setLog(updated);
+      setEditingDate(false);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function handleSaveDetailsClick() {
+    setSavingDetails(true);
+    try {
+      await handleSaveDetails();
+    } finally {
+      setSavingDetails(false);
+    }
+  }
+  async function handleSaveMediaClick() {
+    setSavingMedia(true);
+    try {
+      await handleSaveMedia();
+    } finally {
+      setSavingMedia(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!id) return;
+    getActivityLog(id)
+      .then((l) => {
+        setLog(l);
+        setNotes(l.notes ?? "");
+      })
+      .catch((e) => setError(e.message));
+  }, [id]);
+
+  useEffect(() => {
+    if (log?.distance != null) setDistance(String(toDisplayDistance(log.distance, distanceUnit)));
+  }, [log, distanceUnit]);
+
+  useEffect(() => {
+    if (!log || log.status !== "in_progress") return;
+    const startedAt = new Date(log.date).getTime();
+    const tick = () => {
+      if (isPaused) return;
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    };
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [log?.date, log?.status, isPaused]);
+
+  async function handleFinish() {
+    if (!id) return;
+    try {
+      const updated = await updateActivityLog(id, {
+        status: "completed",
+        durationSec: elapsedSeconds,
+        distance: distance ? Number(distance) : null,
+        notes: notes.trim() || null,
+        ...(pendingMedia !== null ? { media: pendingMedia } : {}),
+      });
+      setLog(updated);
+      setPendingMedia(null);
+      clearActivityNotification();
+      // Previously just sat on this same page re-rendered as "completed" —
+      // nothing to do here once it's finished, so it should land you back
+      // on Profile the same way finishing a workout lands you on its
+      // summary, instead of leaving you stranded on a now-static screen.
+      navigate("/profile");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleDiscard() {
+    if (!id || discarding) return;
+    const ok = await confirm(t("activities.confirmDiscardActivity"));
+    if (!ok) return;
+    setDiscarding(true);
+    try {
+      try {
+        await deleteActivityLog(id);
+      } catch (e) {
+        // Already gone server-side (e.g. a double tap on this same button
+        // before the first delete's navigation away landed) — the end result
+        // the user wants (activity gone) already holds either way.
+        if (!/not found/i.test((e as Error).message)) throw e;
+      }
+      clearActivityNotification();
+      navigate("/");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDiscarding(false);
+    }
+  }
+
+  useEffect(() => {
+    if (log?.status === "in_progress") requestNotificationPermission();
+  }, [log?.status]);
+
+  useEffect(() => {
+    if (!log || log.status !== "in_progress") return;
+    if (elapsedSeconds % 15 !== 0) return;
+    showActivityNotification({ activityName: log.activity.name, elapsedSeconds, activityLogId: log.id });
+  }, [log, elapsedSeconds]);
+
+  useEffect(() => {
+    return onWorkoutNotificationAction((message) => {
+      if (message.data.kind === "activity" && message.action === "complete") handleFinish();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, elapsedSeconds, distance, notes]);
+
+  async function handleSaveDetails() {
+    if (!id) return;
+    try {
+      const updated = await updateActivityLog(id, {
+        distance: distance ? Number(distance) : null,
+        notes: notes.trim() || null,
+        ...(pendingMedia !== null ? { media: pendingMedia } : {}),
+      });
+      setLog(updated);
+      setPendingMedia(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // The completed-state card (SessionActivityCard) has its own notes/distance
+  // Save, so this page's Save bar only has photos left to commit there.
+  async function handleSaveMedia() {
+    if (!id || pendingMedia === null) return;
+    try {
+      const updated = await updateActivityLog(id, { media: pendingMedia });
+      setLog(updated);
+      setPendingMedia(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // Adapter for SessionActivityCard's onSaveDetails(log, distance, notes) —
+  // same endpoint, just called with the args the shared card already has in
+  // hand rather than this page's own distance/notes state.
+  async function handleSaveDetailsFor(l: ActivityLogDto, dist: string, n: string) {
+    try {
+      const updated = await updateActivityLog(l.id, {
+        distance: dist ? toStoredDistance(Number(dist), distanceUnit) : null,
+        notes: n.trim() || null,
+      });
+      setLog(updated);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleUpdateDuration(l: ActivityLogDto, sec: number | null) {
+    try {
+      const updated = await updateActivityLog(l.id, { durationSec: sec ?? 0 });
+      setLog(updated);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleDiscardFor(l: ActivityLogDto) {
+    if (discarding) return;
+    const ok = await confirm(t("activities.confirmDiscardActivity"));
+    if (!ok) return;
+    setDiscarding(true);
+    try {
+      try {
+        await deleteActivityLog(l.id);
+      } catch (e) {
+        if (!/not found/i.test((e as Error).message)) throw e;
+      }
+      clearActivityNotification();
+      navigate("/");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDiscarding(false);
+    }
+  }
+
+  async function handleAddMediaFiles(files: FileList) {
+    if (!log) return;
+    setMediaBusy(true);
+    try {
+      const added: ActivityMediaItem[] = await Promise.all(
+        Array.from(files).map(async (file) => ({
+          url: await compressImageFile(file),
+          type: "image" as const,
+        }))
+      );
+      setPendingMedia([...(pendingMedia ?? log.media ?? []), ...added]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setMediaBusy(false);
+    }
+  }
+
+  function handleRemoveMedia(index: number) {
+    if (!log) return;
+    setPendingMedia((pendingMedia ?? log.media ?? []).filter((_, i) => i !== index));
+  }
+
+  if (!log) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+        {error ? <p style={{ color: "var(--danger)" }}>{error}</p> : <p style={{ color: "var(--color-neutral-500)" }}>{t("common.loading")}</p>}
+      </div>
+    );
+  }
+
+  const isInProgress = log.status === "in_progress";
+  const Icon = getActivityIcon(log.activity);
+  const showDistance = log.activity.hasDistance;
+  const initialDistance = log.distance != null ? String(toDisplayDistance(log.distance, distanceUnit)) : "";
+  const mediaItems = pendingMedia ?? log.media ?? [];
+  const mediaDirty = pendingMedia !== null;
+  // Only meaningful while still in-progress — the completed-state card
+  // (SessionActivityCard below) tracks its own notes/distance edits and has
+  // its own floating Save button, so this page's own bar should only ever
+  // react to photo changes once the activity is done (otherwise this stays
+  // permanently false and never confuses which Save button is "the" one).
+  const detailsDirty = isInProgress && !readOnly && (notes !== (log.notes ?? "") || (showDistance && distance !== initialDistance));
+  const pageSaveDirty = isInProgress ? detailsDirty : mediaDirty;
+
+  return (
+    <div className="min-h-screen px-4 pb-7 max-w-lg mx-auto flex flex-col gap-3.5" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+      <div className="flex items-center gap-2.5 pt-3">
+        <button
+          onClick={() => navigate(-1)}
+          aria-label={t("activities.back")}
+          className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+        >
+          <ArrowLeft size={18} />
+        </button>
+        <button onClick={() => setShowInfoModal(true)} className="flex-1 min-w-0 flex items-center gap-2 text-2xl font-semibold text-left" style={{ fontFamily: "var(--font-display)" }}>
+          <Icon color="var(--color-accent)" />
+          <span className="min-w-0 truncate">{getActivityName(log)}</span>
+          <CaretRight size={13} color="var(--color-accent)" className="shrink-0" />
+        </button>
+        {isInProgress && !readOnly ? (
+          <button onClick={handleFinish} className="btn-primary h-10 px-[18px] shrink-0">
+            {t("activities.finish")}
+          </button>
+        ) : (
+          <span className="shrink-0 text-xs font-semibold px-[11px] py-[5px] rounded-full" style={{ background: "var(--color-accent-900)", color: "var(--color-accent-200)" }}>
+            {t("activities.completed")}
+          </span>
+        )}
+      </div>
+
+      {showInfoModal && (
+        <ActivityInfoModal
+          name={getActivityName(log)}
+          startDate={log.date}
+          readOnly={readOnly}
+          onSaveName={async (name) => {
+            if (!id) return;
+            try {
+              const updated = await updateActivityLog(id, { name });
+              setLog(updated);
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+          onEditDate={() => {
+            setShowInfoModal(false);
+            setEditingDate(true);
+          }}
+          onClose={() => setShowInfoModal(false)}
+        />
+      )}
+
+      {editingDate && (
+        <SingleDatePickerModal initialDate={new Date(log.date)} onCancel={() => setEditingDate(false)} onConfirm={saveEditDate} />
+      )}
+
+      {error && (
+        <p className="text-sm" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      )}
+
+      {isInProgress ? (
+        <div className="rounded-[22px] py-7 px-4 flex flex-col items-center gap-3.5" style={{ background: "var(--color-surface)" }}>
+          <span
+            className="text-[64px] font-semibold leading-none"
+            style={{
+              fontFamily: "var(--font-display)",
+              color: isPaused ? "var(--color-neutral-500)" : "var(--color-accent)",
+            }}
+          >
+            {formatElapsed(elapsedSeconds)}
+          </span>
+          {!readOnly && (
+            <button
+              onClick={() => setIsPaused((v) => !v)}
+              className="h-[42px] px-[22px] rounded-full text-sm"
+              style={{ border: "1px solid var(--color-divider)", color: "var(--color-text)" }}
+            >
+              {isPaused ? t("activities.resume") : t("activities.stop")}
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {isInProgress ? (
+        <div className="rounded-[18px] p-3.5 flex flex-col gap-3.5" style={{ background: "var(--color-surface)" }}>
+          {showDistance && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                {t("activities.distance")} ({log.distanceUnit ?? "km"})
+              </label>
+              <input
+                type="number"
+                inputMode="decimal"
+                value={distance}
+                onChange={(e) => setDistance(e.target.value)}
+                readOnly={readOnly}
+                className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
+                style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+              />
+            </div>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              {t("activities.notes")}
+            </label>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              readOnly={readOnly}
+              placeholder={t("activities.notesPlaceholder")}
+              className="w-full min-h-[70px] px-4 py-3 rounded-[14px] text-sm outline-none resize-y"
+              style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+            />
+          </div>
+        </div>
+      ) : (
+        // Completed: the exact same "done" card used for an activity logged
+        // inside a live workout (ActiveSession's SessionActivityCard) —
+        // highlighted row, glowing check, notes under the name, duration
+        // editable via the roulette picker — instead of this page's own
+        // bespoke (and previously inconsistent) timer/inputs layout.
+        <div className="-mx-4">
+          <SessionActivityCard
+            log={log}
+            distanceUnit={distanceUnit}
+            readOnly={readOnly}
+            onFinish={() => {}}
+            onSaveDetails={handleSaveDetailsFor}
+            onUpdateDuration={handleUpdateDuration}
+            onDiscard={handleDiscardFor}
+          />
+        </div>
+      )}
+
+      <div className="rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
+        <span className="text-sm font-semibold">{t("activities.photos")}</span>
+        {mediaItems.length > 0 && (
+          <div className="flex flex-wrap gap-2.5">
+            {mediaItems.map((item, i) => (
+              <div key={i} className="relative w-16 h-16">
+                <button onClick={() => setLightboxIndex(i)} className="w-16 h-16 rounded-xl overflow-hidden">
+                  {item.type === "video" ? (
+                    <video src={item.url} className="w-full h-full object-cover" muted />
+                  ) : (
+                    <img src={item.url} alt="" className="w-full h-full object-cover" />
+                  )}
+                </button>
+                {!readOnly && (
+                  <button
+                    onClick={() => handleRemoveMedia(i)}
+                    disabled={mediaBusy}
+                    aria-label={t("activities.remove")}
+                    className="absolute -top-1.5 -right-1.5 w-[22px] h-[22px] rounded-full flex items-center justify-center text-[11px]"
+                    style={{ background: "var(--color-text)", color: "var(--color-bg)" }}
+                  >
+                    <X size={11} weight="bold" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {/* Same full-width, centered, dashed-border pill as live workout's
+            own "Add photo" (MediaThumbStrip's `large` variant) instead of a
+            small square "+" tile. */}
+        {!readOnly && (
+          <label
+            className="w-full h-11 rounded-full flex items-center justify-center gap-1.5 text-sm cursor-pointer"
+            style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+          >
+            <Camera size={16} />
+            {mediaBusy ? "Uploading…" : t("activities.addPhoto")}
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              disabled={mediaBusy}
+              onChange={(e) => {
+                if (e.target.files?.length) handleAddMediaFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )}
+      </div>
+
+      {pageSaveDirty &&
+        createPortal(
+          <div className="fixed bottom-[86px] inset-x-9 z-30 max-w-lg mx-auto animate-gt-rise">
+            <button
+              onClick={isInProgress ? handleSaveDetailsClick : handleSaveMediaClick}
+              disabled={savingDetails || savingMedia}
+              className="btn-primary w-full h-[52px] text-sm"
+            >
+              {savingDetails || savingMedia ? "Saving…" : t("common.save")}
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {isInProgress && !readOnly && (
+        <button
+          onClick={handleDiscard}
+          disabled={discarding}
+          className="w-full h-11 rounded-full text-sm font-medium flex items-center justify-center gap-1.5 disabled:opacity-60"
+          style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--danger)" }}
+        >
+          <X size={16} weight="bold" />
+          {t("activities.discardActivity")}
+        </button>
+      )}
+
+      {/* Only shown when viewing this activity as a social post (opened from
+          the feed/profile, readOnly=1) — editing your own log is a different
+          context than viewing it as a post. */}
+      {readOnly && log.status === "completed" && (
+        <div className="flex flex-col gap-3">
+          <SocialBar
+            target="activity"
+            id={log.id}
+            likeCount={likeCount}
+            commentCount={commentCount}
+            likedByMe={likedByMe}
+            onLikeChange={(liked, count) => {
+              setLikedByMe(liked);
+              setLikeCount(count);
+            }}
+            onOpenComments={() => setShowComments(true)}
+          />
+        </div>
+      )}
+      {showComments && (
+        <CommentsSheet
+          target="activity"
+          id={log.id}
+          selfId={selfId}
+          isOwner={log.userId === selfId}
+          onClose={() => setShowComments(false)}
+          onCommentCountChange={setCommentCount}
+        />
+      )}
+
+      {lightboxIndex != null && mediaItems[lightboxIndex] && (
+        <MediaViewer items={mediaItems} initialIndex={lightboxIndex} onClose={() => setLightboxIndex(null)} />
+      )}
+      {dialog}
+    </div>
+  );
+}
+
+// Opened by tapping the activity name in the header — mirrors ActiveSession's
+// WorkoutInfoModal so renaming/re-dating a freeform activity feels the same
+// as a workout instead of the old scattered non-editable title + date pencil.
+function ActivityInfoModal({
+  name,
+  startDate,
+  readOnly,
+  onSaveName,
+  onEditDate,
+  onClose,
+}: {
+  name: string;
+  startDate: string;
+  readOnly: boolean;
+  onSaveName: (name: string) => Promise<void>;
+  onEditDate: () => void;
+  onClose: () => void;
+}) {
+  const [editingName, setEditingName] = useState(false);
+  const [nameInput, setNameInput] = useState(name);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  async function handleSave() {
+    const trimmed = nameInput.trim();
+    if (!trimmed || trimmed === name) {
+      setEditingName(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSaveName(trimmed);
+      setEditingName(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }} onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg mx-auto rounded-[28px] p-5 flex flex-col items-center gap-4 text-center animate-gt-modal"
+        style={{
+          background: "var(--color-surface)",
+          boxShadow: "var(--shadow-md)",
+          backgroundImage: "radial-gradient(120% 60% at 50% 0%, var(--color-accent-900), transparent 70%)",
+        }}
+      >
+        <span className="text-[11px] tracking-[0.14em] uppercase" style={{ color: "var(--color-accent)" }}>
+          Activity details
+        </span>
+
+        {editingName ? (
+          <div className="flex items-center gap-2 w-full">
+            <input
+              autoFocus
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSave();
+                if (e.key === "Escape") setEditingName(false);
+              }}
+              className="flex-1 min-w-0 h-11 px-3.5 rounded-xl text-base text-center outline-none"
+              style={{ border: "1px solid var(--color-accent)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+            />
+            <button onClick={handleSave} disabled={saving} aria-label="Save name" className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+              <Check size={18} weight="bold" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-2 w-full">
+            <span className="min-w-0 truncate text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+              {name}
+            </span>
+            {!readOnly && (
+              <button
+                onClick={() => {
+                  setNameInput(name);
+                  setEditingName(true);
+                }}
+                aria-label="Edit activity name"
+                className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
+                style={{ background: "var(--color-neutral-900)" }}
+              >
+                <PencilSimple size={14} color="var(--color-neutral-400)" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <button
+          onClick={!readOnly ? onEditDate : undefined}
+          disabled={readOnly}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium"
+          style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
+        >
+          Started {formatDateTime(startDate)}
+          {!readOnly && <PencilSimple size={11} color="var(--color-neutral-500)" />}
+        </button>
+
+        <button onClick={onClose} className="w-full h-11 rounded-full text-sm flex items-center justify-center gap-1.5" style={{ border: "1px solid var(--color-divider)" }}>
+          <X size={14} /> Close
+        </button>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function formatElapsed(totalSeconds: number): string {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const mm = String(m).padStart(h > 0 ? 2 : 1, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}

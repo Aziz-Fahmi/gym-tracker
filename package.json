@@ -1,0 +1,25 @@
+{
+  "name": "gym-tracker",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=apps/web",
+    "dev:server": "npm run dev --workspace=apps/server",
+    "build": "npm run build --workspace=packages/shared && npm run build --workspace=apps/server && npm run build --workspace=apps/web",
+    "prod:server": "npm run build --workspace=packages/shared && npm run build --workspace=apps/server && npm run start --workspace=apps/server",
+    "prod:web": "npm run build --workspace=packages/shared && npm run build --workspace=apps/web && npm run preview --workspace=apps/web",
+    "db:migrate": "npm run db:migrate --workspace=apps/server",
+    "db:seed": "npm run db:seed --workspace=apps/server",
+    "db:studio": "npm run db:studio --workspace=apps/server",
+    "sync:exercise-media": "npm run sync:exercise-media --workspace=apps/server",
+    "fix:exercise-names": "npm run fix:exercise-names --workspace=apps/server",
+    "import:exercises": "npm run import:exercises --workspace=apps/server",
+    "fill:picture-substitutes": "npm run fill:picture-substitutes --workspace=apps/server",
+    "fill:from-v1": "npm run fill:from-v1 --workspace=apps/server",
+    "fill:open-source": "npm run fill:open-source --workspace=apps/server",
+    "control-server": "node launcher/control-server.js"
+  }
+}

@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeft } from "@phosphor-icons/react";
+
+const MIN_SECONDS = 15;
+const MAX_SECONDS = 600;
+const STEP_SECONDS = 15;
+const MAJOR_SECONDS = 60; // one full minute gets a labeled tick
+const MID_SECONDS = 30;
+const TICK_GAP = 12; // px between tick centers — matches WeightPicker's ruler spacing
+
+function formatMinSec(totalSeconds: number): string {
+  const m = Math.floor(totalSeconds / 60);
+  const s = totalSeconds % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/**
+ * Same full-screen scrollable-ruler design as WeightPicker, reused here for
+ * picking a rest duration (tapping the countdown on the live-workout rest
+ * bar) instead of hand-typing minutes into a plain number field.
+ */
+export function RestDurationPicker({
+  initialSeconds,
+  onDone,
+  onCancel,
+}: {
+  initialSeconds: number;
+  onDone: (seconds: number) => void;
+  onCancel: () => void;
+}) {
+  const count = Math.round((MAX_SECONDS - MIN_SECONDS) / STEP_SECONDS) + 1;
+  const ticks = Array.from({ length: count }, (_, i) => MIN_SECONDS + i * STEP_SECONDS);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(() => Math.max(0, Math.min(count - 1, Math.round((initialSeconds - MIN_SECONDS) / STEP_SECONDS))));
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.scrollLeft = index * TICK_GAP;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  function handleScroll() {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const i = Math.max(0, Math.min(count - 1, Math.round(el.scrollLeft / TICK_GAP)));
+    setIndex(i);
+  }
+
+  const value = ticks[index];
+
+  return createPortal(
+    <div className="fixed inset-0 z-50" style={{ background: "var(--color-bg)" }}>
+      <div className="h-full flex flex-col p-5 animate-gt-page" style={{ color: "var(--color-text)" }}>
+        <button
+          onClick={onCancel}
+          aria-label="Back"
+          className="w-11 h-11 rounded-full flex items-center justify-center"
+          style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+        >
+          <ArrowLeft size={18} />
+        </button>
+
+        <div className="flex flex-col items-center gap-2 text-center mt-4">
+          <div className="text-[28px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
+            Rest duration
+          </div>
+        </div>
+
+        <div className="flex-1 flex flex-col justify-center gap-5">
+          <div className="flex items-baseline justify-center gap-2" style={{ color: "var(--color-accent)" }}>
+            <span className="text-[56px] font-bold leading-none" style={{ fontFamily: "var(--font-display)" }}>
+              {formatMinSec(value)}
+            </span>
+            <span className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+              min
+            </span>
+          </div>
+
+          <div className="relative -mx-5">
+            <div
+              ref={scrollerRef}
+              onScroll={handleScroll}
+              className="gt-no-scrollbar flex items-start overflow-x-auto overflow-y-hidden"
+              style={{
+                height: 96,
+                padding: `0 calc(50% - ${TICK_GAP / 2}px)`,
+                scrollSnapType: "x mandatory",
+                WebkitMaskImage: "linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent)",
+                maskImage: "linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent)",
+              }}
+            >
+              {ticks.map((t, i) => {
+                const isMajor = t % MAJOR_SECONDS === 0;
+                const isMid = !isMajor && t % MID_SECONDS === 0;
+                return (
+                  <div key={i} className="relative flex-none flex justify-center" style={{ width: TICK_GAP, height: 96, scrollSnapAlign: "center" }}>
+                    <div
+                      style={{
+                        width: isMajor ? 2 : isMid ? 1.5 : 1,
+                        height: isMajor ? 46 : isMid ? 32 : 20,
+                        background: isMajor ? "var(--color-neutral-200)" : isMid ? "var(--color-neutral-500)" : "var(--color-neutral-700)",
+                        borderRadius: 1,
+                      }}
+                    />
+                    {isMajor && (
+                      <span className="absolute text-xs whitespace-nowrap" style={{ top: 58, color: "var(--color-neutral-500)" }}>
+                        {formatMinSec(t)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div
+              className="absolute pointer-events-none"
+              style={{
+                left: "50%",
+                top: -8,
+                width: 3,
+                height: 80,
+                marginLeft: -1.5,
+                borderRadius: 2,
+                background: "var(--color-accent)",
+                boxShadow: "0 0 12px var(--color-accent)",
+              }}
+            />
+          </div>
+        </div>
+
+        <button onClick={() => onDone(value)} className="btn-primary h-[60px] text-base">
+          Save
+        </button>
+      </div>
+    </div>,
+    document.body
+  );
+}

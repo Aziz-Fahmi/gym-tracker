@@ -1,0 +1,665 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Barbell, CaretLeft, CaretRight, Check, Stack, Bookmark, Timer, Path, Trophy } from "@phosphor-icons/react";
+import { getActivityIcon } from "../lib/activityIcons";
+import { ActivityLogDto, CommentAuthor, CommentDto, FeedAuthor, getFeed, getUser, PostTarget, SessionDto, SessionMediaItem } from "../api";
+import { MediaViewer } from "./MediaViewer";
+import { CommentsSheet, SocialBar } from "./SocialActions";
+import { dayKey } from "./RangeCalendar";
+import { getActivityName, getWorkoutName, saveSessionAsRoutine } from "../lib/workoutActions";
+import { saveReturnScroll } from "../lib/returnScroll";
+import { formatCompactWeight, toDisplayDistance, toDisplayWeight, useUserUnits, WeightUnit, DistanceUnit } from "../lib/units";
+import { LOCALE, useT } from "../i18n/I18nContext";
+
+export type FeedSession = SessionDto & { author: FeedAuthor | null };
+type FeedActivityLog = ActivityLogDto & { author: FeedAuthor | null };
+
+type FeedItem =
+  | { kind: "session"; date: string; data: FeedSession }
+  | { kind: "activity"; date: string; data: FeedActivityLog };
+
+function hm(minutes: number): string {
+  const m = Math.round(minutes);
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+}
+
+// Nocturne-styled feed — ported from the design handoff's `V.feed` (Gym
+// Tracker App.dc.html ~L1196). Embedded in Home.tsx below the muscle
+// recovery card and search/filter row.
+export function FeedSection({
+  query = "",
+  muscles = [],
+  rangeStart = null,
+  rangeEnd = null,
+  scope = "everyone",
+}: {
+  query?: string;
+  muscles?: string[];
+  rangeStart?: number | null;
+  rangeEnd?: number | null;
+  // "mine" shows only this user's own workouts; "everyone" mixes in
+  // accepted-follows' too (see GET /api/feed).
+  scope?: "mine" | "everyone";
+}) {
+  const { weightUnit, distanceUnit } = useUserUnits();
+  const { t } = useT();
+  const [sessions, setSessions] = useState<FeedSession[]>([]);
+  const [activityLogs, setActivityLogs] = useState<FeedActivityLog[]>([]);
+  const [selfId, setSelfId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ items: SessionMediaItem[]; index: number } | null>(null);
+  function openMedia(items: SessionMediaItem[], index: number) {
+    setLightbox({ items, index });
+  }
+
+  useEffect(() => {
+    getUser()
+      .then((u) => setSelfId(u.id))
+      .catch(() => {});
+    getFeed()
+      .then((feed) => {
+        setSessions(feed.sessions);
+        setActivityLogs(feed.activityLogs);
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+
+  const q = query.trim().toLowerCase();
+  function inRange(iso: string): boolean {
+    if (rangeStart == null) return true;
+    const k = dayKey(new Date(iso));
+    return rangeEnd != null ? k >= rangeStart && k <= rangeEnd : k === rangeStart;
+  }
+  function matchesSession(s: SessionDto): boolean {
+    if (!inRange(s.date)) return false;
+    const musclesInSession = s.entries.flatMap((e) => e.exercise.muscleGroups);
+    if (muscles.length && !muscles.some((m) => musclesInSession.includes(m))) return false;
+    if (!q) return true;
+    return getWorkoutName(s).toLowerCase().includes(q) || s.entries.some((e) => e.exercise.name.toLowerCase().includes(q));
+  }
+  function matchesActivity(l: ActivityLogDto): boolean {
+    if (!inRange(l.date)) return false;
+    if (muscles.length) return false; // activities have no muscle groups
+    if (!q) return true;
+    return l.activity.name.toLowerCase().includes(q);
+  }
+
+  function matchesScope(authorId: string | undefined) {
+    return scope === "everyone" || authorId === selfId;
+  }
+
+  const items: FeedItem[] = [
+    ...sessions
+      .filter((s) => s.status === "completed" && matchesScope(s.author?.id) && matchesSession(s))
+      .map((s): FeedItem => ({ kind: "session", date: s.date, data: s })),
+    ...activityLogs
+      .filter((l) => l.status === "completed" && !l.sessionId && matchesScope(l.author?.id) && matchesActivity(l))
+      .map((l): FeedItem => ({ kind: "activity", date: l.date, data: l })),
+  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const hasFilters = Boolean(q || muscles.length || rangeStart != null);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {error && (
+        <p className="text-sm" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      )}
+      {items.length === 0 ? (
+        hasFilters ? (
+          <EmptyState icon={Barbell} title={t("feed.noMatches")} message={t("feed.noMatchesDesc")} />
+        ) : (
+          <EmptyState icon={Barbell} title={t("feed.emptyTitle")} message={t("feed.emptyDesc")} />
+        )
+      ) : (
+        items.map((item) =>
+          item.kind === "session" ? (
+            <WorkoutFeedRow key={`s-${item.data.id}`} session={item.data} selfId={selfId} weightUnit={weightUnit} onOpenMedia={openMedia} />
+          ) : (
+            <ActivityFeedRow
+              key={`a-${item.data.id}`}
+              log={item.data}
+              selfId={selfId}
+              distanceUnit={distanceUnit}
+              onOpenMedia={openMedia}
+            />
+          )
+        )
+      )}
+      {lightbox && <MediaViewer items={lightbox.items} initialIndex={lightbox.index} onClose={() => setLightbox(null)} />}
+    </div>
+  );
+}
+
+export function EmptyState({
+  icon: Icon,
+  title,
+  message,
+  action,
+}: {
+  icon: typeof Barbell;
+  title: string;
+  message: string;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div
+      className="flex flex-col items-center text-center gap-2.5 py-7 px-5 rounded-[24px] animate-gt-rise"
+      style={{ border: "1px dashed var(--color-neutral-800)" }}
+    >
+      <span
+        className="relative w-[76px] h-[76px] rounded-full flex items-center justify-center animate-gt-pop"
+        style={{ background: "color-mix(in oklab, var(--neon) 10%, var(--color-neutral-900))" }}
+      >
+        <Icon size={36} weight="duotone" color="var(--color-accent)" />
+      </span>
+      <span className="text-base font-semibold">{title}</span>
+      <span className="text-[13px] leading-snug max-w-[260px] text-balance" style={{ color: "var(--color-neutral-400)" }}>
+        {message}
+      </span>
+      {action && (
+        <button onClick={action.onClick} className="btn-primary h-[42px] px-[18px] text-sm mt-1">
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function FeedCardShell({
+  onClick,
+  who,
+  pictureUrl,
+  onOpenProfile,
+  when,
+  title,
+  titleIcon,
+  chips,
+  prHighlights,
+  onOpenHighlight,
+  mediaUrls,
+  onOpenMedia,
+  onCopy,
+  copied,
+  target,
+  postId,
+  selfId,
+  isOwner,
+  likeCount,
+  commentCount,
+  likedByMe,
+  previewComment,
+  onLikeChange,
+  onCommentCountChange,
+  onFirstComment,
+}: {
+  onClick: () => void;
+  who: string;
+  pictureUrl?: string | null;
+  // Tapping the avatar/name opens that person's profile instead of this
+  // post — separate from the card's own onClick (which opens the workout),
+  // stopPropagation'd so tapping the picture doesn't also open the post.
+  onOpenProfile?: () => void;
+  when: string;
+  title: string;
+  // An activity log's own icon (Running, Cycling, ...) shown to the left of
+  // its title — a lift session has no single equivalent icon, so this stays
+  // optional rather than every card getting one.
+  titleIcon?: React.ReactNode;
+  chips: Array<{ icon: React.ReactNode; value: string }>;
+  // New personal records set during this workout — shown as its own
+  // gold/neon achievement strip rather than folded into the plain stat
+  // chips, so a PR actually reads as a moment worth noticing in the feed.
+  prHighlights?: Array<{ name: string; badges: number[]; exerciseId: string }>;
+  onOpenHighlight?: (exerciseId: string) => void;
+  mediaUrls: SessionMediaItem[];
+  onOpenMedia: (items: SessionMediaItem[], index: number) => void;
+  // Shown only for someone else's workout — "save a copy of this as my own
+  // routine" (reuses saveSessionAsRoutine, same action Profile.tsx offers on
+  // your own past workouts).
+  onCopy?: () => void;
+  copied?: boolean;
+  // Like/comment — see SocialBar/CommentsSheet. `selfId`/`isOwner` decide
+  // who can delete a given comment (its own author, or this post's owner).
+  target: PostTarget;
+  postId: string;
+  selfId: string | null;
+  isOwner: boolean;
+  likeCount: number;
+  commentCount: number;
+  likedByMe: boolean;
+  // The earliest comment on this post — shown as a one-line preview under
+  // the card itself (Instagram-style), separate from the full thread that
+  // only opens in CommentsSheet. Null once there are no comments at all.
+  previewComment: { id: string; text: string; user: CommentAuthor } | null;
+  onLikeChange: (liked: boolean, count: number) => void;
+  onCommentCountChange: (count: number) => void;
+  onFirstComment: (comment: CommentDto) => void;
+}) {
+  const [showComments, setShowComments] = useState(false);
+  const initial = (who[0] ?? "Y").toUpperCase();
+  return (
+    <div
+      onClick={onClick}
+      className="rounded-[24px] p-3.5 flex flex-col gap-3 cursor-pointer transition-colors animate-gt-rise"
+      style={{ background: "var(--color-surface)" }}
+    >
+      <div className="flex flex-col">
+        <div className="flex items-center gap-2.5">
+          <span
+            className="flex items-center gap-2.5 flex-1 min-w-0"
+            onClick={
+              onOpenProfile
+                ? (e) => {
+                    e.stopPropagation();
+                    onOpenProfile();
+                  }
+                : undefined
+            }
+            style={onOpenProfile ? { cursor: "pointer" } : undefined}
+          >
+            {pictureUrl ? (
+              <img src={pictureUrl} alt="" className="w-11 h-11 rounded-full object-cover shrink-0" />
+            ) : (
+              <span
+                className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-base shrink-0"
+                style={{ background: "var(--neon)", color: "#0a0a0a" }}
+              >
+                {initial}
+              </span>
+            )}
+            <span className="flex-1 min-w-0 text-[13px] font-medium" style={{ color: "var(--color-neutral-300)" }}>
+              {who}
+            </span>
+          </span>
+          {onCopy && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onCopy();
+              }}
+              aria-label="Save as my split"
+              title="Save as my split"
+              className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
+              style={{ background: "var(--color-neutral-900)" }}
+            >
+              {copied ? <Check size={13} weight="bold" color="var(--neon)" /> : <Bookmark size={13} />}
+            </button>
+          )}
+        </div>
+        {/* Date now lives under the avatar/name row (Instagram-caption style)
+            instead of crowding the same line — left-indented to roughly align
+            under the name, not the avatar. */}
+        <span className="text-xs leading-none pl-[54px] -mt-1" style={{ color: "var(--color-neutral-500)" }}>
+          {when}
+        </span>
+      </div>
+      <div className="flex items-center gap-3">
+        {titleIcon && (
+          <span
+            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+            style={{ background: "var(--color-neutral-900)" }}
+          >
+            {titleIcon}
+          </span>
+        )}
+        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+          <span className="text-[17px] font-semibold leading-snug line-clamp-2">{title}</span>
+        </div>
+        <CaretRight size={14} color="var(--color-neutral-600)" />
+      </div>
+      {prHighlights && prHighlights.length > 0 && (
+        <div className="flex flex-col gap-1.5 animate-gt-pop">
+          {prHighlights.map((h, i) => (
+            <button
+              key={i}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenHighlight?.(h.exerciseId);
+              }}
+              className="flex items-center gap-1.5 py-1.5 pl-2.5 pr-3 rounded-2xl text-xs font-semibold text-left leading-snug"
+              style={{
+                background: "linear-gradient(90deg, color-mix(in oklab, var(--neon) 30%, transparent), color-mix(in oklab, var(--neon) 10%, transparent))",
+                color: "var(--color-accent)",
+                boxShadow: "inset 0 0 0 1px color-mix(in oklab, var(--neon) 35%, transparent)",
+              }}
+            >
+              <Trophy size={14} weight="fill" className="shrink-0" />
+              <span>
+                {h.name} · New {[...h.badges].sort((a, b) => b - a).map((n) => `${n}RM`).join(" & ")} PR
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {chips.map((c, i) => (
+          <span
+            key={i}
+            className="flex items-center gap-1.5 h-[30px] px-3 rounded-full text-xs"
+            style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-200)" }}
+          >
+            {c.icon}
+            {c.value}
+          </span>
+        ))}
+      </div>
+      {mediaUrls.length > 0 && <FeedMediaCarousel items={mediaUrls} onOpenMedia={onOpenMedia} />}
+      <SocialBar
+        target={target}
+        id={postId}
+        likeCount={likeCount}
+        commentCount={commentCount}
+        likedByMe={likedByMe}
+        onLikeChange={onLikeChange}
+        onOpenComments={() => setShowComments(true)}
+      />
+      {previewComment && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowComments(true);
+          }}
+          className="flex flex-col items-start gap-0.5 text-left -mt-1.5"
+        >
+          <p className="text-sm leading-snug">
+            <span className="font-semibold">{previewComment.user.name || (previewComment.user.handle ? `@${previewComment.user.handle}` : "User")}</span>{" "}
+            <span style={{ color: "var(--color-neutral-300)" }}>{previewComment.text}</span>
+          </p>
+          {commentCount > 1 && (
+            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              View all {commentCount} comments
+            </span>
+          )}
+        </button>
+      )}
+      {showComments && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <CommentsSheet
+            target={target}
+            id={postId}
+            selfId={selfId}
+            isOwner={isOwner}
+            onClose={() => setShowComments(false)}
+            onCommentCountChange={onCommentCountChange}
+            onFirstComment={onFirstComment}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A single photo/video at a time, swiped between — not a grid showing
+// several at once — matching how Instagram actually presents a multi-photo
+// post. Object-contain (not cover) so the whole shot is visible rather than
+// cropped; a plain neutral backdrop fills any leftover space instead of
+// stretching/zooming the image to cover it.
+function FeedMediaCarousel({ items, onOpenMedia }: { items: SessionMediaItem[]; onOpenMedia: (items: SessionMediaItem[], index: number) => void }) {
+  const [index, setIndex] = useState(0);
+  // Live drag offset (px) — the whole slide track follows the finger 1:1
+  // while dragging (no CSS transition), then snaps to whichever slide is
+  // nearest with an eased transition on release. The previous version just
+  // swapped the image on a swipe with no in-between motion at all, which is
+  // what read as un-smooth/non-Instagram-like.
+  const [dragPx, setDragPx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const touchStartX = useRef<number | null>(null);
+  const touchStartTime = useRef(0);
+  const trackRef = useRef<HTMLDivElement>(null);
+
+  function handleTouchStart(e: React.TouchEvent) {
+    touchStartX.current = e.touches[0].clientX;
+    touchStartTime.current = Date.now();
+    setDragging(true);
+  }
+  function handleTouchMove(e: React.TouchEvent) {
+    if (touchStartX.current == null) return;
+    setDragPx(e.touches[0].clientX - touchStartX.current);
+  }
+  function handleTouchEnd(e: React.TouchEvent) {
+    const start = touchStartX.current;
+    const elapsedMs = Math.max(1, Date.now() - touchStartTime.current);
+    touchStartX.current = null;
+    setDragging(false);
+    setDragPx(0);
+    if (start == null) return;
+    const dx = e.changedTouches[0].clientX - start;
+    const width = trackRef.current?.clientWidth ?? 300;
+    // A fast flick advances the slide even on a short drag — only a slow
+    // drag needs to cross the much larger distance threshold.
+    const velocity = Math.abs(dx) / elapsedMs;
+    const isQuickFlick = velocity > 0.5 && Math.abs(dx) > 24;
+    const isLongDrag = Math.abs(dx) > width * 0.18;
+    if (isQuickFlick || isLongDrag) setIndex((i) => Math.min(items.length - 1, Math.max(0, i + (dx < 0 ? 1 : -1))));
+  }
+
+  return (
+    <div
+      className="relative rounded-2xl overflow-hidden"
+      style={{ aspectRatio: "4 / 5", background: "var(--color-neutral-900)" }}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+    >
+      <div
+        ref={trackRef}
+        className="flex h-full"
+        style={{
+          width: `${items.length * 100}%`,
+          transform: `translateX(calc(${(-index * 100) / items.length}% + ${dragPx}px))`,
+          transition: dragging ? "none" : "transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)",
+        }}
+      >
+        {items.map((item, i) => (
+          <button
+            key={i}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenMedia(items, index);
+            }}
+            aria-label="View media"
+            className="h-full shrink-0"
+            style={{ width: `${100 / items.length}%` }}
+          >
+            {item.type === "video" ? (
+              <video src={item.url} className="w-full h-full object-contain" muted />
+            ) : (
+              <img src={item.url} alt="" className="w-full h-full object-contain" draggable={false} />
+            )}
+          </button>
+        ))}
+      </div>
+      {items.length > 1 && (
+        <>
+          <div className="absolute bottom-2.5 left-0 right-0 flex items-center justify-center gap-1 pointer-events-none">
+            {items.map((_, i) => (
+              <span key={i} className="h-1 rounded-full" style={{ width: i === index ? 14 : 6, background: i === index ? "#fff" : "rgba(255,255,255,.4)", transition: "width .2s" }} />
+            ))}
+          </div>
+          {index > 0 && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setIndex((i) => i - 1);
+              }}
+              aria-label="Previous photo"
+              className="absolute left-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center"
+              style={{ background: "rgba(10,10,10,.6)", color: "#fff" }}
+            >
+              <CaretLeft size={14} weight="bold" />
+            </button>
+          )}
+          {index < items.length - 1 && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setIndex((i) => i + 1);
+              }}
+              aria-label="Next photo"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center"
+              style={{ background: "rgba(10,10,10,.6)", color: "#fff" }}
+            >
+              <CaretRight size={14} weight="bold" />
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function WorkoutFeedRow({
+  session,
+  selfId,
+  weightUnit,
+  onOpenMedia,
+}: {
+  session: FeedSession;
+  selfId: string | null;
+  weightUnit: WeightUnit;
+  onOpenMedia: (items: SessionMediaItem[], index: number) => void;
+}) {
+  const navigate = useNavigate();
+  const { t, language } = useT();
+  const [copied, setCopied] = useState(false);
+  const isSelf = session.author == null || session.author.id === selfId;
+  const [likeCount, setLikeCount] = useState(session.likeCount ?? 0);
+  const [commentCount, setCommentCount] = useState(session.commentCount ?? 0);
+  const [likedByMe, setLikedByMe] = useState(session.likedByMe ?? false);
+  const [previewComment, setPreviewComment] = useState(session.previewComment ?? null);
+
+  async function handleCopy() {
+    await saveSessionAsRoutine(session, getWorkoutName(session));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  const durationMin = session.finishedAt
+    ? Math.max(0, Math.round((new Date(session.finishedAt).getTime() - new Date(session.date).getTime()) / 60000))
+    : 0;
+  const totalSetsCount = session.entries.reduce((sum, e) => sum + e.sets.length, 0);
+  const doneSetsCount = session.entries.reduce((sum, e) => sum + e.sets.filter((s) => s.isDone).length, 0);
+  const setsCount = doneSetsCount < totalSetsCount ? `${doneSetsCount}/${totalSetsCount}` : totalSetsCount;
+  const volume = session.entries.reduce(
+    (sum, e) => sum + e.sets.reduce((s, set) => (set.isWarmup ? s : s + toDisplayWeight(set.weight, weightUnit) * set.reps), 0),
+    0
+  );
+  const sorted = session.entries.slice().sort((a, b) => a.orderIndex - b.orderIndex);
+  const prHighlights = sorted
+    .map((e) => ({ name: e.exercise.name, exerciseId: e.exercise.id, badges: Array.from(new Set(e.sets.flatMap((s) => s.prBadges))) }))
+    .filter((h) => h.badges.length > 0);
+
+  return (
+    <FeedCardShell
+      onClick={() => navigate(`/session/${session.id}?readonly=1`)}
+      who={session.author?.id === selfId ? t("card.you") : session.author?.name || (session.author?.handle ? `@${session.author.handle}` : t("card.you"))}
+      pictureUrl={session.author?.pictureUrl}
+      onOpenProfile={
+        isSelf
+          ? () => navigate("/profile")
+          : session.author?.handle
+            ? () => {
+                saveReturnScroll();
+                navigate(`/u/${session.author!.handle}`);
+              }
+            : undefined
+      }
+      when={`${new Date(session.date).toLocaleDateString(LOCALE[language], { weekday: "short", month: "short", day: "numeric" })} · ${new Date(
+        session.date
+      ).toLocaleTimeString(LOCALE[language], { hour: "numeric", minute: "2-digit" })}`}
+      title={getWorkoutName(session)}
+      chips={[
+        { icon: <Timer size={14} color="var(--color-accent)" />, value: hm(durationMin) },
+        { icon: <Barbell size={14} color="var(--color-accent)" />, value: `${formatCompactWeight(volume)} ${weightUnit}` },
+        { icon: <Stack size={14} color="var(--color-accent)" />, value: `${setsCount} ${t("feed.sets")}` },
+      ]}
+      prHighlights={prHighlights}
+      onOpenHighlight={(exerciseId) => navigate(`/session/${session.id}?readonly=1&highlightExercise=${exerciseId}`)}
+      mediaUrls={session.media ?? (session.mediaUrl ? [{ url: session.mediaUrl, type: session.mediaType ?? "image" }] : [])}
+      onOpenMedia={onOpenMedia}
+      onCopy={isSelf ? undefined : handleCopy}
+      copied={copied}
+      target="session"
+      postId={session.id}
+      selfId={selfId}
+      isOwner={isSelf}
+      likeCount={likeCount}
+      commentCount={commentCount}
+      likedByMe={likedByMe}
+      previewComment={previewComment}
+      onLikeChange={(liked, count) => {
+        setLikedByMe(liked);
+        setLikeCount(count);
+      }}
+      onCommentCountChange={setCommentCount}
+      onFirstComment={(c) => setPreviewComment({ id: c.id, text: c.text, user: c.user })}
+    />
+  );
+}
+
+function ActivityFeedRow({
+  log,
+  selfId,
+  distanceUnit,
+  onOpenMedia,
+}: {
+  log: FeedActivityLog;
+  selfId: string | null;
+  distanceUnit: DistanceUnit;
+  onOpenMedia: (items: SessionMediaItem[], index: number) => void;
+}) {
+  const navigate = useNavigate();
+  const { t, language } = useT();
+  const isSelf = log.author == null || log.author.id === selfId;
+  const [likeCount, setLikeCount] = useState(log.likeCount ?? 0);
+  const [commentCount, setCommentCount] = useState(log.commentCount ?? 0);
+  const [likedByMe, setLikedByMe] = useState(log.likedByMe ?? false);
+  const [previewComment, setPreviewComment] = useState(log.previewComment ?? null);
+  const durationMin = (log.durationSec ?? 0) / 60;
+  const chips = [{ icon: <Timer size={14} color="var(--color-accent)" />, value: hm(durationMin) }];
+  if (log.distance != null) {
+    chips.push({ icon: <Path size={14} color="var(--color-accent)" />, value: `${toDisplayDistance(log.distance, distanceUnit)}${distanceUnit}` });
+  }
+  const Icon = getActivityIcon(log.activity);
+
+  return (
+    <FeedCardShell
+      onClick={() => navigate(`/activity/${log.id}?readonly=1`)}
+      who={log.author?.id === selfId ? t("card.you") : log.author?.name || (log.author?.handle ? `@${log.author.handle}` : t("card.you"))}
+      pictureUrl={log.author?.pictureUrl}
+      onOpenProfile={
+        isSelf
+          ? () => navigate("/profile")
+          : log.author?.handle
+            ? () => {
+                saveReturnScroll();
+                navigate(`/u/${log.author!.handle}`);
+              }
+            : undefined
+      }
+      when={`${new Date(log.date).toLocaleDateString(LOCALE[language], { weekday: "short", month: "short", day: "numeric" })} · ${new Date(
+        log.date
+      ).toLocaleTimeString(LOCALE[language], { hour: "numeric", minute: "2-digit" })}`}
+      title={getActivityName(log)}
+      titleIcon={<Icon size={18} color="var(--color-accent)" />}
+      chips={chips}
+      mediaUrls={(log.media ?? []).map((m) => ({ url: m.url, type: m.type }))}
+      onOpenMedia={onOpenMedia}
+      target="activity"
+      postId={log.id}
+      selfId={selfId}
+      isOwner={isSelf}
+      likeCount={likeCount}
+      commentCount={commentCount}
+      likedByMe={likedByMe}
+      previewComment={previewComment}
+      onLikeChange={(liked, count) => {
+        setLikedByMe(liked);
+        setLikeCount(count);
+      }}
+      onCommentCountChange={setCommentCount}
+      onFirstComment={(c) => setPreviewComment({ id: c.id, text: c.text, user: c.user })}
+    />
+  );
+}

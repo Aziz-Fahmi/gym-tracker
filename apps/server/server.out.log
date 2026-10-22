@@ -1,0 +1,19 @@
+
+> dev:server
+> npm run dev --workspace=apps/server
+
+
+> @gym-tracker/server@0.1.0 dev
+> tsx watch src/index.ts
+
+Server listening on http://localhost:4000
+[90m3:13:31 PM[39m [96m[tsx][39m [95mchange[39m in [92m./src\routes\sessions.ts[39m [33mRestarting...[39m
+Server listening on http://localhost:4000
+[90m3:13:41 PM[39m [96m[tsx][39m [95mchange[39m in [92m./src\routes\activityLogs.ts[39m [33mRestarting...[39m
+Server listening on http://localhost:4000
+[90m3:46:53 PM[39m [96m[tsx][39m [95mchange[39m in [92m./src\routes\programs.ts[39m [33mRestarting...[39m
+Server listening on http://localhost:4000
+[90m3:47:02 PM[39m [96m[tsx][39m [95mchange[39m in [92m./src\routes\programs.ts[39m [33mRestarting...[39m
+Server listening on http://localhost:4000
+[90m3:47:08 PM[39m [96m[tsx][39m [95mchange[39m in [92m./src\routes\programs.ts[39m [33mRestarting...[39m
+Server listening on http://localhost:4000

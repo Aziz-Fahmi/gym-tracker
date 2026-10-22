@@ -1,0 +1,3395 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import type { Exercise } from "@gym-tracker/shared";
+import { ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Star, Timer, Trash, TrendUp, Warning, X } from "@phosphor-icons/react";
+import {
+  ActivityDto,
+  ActivityLogDto,
+  addEntriesBulk,
+  addEntry,
+  addSet,
+  deleteActivityLog,
+  deleteEntry,
+  deleteSession,
+  deleteSet,
+  EntryDto,
+  getExercises,
+  getLastBestSet,
+  getLastTimedSet,
+  getResolvedDay,
+  getSession,
+  getUser,
+  patchEntry,
+  patchSession,
+  patchSet,
+  ResolvedDay,
+  SessionDto,
+  SessionMediaItem,
+  SetLogDto,
+  startActivityLog,
+  updateActivityLog,
+} from "../api";
+import { CommentsSheet, SocialBar } from "../components/SocialActions";
+import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
+import { getActivityIcon } from "../lib/activityIcons";
+import { compressImageFile } from "../lib/imageCompress";
+import { BackButton } from "../components/BackButton";
+import { safeSetItem } from "../lib/safeStorage";
+import { useConfirm } from "../components/ConfirmDialog";
+import { ExercisePicker } from "../components/ExercisePicker";
+import { MediaViewer } from "../components/MediaViewer";
+import { RestDurationPicker } from "../components/RestDurationPicker";
+import { DEFAULT_WORKOUT_SETTINGS, WorkoutSettings, WorkoutSettingsSheet } from "../components/WorkoutSettingsSheet";
+import { EntityImage } from "../components/EntityImage";
+import { SetRow } from "../components/SetRow";
+import { SetType } from "../components/SetTypeSheet";
+import { SwipeToDelete } from "../components/SwipeToDelete";
+import { PRCelebration } from "../components/PRCelebration";
+import { DropdownMenu } from "../components/DropdownMenu";
+import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
+import { getWorkoutName } from "../lib/workoutActions";
+import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
+import { DistanceUnit, formatCompactWeight, lbsToKg, toDisplayDistance, toDisplayWeight, toStoredDistance, useUserUnits, WeightUnit } from "../lib/units";
+import {
+  clearWorkoutNotification,
+  onWorkoutNotificationAction,
+  requestNotificationPermission,
+  showWorkoutNotification,
+} from "../lib/workoutNotification";
+
+// Notes fields auto-grow to fit their content instead of offering a manual
+// resize handle — call on mount (as a ref callback) and on every keystroke
+// (onInput) so the height always matches what's actually typed.
+export function resizeTextarea(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight}px`;
+}
+
+// Warmup sets don't count toward the working-set numbering — the first working
+// set is "1" regardless of how many warmups preceded it. They're also always
+// displayed first regardless of the order they were created/toggled in (e.g.
+// tapping an existing set's label to mark it as warmup shouldn't leave it
+// sitting wherever it was in the list) — `Array.prototype.sort` is stable, so
+// this only moves warmups to the front without disturbing relative order
+// within each group.
+// Read directly from localStorage (rather than through React state) so a
+// removal made immediately before calling `load()` is guaranteed to be seen —
+// state updates are async/batched, but a session's `load()` call right after
+// deleting an entry can't wait for a re-render first.
+function getRemovedSlotIds(sessionId: string): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(`gym-tracker-removed-slots-${sessionId}`) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+
+function withSetLabels(sets: SetLogDto[]): Array<SetLogDto & { label: string }> {
+  const ordered = sets.slice().sort((a, b) => Number(b.isWarmup) - Number(a.isWarmup));
+  let workingCount = 0;
+  return ordered.map((s) => {
+    if (s.isWarmup) return { ...s, label: "W" };
+    workingCount += 1;
+    return { ...s, label: String(workingCount) };
+  });
+}
+
+// Direct mm:ss entry for a timed set's recorded duration — used when editing
+// a completed workout, where re-running the live stopwatch (the in-progress
+// flow) doesn't make sense since the set was already done in the past.
+function TimeEditor({
+  initialSeconds,
+  onCommit,
+  onCancel,
+}: {
+  initialSeconds: number;
+  onCommit: (totalSeconds: number) => void;
+  onCancel: () => void;
+}) {
+  const [minutes, setMinutes] = useState(String(Math.floor(initialSeconds / 60)));
+  const [seconds, setSeconds] = useState(String(initialSeconds % 60).padStart(2, "0"));
+
+  function commit() {
+    const total = (Number(minutes) || 0) * 60 + (Number(seconds) || 0);
+    if (total > 0) onCommit(total);
+    else onCancel();
+  }
+
+  return (
+    <div className="flex-1 flex items-center gap-1.5">
+      <input
+        autoFocus
+        inputMode="numeric"
+        value={minutes}
+        onChange={(e) => setMinutes(e.target.value.replace(/\D/g, "").slice(0, 3))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") onCancel();
+        }}
+        className="w-9 bg-transparent text-[21px] font-semibold text-right outline-none"
+        style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}
+      />
+      <span className="text-[21px] font-semibold" style={{ color: "var(--color-text)" }}>
+        :
+      </span>
+      <input
+        inputMode="numeric"
+        value={seconds}
+        onChange={(e) => setSeconds(e.target.value.replace(/\D/g, "").slice(0, 2))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") onCancel();
+        }}
+        className="w-9 bg-transparent text-[21px] font-semibold outline-none"
+        style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}
+      />
+      <button onClick={commit} aria-label="Save time" className="ml-auto" style={{ color: "var(--color-accent)" }}>
+        <Check size={16} weight="bold" />
+      </button>
+    </div>
+  );
+}
+
+export function SessionActivityCard({
+  log,
+  distanceUnit,
+  readOnly,
+  onFinish,
+  onSaveDetails,
+  onUpdateDuration,
+  onDiscard,
+}: {
+  log: ActivityLogDto;
+  distanceUnit: DistanceUnit;
+  readOnly: boolean;
+  onFinish: (log: ActivityLogDto, distance: string, notes: string) => void;
+  onSaveDetails: (log: ActivityLogDto, distance: string, notes: string) => void | Promise<void>;
+  onUpdateDuration: (log: ActivityLogDto, sec: number | null) => void;
+  onDiscard: (log: ActivityLogDto) => void | Promise<void>;
+}) {
+  const [distance, setDistance] = useState("");
+  const [notes, setNotes] = useState(log.notes ?? "");
+  const [now, setNow] = useState(Date.now());
+  const [isPaused, setIsPaused] = useState(false);
+  const [editingDuration, setEditingDuration] = useState(false);
+  // A tap-happy discard button (no visible loading state otherwise) is the
+  // easiest way to fire onDiscard twice — the first delete succeeds, the
+  // second 404s on an already-gone row. Disabling right away blocks that
+  // regardless of whether the confirm dialog inside onDiscard gets cancelled.
+  const [discarding, setDiscarding] = useState(false);
+  async function handleDiscardClick() {
+    setDiscarding(true);
+    try {
+      await onDiscard(log);
+    } finally {
+      setDiscarding(false);
+    }
+  }
+  // Saving notes/distance only on blur meant there was no visible way to
+  // actually commit an edit (tapping straight from the field to another
+  // screen could lose it, and there was nothing on screen confirming it
+  // happened at all). A floating Save bar — same bottom-center placement as
+  // WeightPicker's own Save — appears only while there's something unsaved,
+  // so it doesn't permanently take up space or stack up when several
+  // activity cards are on screen at once.
+  const [savingDetails, setSavingDetails] = useState(false);
+  async function handleSaveDetailsClick() {
+    setSavingDetails(true);
+    try {
+      await onSaveDetails(log, distance, notes);
+    } finally {
+      setSavingDetails(false);
+    }
+  }
+  const isInProgress = log.status === "in_progress";
+  const Icon = getActivityIcon(log.activity);
+  const showDistance = log.activity.hasDistance;
+  const initialDistance = log.distance != null ? String(toDisplayDistance(log.distance, distanceUnit)) : "";
+  const detailsDirty = !readOnly && (notes !== (log.notes ?? "") || (showDistance && distance !== initialDistance));
+
+  // `distanceUnit` comes from the parent's own async user-preferences fetch
+  // and may resolve after this card first mounts — recompute rather than
+  // freezing the display to whatever unit was default at mount time.
+  useEffect(() => {
+    if (log.distance != null) setDistance(String(toDisplayDistance(log.distance, distanceUnit)));
+  }, [log.distance, distanceUnit]);
+
+  useEffect(() => {
+    if (!isInProgress || isPaused) return;
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [isInProgress, isPaused]);
+
+  const elapsedSeconds = isInProgress
+    ? Math.max(0, Math.floor((now - new Date(log.date).getTime()) / 1000))
+    : log.durationSec ?? 0;
+
+  // The normal case now: a completed activity is logged on the spot (see
+  // handleCompleteFreeformActivity/handleCompletePlannedActivity), so this
+  // renders as a "done" set row — highlighted background, glowing check —
+  // matching SetRow's own isDone treatment, with notes directly under the
+  // name like an exercise's. The in-progress branch below only exists for
+  // any leftover pre-redesign log that's somehow still in that state.
+  if (!isInProgress) {
+    return (
+      <div className="mx-4 rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
+        <div className="flex items-center gap-2.5">
+          <Icon size={18} color="var(--color-accent)" />
+          <span className="flex-1 text-[15px] font-semibold">{log.activity.name}</span>
+        </div>
+        <textarea
+          placeholder="Notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          onInput={(e) => resizeTextarea(e.currentTarget)}
+          ref={resizeTextarea}
+          readOnly={readOnly}
+          rows={1}
+          className="gt-plain-textarea w-full p-0 text-[13px] outline-none resize-none overflow-hidden"
+          style={{ border: "none", background: "transparent", color: "var(--color-neutral-400)" }}
+        />
+        {showDistance && (
+          <input
+            type="number"
+            inputMode="decimal"
+            placeholder={`Distance (${distanceUnit})`}
+            value={distance}
+            onChange={(e) => setDistance(e.target.value)}
+            readOnly={readOnly}
+            className="w-full h-[42px] px-3 rounded-xl text-sm outline-none"
+            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+          />
+        )}
+        {detailsDirty &&
+          createPortal(
+            <div className="fixed bottom-[86px] inset-x-9 z-30 max-w-lg mx-auto animate-gt-rise">
+              <button onClick={handleSaveDetailsClick} disabled={savingDetails} className="btn-primary w-full h-11 text-sm">
+                {savingDetails ? "Saving…" : "Save"}
+              </button>
+            </div>,
+            document.body
+          )}
+        <div
+          className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
+          style={{
+            gridTemplateColumns: readOnly ? "minmax(0,1fr) 44px" : "minmax(0,1fr) 44px 44px",
+            background: "color-mix(in srgb, var(--neon) 10%, transparent)",
+          }}
+        >
+          {readOnly ? (
+            <span className="h-12 rounded-xl flex items-center justify-center text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
+              {formatHoursMinutes(Math.round(elapsedSeconds / 60))}
+            </span>
+          ) : (
+            <button
+              onClick={() => setEditingDuration(true)}
+              className="h-12 rounded-xl flex items-center justify-center text-[16px] font-semibold"
+              style={{ background: "var(--color-neutral-900)", fontFamily: "var(--font-display)", color: "var(--color-text)" }}
+            >
+              {formatHoursMinutes(Math.round(elapsedSeconds / 60))}
+            </button>
+          )}
+          <span
+            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ background: "var(--neon)", color: "#0a0a0a" }}
+          >
+            <Check size={18} weight="bold" />
+          </span>
+          {!readOnly && (
+            <button
+              onClick={handleDiscardClick}
+              disabled={discarding}
+              aria-label="Discard activity"
+              className="w-11 h-11 rounded-2xl flex items-center justify-center opacity-70 active:opacity-100 active:scale-90 transition-all shrink-0 disabled:opacity-40"
+              style={{ border: "1px solid var(--color-neutral-800)" }}
+            >
+              <X size={16} color="var(--danger)" />
+            </button>
+          )}
+        </div>
+        {editingDuration && (
+          <ActivityDurationPicker
+            initialMinutes={Math.round((log.durationSec ?? 0) / 60)}
+            onDone={(m) => {
+              onUpdateDuration(log, m * 60);
+              setEditingDuration(false);
+            }}
+            onCancel={() => setEditingDuration(false)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-4 rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
+      <div className="flex items-center gap-2.5">
+        <Icon size={18} color="var(--color-accent)" />
+        <span className="flex-1 text-[15px] font-semibold">{log.activity.name}</span>
+      </div>
+      <div className="flex items-baseline gap-2.5">
+        <span className="text-[26px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+          {formatElapsed(elapsedSeconds)}
+        </span>
+        <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+          {formatDateTime(log.date)}
+        </span>
+      </div>
+      <div className="flex flex-col gap-2">
+        {showDistance && (
+          <input
+            type="number"
+            inputMode="decimal"
+            placeholder={`Distance (${distanceUnit})`}
+            value={distance}
+            onChange={(e) => setDistance(e.target.value)}
+            className="w-full h-[42px] px-3 rounded-xl text-sm outline-none"
+            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+          />
+        )}
+        <textarea
+          placeholder="Notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          onInput={(e) => resizeTextarea(e.currentTarget)}
+          ref={resizeTextarea}
+          rows={1}
+          className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none overflow-hidden"
+          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+        />
+        {detailsDirty &&
+          createPortal(
+            <div className="fixed bottom-[86px] inset-x-9 z-30 max-w-lg mx-auto animate-gt-rise">
+              <button onClick={handleSaveDetailsClick} disabled={savingDetails} className="btn-primary w-full h-11 text-sm">
+                {savingDetails ? "Saving…" : "Save"}
+              </button>
+            </div>,
+            document.body
+          )}
+      </div>
+      {!readOnly && (
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsPaused((v) => !v)}
+            className="flex-1 h-11 rounded-2xl text-sm font-medium"
+            style={{ border: "1px solid var(--color-divider)", color: "var(--color-text)" }}
+          >
+            {isPaused ? "Resume" : "Stop"}
+          </button>
+          <button
+            onClick={() => onFinish(log, distance, notes)}
+            aria-label="Finish activity"
+            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ background: "var(--neon)", color: "#0a0a0a" }}
+          >
+            <Check size={18} weight="bold" />
+          </button>
+          <button
+            onClick={handleDiscardClick}
+            disabled={discarding}
+            aria-label="Discard activity"
+            className="w-11 h-11 rounded-2xl flex items-center justify-center opacity-70 active:opacity-100 active:scale-90 transition-all shrink-0 disabled:opacity-40"
+            style={{ border: "1px solid var(--color-neutral-800)" }}
+          >
+            <X size={16} color="var(--danger)" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// An activity picked for this session but not logged yet — same shape as an
+// exercise entry card: icon + name header, notes right underneath, then a
+// single "set" row for the duration. Tapping the duration opens the same
+// roulette-style picker used elsewhere (ActivityDurationPicker), picked in
+// minutes but displayed as hours+minutes past 60. Complete/Delete match
+// SetRow's Check/X buttons exactly.
+function PendingActivityCard({
+  activity,
+  onComplete,
+  onDismiss,
+}: {
+  activity: ActivityDto;
+  onComplete: (sec: number, notes: string) => void;
+  onDismiss: () => void;
+}) {
+  const [minutes, setMinutes] = useState(0);
+  const [notes, setNotes] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [completing, setCompleting] = useState(false);
+  const Icon = getActivityIcon(activity);
+
+  return (
+    <div className="mx-4 rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
+      <div className="flex items-center gap-2.5">
+        <Icon size={18} color="var(--color-accent)" />
+        <span className="flex-1 text-[15px] font-semibold">{activity.name}</span>
+      </div>
+      <textarea
+        placeholder="Notes"
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        onInput={(e) => resizeTextarea(e.currentTarget)}
+        ref={resizeTextarea}
+        rows={1}
+        className="gt-plain-textarea w-full p-0 text-[13px] outline-none resize-none overflow-hidden"
+        style={{ border: "none", background: "transparent", color: "var(--color-neutral-400)" }}
+      />
+      <div className="grid items-center gap-1 p-1.5 rounded-2xl" style={{ gridTemplateColumns: "minmax(0,1fr) 44px 44px" }}>
+        <button
+          onClick={() => setPickerOpen(true)}
+          className="h-12 rounded-xl flex items-center justify-center text-[16px] font-semibold"
+          style={{ background: "var(--color-neutral-900)", fontFamily: "var(--font-display)", color: "var(--color-text)" }}
+        >
+          {formatHoursMinutes(minutes)}
+        </button>
+        <button
+          onClick={async () => {
+            setCompleting(true);
+            await onComplete(minutes * 60, notes);
+          }}
+          disabled={completing}
+          aria-label="Complete activity"
+          className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+          style={{ background: "var(--neon)", color: "#0a0a0a" }}
+        >
+          <Check size={18} weight="bold" />
+        </button>
+        <button
+          onClick={onDismiss}
+          aria-label="Remove activity"
+          className="w-11 h-11 rounded-2xl flex items-center justify-center opacity-70 active:opacity-100 active:scale-90 transition-all shrink-0"
+          style={{ border: "1px solid var(--color-neutral-800)" }}
+        >
+          <X size={16} color="var(--danger)" />
+        </button>
+      </div>
+      {pickerOpen && (
+        <ActivityDurationPicker
+          initialMinutes={minutes}
+          onDone={(m) => {
+            setMinutes(m);
+            setPickerOpen(false);
+          }}
+          onCancel={() => setPickerOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// Thumbnail strip for the workout's photo/video gallery — tap a tile to open
+// it full-screen in MediaViewer (swipeable/zoomable from there), tap the "+"
+// tile to add more. Shared between the in-progress "Workout media" card and
+// the post-finish summary, which otherwise duplicated this exact markup.
+function MediaThumbStrip({
+  items,
+  readOnly,
+  busy,
+  onView,
+  onRemove,
+  onAddFiles,
+  large = false,
+}: {
+  items: SessionMediaItem[];
+  readOnly: boolean;
+  busy: boolean;
+  onView: (index: number) => void;
+  onRemove: (index: number) => void;
+  onAddFiles: (files: FileList) => void;
+  // The live-workout "Workout media" card used fixed 96x96 square tiles even
+  // with just one photo, leaving most of the card's width empty next to the
+  // full-width "Add exercise"/"Add Activity" pill buttons right below it —
+  // visually tiny/squashed by comparison. `large` makes tiles flex to fill
+  // the row (so a single photo spans the full width, matching those
+  // buttons) with a wider, less square aspect ratio. The post-finish summary
+  // modal keeps the original compact square tiles (default `large={false}`).
+  large?: boolean;
+}) {
+  const tileClass = large
+    ? "relative flex-1 min-w-[120px] rounded-2xl overflow-hidden"
+    : "relative shrink-0 w-24 h-24 rounded-2xl overflow-hidden";
+  const tileStyle = large ? { background: "#000", aspectRatio: "4 / 3" } : { background: "#000" };
+  return (
+    <div className={large ? "flex gap-2 flex-wrap" : "flex gap-2 overflow-x-auto"}>
+      {items.map((item, i) => (
+        <div key={i} className={tileClass} style={tileStyle}>
+          <button onClick={() => onView(i)} aria-label="View media" className="w-full h-full">
+            {item.type === "video" ? (
+              <video src={item.url} className="w-full h-full object-cover" muted />
+            ) : (
+              <img src={item.url} alt="Workout" className="w-full h-full object-cover" />
+            )}
+          </button>
+          {!readOnly && (
+            <button
+              onClick={() => onRemove(i)}
+              disabled={busy}
+              aria-label="Remove photo"
+              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center"
+              style={{ background: "rgba(10,10,10,.75)", color: "#f4f4f0" }}
+            >
+              <X size={13} weight="bold" />
+            </button>
+          )}
+        </div>
+      ))}
+      {!readOnly &&
+        (large ? (
+          <label
+            className="w-full h-11 rounded-full flex items-center justify-center gap-1.5 text-sm cursor-pointer"
+            style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+          >
+            <Camera size={16} />
+            {busy ? "Uploading…" : "Add photo"}
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              disabled={busy}
+              onChange={(e) => {
+                if (e.target.files?.length) onAddFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        ) : (
+          <label
+            className="shrink-0 w-24 h-24 rounded-2xl flex flex-col items-center justify-center gap-1 text-xs cursor-pointer"
+            style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+          >
+            <Camera size={18} />
+            {busy ? "Uploading…" : "Add"}
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              disabled={busy}
+              onChange={(e) => {
+                if (e.target.files?.length) onAddFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        ))}
+    </div>
+  );
+}
+
+export default function ActiveSession() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Opened from Home's feed (`?readonly=1`) — view-only, matching what's
+  // actually logged, with every mutating control hidden. Editing a workout is
+  // only reachable from Profile's "Previous workouts" list.
+  const [searchParams] = useSearchParams();
+  const readOnly = searchParams.get("readonly") === "1";
+  // Exercise/activity picking now happens on their own dedicated pages
+  // (ExercisePickerPage / AddActivityPickerPage) instead of an inline
+  // overlay — they hand back their pick via navigate state the same way
+  // WorkoutBuilderPage's own "pickedExerciseIds" round trip already works.
+  useEffect(() => {
+    const state = location.state as { pickedExerciseIds?: string[]; pickedExercises?: Exercise[]; pickedActivity?: ActivityDto } | null;
+    if (!state?.pickedExerciseIds?.length && !state?.pickedActivity) return;
+    if (state.pickedExercises?.length) {
+      // The picker already had the full objects in hand — use them directly
+      // instead of re-fetching the whole library just to look up ids we
+      // already know. Only falls back to a fetch if an older/other caller
+      // only sent ids (e.g. WorkoutBuilderPage's own round trip).
+      handleAddExercises(state.pickedExercises);
+    } else if (state.pickedExerciseIds?.length) {
+      getExercises()
+        .then((all) => {
+          const chosen = all.filter((e) => state.pickedExerciseIds!.includes(e.id));
+          if (chosen.length) handleAddExercises(chosen);
+        })
+        .catch((e) => setError((e as Error).message));
+    }
+    if (state.pickedActivity) handleSelectFreeformActivity(state.pickedActivity);
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
+  // Set by the feed's PR achievement chip ("New 5RM PR" → tap it, land here
+  // with that exact exercise already opened) instead of a generic session
+  // link that drops you at the top of a possibly long workout.
+  const highlightExerciseId = searchParams.get("highlightExercise");
+  const highlightAppliedRef = useRef(false);
+  const { confirm, dialog } = useConfirm();
+  const { weightUnit, distanceUnit } = useUserUnits();
+  const [session, setSession] = useState<SessionDto | null>(null);
+  const [resolvedDay, setResolvedDay] = useState<ResolvedDay | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const scrollRestoredRef = useRef(false);
+  // Like/comment state for the completed-workout social bar at the bottom —
+  // seeded from the GET response, then owned locally so a like/comment
+  // doesn't need a full session reload to reflect.
+  const [selfId, setSelfId] = useState<string | null>(null);
+  const [likeCount, setLikeCount] = useState(0);
+  const [commentCount, setCommentCount] = useState(0);
+  const [likedByMe, setLikedByMe] = useState(false);
+  const [showComments, setShowComments] = useState(false);
+  useEffect(() => {
+    getUser()
+      .then((u) => setSelfId(u.id))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!session) return;
+    setLikeCount(session.likeCount ?? 0);
+    setCommentCount(session.commentCount ?? 0);
+    setLikedByMe(session.likedByMe ?? false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.id]);
+
+  // Restores scroll position after returning from "View in library" on an
+  // exercise row — a real route change, so this page unmounts/remounts.
+  useEffect(() => {
+    if (scrollRestoredRef.current || !session) return;
+    scrollRestoredRef.current = true;
+    const y = consumeReturnScroll(window.location.pathname);
+    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+  }, [session]);
+  const [swappingEntryId, setSwappingEntryId] = useState<string | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [editingDate, setEditingDate] = useState(false);
+  const [showInfoModal, setShowInfoModal] = useState(false);
+  // Whether the name/stats header follows you while scrolling — a plain
+  // per-session UI preference (not worth a DB column), on by default.
+  const headerStickyStorageKey = `gym-tracker-header-sticky-${id}`;
+  const [headerSticky, setHeaderSticky] = useState(() => {
+    if (!id) return true;
+    try {
+      const raw = sessionStorage.getItem(headerStickyStorageKey);
+      return raw === null ? true : raw === "1";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    if (!id) return;
+    try {
+      sessionStorage.setItem(headerStickyStorageKey, headerSticky ? "1" : "0");
+    } catch {
+      // non-critical
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [headerSticky, id]);
+  // Session-scoped pause — persisted the same way restTimers/workoutSettings
+  // are, since there's no DB column for it. `accumMs` is every past pause's
+  // duration added up; `pausedAt` (while paused) is the start of the current
+  // one, so elapsed time can subtract "time spent paused" without ever
+  // touching `session.date` itself.
+  const pauseStorageKey = `gym-tracker-pause-${id}`;
+  const [pauseState, setPauseState] = useState<{ paused: boolean; pausedAt: number | null; accumMs: number }>(() => {
+    if (!id) return { paused: false, pausedAt: null, accumMs: 0 };
+    try {
+      const raw = sessionStorage.getItem(pauseStorageKey);
+      return raw ? JSON.parse(raw) : { paused: false, pausedAt: null, accumMs: 0 };
+    } catch {
+      return { paused: false, pausedAt: null, accumMs: 0 };
+    }
+  });
+  useEffect(() => {
+    if (!id) return;
+    try {
+      sessionStorage.setItem(pauseStorageKey, JSON.stringify(pauseState));
+    } catch {
+      // non-critical — worst case the pause state resets on next load
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pauseState, id]);
+  function togglePause() {
+    setPauseState((prev) => {
+      if (prev.paused) {
+        const extra = prev.pausedAt ? Date.now() - prev.pausedAt : 0;
+        return { paused: false, pausedAt: null, accumMs: prev.accumMs + extra };
+      }
+      return { ...prev, paused: true, pausedAt: Date.now() };
+    });
+  }
+  const [editingDuration, setEditingDuration] = useState(false);
+  const [previousRecords, setPreviousRecords] = useState<Record<string, number | null>>({});
+  const [celebration, setCelebration] = useState<{ badges: number[]; exerciseName: string } | null>(null);
+  const [lastBestSets, setLastBestSets] = useState<Record<string, { weight: number; reps: number } | null>>({});
+  const [timingSetId, setTimingSetId] = useState<string | null>(null);
+  const timingStartedAtRef = useRef<number | null>(null);
+  const [editingTimeSetId, setEditingTimeSetId] = useState<string | null>(null);
+  const [timerNow, setTimerNow] = useState(Date.now());
+  const [pendingFreeformActivities, setPendingFreeformActivities] = useState<{ key: string; activity: ActivityDto }[]>([]);
+  // Restored from localStorage so navigating away (e.g. to Home via the
+  // floating bar) and back doesn't reset the page to the first exercise —
+  // the whole page unmounts/remounts on that round trip, so plain React
+  // state can't survive it the way it does for in-page focus changes.
+  const [focusedEntryId, setFocusedEntryId] = useState<string | null>(() => {
+    try {
+      return id ? localStorage.getItem(`gym-tracker-focus-${id}`) : null;
+    } catch {
+      return null;
+    }
+  });
+  // Drag-to-reorder the collapsed exercise list — pointer-events based (not a
+  // gesture library) to stay dependency-free, same convention as SwipeToDelete.
+  // `dragOrder` is the live-reordered entry-id array shown while dragging;
+  // `null` means "use the server's orderIndex" (the normal, non-dragging state).
+  const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+  // Guards against a second pointerdown starting a new drag while one's
+  // already in flight (e.g. a touchscreen laptop firing both a real touch
+  // pointer sequence and a synthetic compatibility-mouse one for one
+  // physical drag — same fix as WorkoutBuilderPage's own drag handle).
+  const dragStateRef = useRef<{ entryId: string } | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLElement>());
+  // Tapping a collapsed exercise expands it in place, but on a long workout
+  // that card can land well below the viewport (or above it, scrolled past) —
+  // without this it reads as "nothing happened" / "jumped to the top" rather
+  // than opening the exercise you actually tapped.
+  const focusedCardRef = useRef<HTMLDivElement>(null);
+  // Height of the sticky header (name/Finish row + date + stats grid) —
+  // measured so the scroll-into-view effect below can keep the focused
+  // card's top edge clear of it instead of tucking the exercise name/photo
+  // underneath, which is what `block: "center"` alone did.
+  const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  // The stats grid (Duration/Sets/Volume) has its own, independently
+  // toggleable sticky-ness (headerSticky) — separate from the title/Finish
+  // row above it, which always stays stuck. Measured so the stats grid's
+  // own `top` offset lines it up directly under the title row, and so the
+  // scroll-into-view effect below can account for its height too, only when
+  // it's actually stuck.
+  const statsGridRef = useRef<HTMLDivElement>(null);
+  const [titleBarHeight, setTitleBarHeight] = useState(0);
+  useEffect(() => {
+    function measure() {
+      if (stickyHeaderRef.current) setTitleBarHeight(stickyHeaderRef.current.getBoundingClientRect().height);
+    }
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [session?.name]);
+  const scrollFrameRef = useRef<number | null>(null);
+  // Which way the focused exercise last moved — drives the slide-in direction
+  // on the open card (ported from the design's `focusDir`/`slideAnim`): 1 when
+  // moving to a later exercise (slides in from the right), -1 for an earlier
+  // one (from the left), 0 for a direct jump from the collapsed-row list (no
+  // directional slide, just a fade).
+  const [focusDir, setFocusDir] = useState<0 | 1 | -1>(0);
+  // Which exercise is currently choosing a superset partner — opens a picker
+  // listing every other exercise in the session (not just the next one), so
+  // the user picks who to link with.
+  const [linkPickerForEntryId, setLinkPickerForEntryId] = useState<string | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [showFinishSummary, setShowFinishSummary] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  // Staged edits to the workout's photo gallery — adding/removing a photo no
+  // longer writes to the server right away; it only sits here until the
+  // floating Save button is pressed (or discarded by navigating away), same
+  // as every other editable field on this page. null = no pending edit.
+  const [pendingMedia, setPendingMedia] = useState<SessionMediaItem[] | null>(null);
+  const [savingMedia, setSavingMedia] = useState(false);
+  // Which photo/video in the gallery is open full-screen — null means closed.
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // Per-exercise rest duration, session-scoped (not persisted to the DB) —
+  // defaults to 2 min but is editable per exercise (e.g. 3-5 min for heavy
+  // compound sets) via the duration chip on ExerciseRestTimer.
+  const [restDurations, setRestDurations] = useState<Record<string, number>>({});
+  // These are the user's standing preferences (default rest, auto-start-rest,
+  // overload hints, supersets), not this one workout's — a single localStorage
+  // key shared across every session, so whatever's changed in the sheet here
+  // carries forward into every future workout until touched again, rather
+  // than resetting each time (and rather than being lost once the tab closes,
+  // the way sessionStorage would).
+  const settingsStorageKey = "gym-tracker-workout-settings";
+  const [workoutSettings, setWorkoutSettings] = useState<WorkoutSettings>(() => {
+    try {
+      const raw = localStorage.getItem(settingsStorageKey);
+      return raw ? { ...DEFAULT_WORKOUT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_WORKOUT_SETTINGS;
+    } catch {
+      return DEFAULT_WORKOUT_SETTINGS;
+    }
+  });
+  const [showSettingsSheet, setShowSettingsSheet] = useState(false);
+  useEffect(() => {
+    try {
+      localStorage.setItem(settingsStorageKey, JSON.stringify(workoutSettings));
+    } catch {
+      // non-critical — worst case this preference change doesn't stick
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workoutSettings]);
+  // Rest timers live here (keyed by entry id), NOT inside ExerciseRestTimer —
+  // that component only ever renders for the focused exercise, so if it owned
+  // the countdown itself, switching focus to a different exercise mid-rest
+  // would unmount it and silently kill the timer. Keeping the state here lets
+  // a timer keep ticking in the background no matter which exercise is
+  // currently expanded.
+  //
+  // Each timer stores an absolute `endsAt` timestamp (while running) rather
+  // than a decrementing counter, and is mirrored to sessionStorage (not
+  // localStorage — see below) keyed by session id. A counter reset to 0 the
+  // moment this component unmounted — navigating back to Home and returning
+  // to the session silently lost every running rest timer. An absolute end
+  // time survives both the unmount and a full page reload: `remaining` is
+  // always derived as `endsAt - now`, so it reads correctly no matter how
+  // long the component was gone. `remaining` on the stored record itself is
+  // only authoritative while `paused`.
+  //
+  // sessionStorage, not localStorage: localStorage is shared with the
+  // offline-cache layer (lib/offline.ts), which can legitimately fill the
+  // ~5-10MB per-origin quota on a phone with enough workout history —
+  // `safeSetItem` swallows that quota error on purpose (so it can't crash the
+  // page), but that meant a full write failure here was silent too: the
+  // in-memory timer kept counting down fine for the rest of that visit (so
+  // completing a set and watching the bar appear always worked), but nothing
+  // actually reached storage, so navigating away and back read back nothing
+  // and the bar was simply gone. sessionStorage has its own, separate quota
+  // that this app barely touches, and still covers the actual use case here
+  // (surviving an in-app navigate-away-and-back within the same tab/session).
+  const restStorageKey = `gym-tracker-rest-timers-${id}`;
+  const [restTimers, setRestTimers] = useState<Record<string, { endsAt: number; remaining: number; paused: boolean }>>(() => {
+    if (!id) return {};
+    try {
+      return JSON.parse(sessionStorage.getItem(restStorageKey) ?? "{}");
+    } catch {
+      return {};
+    }
+  });
+  const [restTick, setRestTick] = useState(Date.now());
+  // Holds the entry id being edited (not the owner id) so this can be
+  // opened either from the floating rest bar (via barOwnerId, which IS an
+  // owner id already) or from any exercise card ahead of time — before the
+  // user has even completed a set on it — via the card's own menu.
+  const [editingRestDurationFor, setEditingRestDurationFor] = useState<string | null>(null);
+
+  // Program-day exercises are normally auto-re-added by `load()` whenever
+  // they're missing from the session (so a freshly-started session gets its
+  // whole day populated). That auto-add would silently resurrect a program
+  // exercise the user just deleted on their next load/reload, so explicitly
+  // removed ones are tracked here (persisted per-session, same pattern as the
+  // rest timers above) and `load()` skips re-adding anything in this set.
+  const removedSlotsStorageKey = `gym-tracker-removed-slots-${id}`;
+  const [removedSlotExerciseIds, setRemovedSlotExerciseIds] = useState<string[]>(() => {
+    if (!id) return [];
+    try {
+      return JSON.parse(localStorage.getItem(removedSlotsStorageKey) ?? "[]");
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (!id) return;
+    if (removedSlotExerciseIds.length === 0) localStorage.removeItem(removedSlotsStorageKey);
+    else safeSetItem(removedSlotsStorageKey, JSON.stringify(removedSlotExerciseIds));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [removedSlotExerciseIds, id]);
+
+  const removedActivitiesStorageKey = `gym-tracker-removed-activities-${id}`;
+  const [removedActivityIds, setRemovedActivityIds] = useState<string[]>(() => {
+    if (!id) return [];
+    try {
+      return JSON.parse(localStorage.getItem(removedActivitiesStorageKey) ?? "[]");
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (!id) return;
+    if (removedActivityIds.length === 0) localStorage.removeItem(removedActivitiesStorageKey);
+    else safeSetItem(removedActivitiesStorageKey, JSON.stringify(removedActivityIds));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [removedActivityIds, id]);
+
+  useEffect(() => {
+    if (!id) return;
+    try {
+      if (Object.keys(restTimers).length === 0) sessionStorage.removeItem(restStorageKey);
+      else sessionStorage.setItem(restStorageKey, JSON.stringify(restTimers));
+    } catch (e) {
+      console.warn(`sessionStorage.setItem("${restStorageKey}") failed — continuing without it`, e);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restTimers, id]);
+
+  function liveRemaining(t: { endsAt: number; remaining: number; paused: boolean }): number {
+    return t.paused ? t.remaining : Math.max(0, Math.ceil((t.endsAt - restTick) / 1000));
+  }
+
+  // A superset shares one rest timer, attributed to the LAST exercise in the
+  // group — ported from the design's `gOwn` (`ex.ss ? w.exercises.filter(e =>
+  // e.ss === ex.ss).slice(-1)[0] : ex`). You only actually rest once you've
+  // worked through every exercise in the rotation, so starting/pausing/
+  // skipping rest from ANY member of a group operates on that one shared key,
+  // and every member's UI reads the same key for display.
+  function restOwnerId(entryId: string): string {
+    const entry = session?.entries.find((e) => e.id === entryId);
+    if (!entry?.supersetGroup) return entryId;
+    const group = session!.entries.filter((e) => e.supersetGroup === entry.supersetGroup).sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
+    return group[group.length - 1]?.id ?? entryId;
+  }
+
+  function startRest(entryId: string) {
+    const ownerId = restOwnerId(entryId);
+    const seconds = restDurations[ownerId] ?? workoutSettings.defaultRestSeconds;
+    // Replace the whole record rather than merging — only one rest timer
+    // should ever be running. Completing several sets back-to-back (e.g.
+    // two different exercises within the same couple of seconds) used to
+    // leave each exercise's own timer running concurrently, with the bar
+    // arbitrarily picking whichever had the most time left; now the most
+    // recently completed set always wins and is the only one counting down.
+    setRestTimers({ [ownerId]: { endsAt: Date.now() + seconds * 1000, remaining: seconds, paused: false } });
+  }
+
+  function skipRest(entryId: string) {
+    const ownerId = restOwnerId(entryId);
+    setRestTimers((prev) => {
+      if (!(ownerId in prev)) return prev;
+      const next = { ...prev };
+      delete next[ownerId];
+      return next;
+    });
+  }
+
+  function setRestDuration(entryId: string, seconds: number) {
+    const ownerId = restOwnerId(entryId);
+    setRestDurations((prev) => ({ ...prev, [ownerId]: seconds }));
+    setRestTimers((prev) => {
+      const t = prev[ownerId];
+      if (!t) return prev;
+      return { ...prev, [ownerId]: t.paused ? { ...t, remaining: seconds } : { ...t, endsAt: Date.now() + seconds * 1000, remaining: seconds } };
+    });
+  }
+
+  // +/- 15s nudges the ACTIVE countdown directly (unlike setRestDuration,
+  // which also changes what the next rest will default to) — floors at 1s
+  // rather than letting it hit 0, since hitting 0 here would instantly expire
+  // the timer instead of just shortening it.
+  function adjustRest(entryId: string, deltaSeconds: number) {
+    const ownerId = restOwnerId(entryId);
+    setRestTimers((prev) => {
+      const t = prev[ownerId];
+      if (!t) return prev;
+      const current = liveRemaining(t);
+      const next = Math.max(1, current + deltaSeconds);
+      return { ...prev, [ownerId]: t.paused ? { ...t, remaining: next } : { ...t, endsAt: Date.now() + next * 1000, remaining: next } };
+    });
+  }
+
+  // One interval for the whole in-progress session (not per-timer) — re-ticks
+  // the clock used to derive `liveRemaining` and drops any timer that's
+  // finished. Tied only to session status, so it isn't torn down/rebuilt by
+  // focus changes or by timers starting/stopping.
+  useEffect(() => {
+    if (!session || session.status !== "in_progress") return;
+    // Deliberately does NOT delete expired timers — an expired-but-still-
+    // present entry is what lets the bottom bar keep showing "rest's over,
+    // here's your next set" (rather than just vanishing) even across a
+    // navigate-away-and-back round trip, since restTimers is the one piece of
+    // rest state that's mirrored to sessionStorage. `liveRemaining` already
+    // clamps at 0, and `skipRest`/a fresh `startRest` are what actually clear
+    // an entry out.
+    const interval = window.setInterval(() => setRestTick(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [session?.status]);
+
+  const focusedRestTimer = focusedEntryId ? restTimers[restOwnerId(focusedEntryId)] : undefined;
+  const restRemaining = focusedRestTimer ? liveRemaining(focusedRestTimer) : null;
+
+  // The floating bottom rest bar tracks whichever rest timer is actually
+  // running — NOT whichever exercise happens to be focused/expanded right
+  // now. It used to be scoped to `focusedEntryId`, which made it vanish any
+  // time focus moved away from the resting exercise (collapsing that card,
+  // swiping to another one, or — since `focusedEntryId` is restored from
+  // localStorage on remount and can legitimately differ from whichever
+  // exercise started the rest — simply navigating away and back). Picking
+  // the longest-remaining active timer (same approach as the always-on
+  // FloatingWorkoutBar) means the bar reflects the real rest state
+  // regardless of what's on screen.
+  const activeRestEntry = Object.entries(restTimers)
+    .map(([ownerId, t]) => ({ ownerId, remaining: liveRemaining(t) }))
+    .filter((x) => x.remaining > 0)
+    .sort((a, b) => b.remaining - a.remaining)[0];
+  // When nothing's actively counting down, fall back to whichever timer most
+  // recently expired (highest `endsAt`) — NOT `Object.keys(restTimers)[0]`,
+  // which is just insertion order. Rest timers are deliberately never deleted
+  // once expired (see the comment above), so by the second exercise of the
+  // workout that "first key" was some long-earlier exercise, not the one that
+  // just finished resting — showing its (likely already fully logged) sets as
+  // "all done" instead of the new one's.
+  const mostRecentlyEndedOwnerId = Object.entries(restTimers)
+    .filter(([, t]) => !t.paused)
+    .sort((a, b) => b[1].endsAt - a[1].endsAt)[0]?.[0];
+  const barOwnerId = activeRestEntry?.ownerId ?? mostRecentlyEndedOwnerId ?? null;
+  const barIsActive = !!activeRestEntry;
+  const barJustEnded = !barIsActive && barOwnerId != null;
+  const barEntry = barOwnerId ? session?.entries.find((e) => e.id === barOwnerId) : undefined;
+  // A superset's rest timer is keyed to the LAST exercise in the group
+  // (restOwnerId), but that exercise can finish its own sets before its
+  // partner(s) do — checking only its sets claimed "all done" the moment
+  // IT ran out, even with a whole other exercise's sets still pending.
+  // Search every group member (in order) for the first undone set instead.
+  const barGroup = barEntry?.supersetGroup
+    ? session?.entries.filter((e) => e.supersetGroup === barEntry.supersetGroup).sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id)) ?? []
+    : barEntry
+    ? [barEntry]
+    : [];
+  let nextSetForBar: ReturnType<typeof withSetLabels>[number] | undefined;
+  let nextSetEntryForBar: EntryDto | undefined;
+  for (const e of barGroup) {
+    const found = withSetLabels(e.sets).find((s) => !s.isDone);
+    if (found) {
+      nextSetForBar = found;
+      nextSetEntryForBar = e;
+      break;
+    }
+  }
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    load(id, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  // Only one exercise is shown in full at a time — the rest collapse to a
+  // single summary row. Default focus to the first exercise, and if that one
+  // gets removed/finished away, fall back to whatever is now first.
+  useEffect(() => {
+    if (!session) return;
+    const sorted = session.entries.slice().sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
+    if (sorted.length === 0) {
+      setFocusedEntryId(null);
+      return;
+    }
+    if (!focusedEntryId || !sorted.some((e) => e.id === focusedEntryId)) {
+      setFocusDir(0);
+      setFocusedEntryId(sorted[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.entries]);
+
+  // Deep-link from the feed's PR chip — jump straight to the exercise that
+  // earned the PR instead of whatever the normal default-focus logic above
+  // would have picked. Applied once per page load (not every time `entries`
+  // happens to change) so manually moving focus away from it afterward sticks.
+  useEffect(() => {
+    if (!session || !highlightExerciseId || highlightAppliedRef.current) return;
+    const entry = session.entries.find((e) => e.exerciseId === highlightExerciseId);
+    if (!entry) return;
+    highlightAppliedRef.current = true;
+    setFocusDir(0);
+    setFocusedEntryId(entry.id);
+  }, [session, highlightExerciseId]);
+
+  // Scroll whichever exercise just became focused into view — tapping a
+  // collapsed row far down the list expands it in place, not at the top, so
+  // the page needs to follow it there rather than leaving the user looking at
+  // whatever used to be on screen.
+  useEffect(() => {
+    if (!focusedEntryId) return;
+    // Double rAF, not one — stepping focus FORWARD (to a later exercise)
+    // collapses the previously-focused card, which usually sits ABOVE the
+    // new target in the list, shrinking it from a full card down to a small
+    // row in the very same render. A single rAF could fire before that
+    // collapse had actually been painted/laid out, so the scroll target was
+    // measured against the old (taller) layout and landed short — stepping
+    // BACKWARD never showed this, since what collapses there sits BELOW the
+    // new target and doesn't move it. The extra frame waits for that layout
+    // to settle first (same pattern used for ExerciseLibraryPage's scroll
+    // restore, for the same class of reason).
+    const frame1 = requestAnimationFrame(() => {
+      const frame2 = requestAnimationFrame(() => {
+        const card = focusedCardRef.current;
+        if (!card) return;
+        // `block: "center"` used to let the sticky header overlay the top of
+        // the newly-focused card (its name/photo would land underneath the
+        // header since scrollIntoView has no idea a sticky element is
+        // covering part of the viewport) — reserving the header's real
+        // height as scroll-margin and scrolling to "start" instead keeps the
+        // exercise's top actually visible. Computed and applied as a manual
+        // `window.scrollTo` rather than CSS `scroll-margin-top` +
+        // `scrollIntoView` — some mobile browsers (older Android WebView/
+        // Safari builds) don't honor scroll-margin on an element scrolled via
+        // `scrollIntoView`, so the card landed flush with the viewport top,
+        // hidden under the sticky header, until the user scrolled down a bit
+        // more by hand to clear it. Computing the target scroll position
+        // directly has no such dependency.
+        const headerHeight =
+          (stickyHeaderRef.current?.getBoundingClientRect().height ?? 0) +
+          (headerSticky ? statsGridRef.current?.getBoundingClientRect().height ?? 0 : 0);
+        const cardTop = card.getBoundingClientRect().top + window.scrollY;
+        // Instant, not "smooth" — stepping forward collapses the
+        // previously-focused card above the new target in the very same
+        // paint this scroll reacts to. A *smooth* scroll samples its target
+        // position across several frames while that collapse is still
+        // settling, so the scroll distance itself kept changing mid-flight —
+        // compounded with the new card's own `gt-slide-l` CSS entrance
+        // animation running at the same time, two independently-animating
+        // motions stacked and read as a jarring crop/zoom. An instant jump
+        // has nothing to desync from; the slide-in animation alone already
+        // carries the sense of motion.
+        window.scrollTo({ top: Math.max(0, cardTop - headerHeight - 12), behavior: "auto" });
+      });
+      scrollFrameRef.current = frame2;
+    });
+    scrollFrameRef.current = frame1;
+    return () => {
+      if (scrollFrameRef.current != null) cancelAnimationFrame(scrollFrameRef.current);
+    };
+  }, [focusedEntryId]);
+
+  useEffect(() => {
+    if (!id) return;
+    try {
+      if (focusedEntryId) safeSetItem(`gym-tracker-focus-${id}`, focusedEntryId);
+      else localStorage.removeItem(`gym-tracker-focus-${id}`);
+    } catch {
+      // ignore — worst case focus just doesn't survive a remount
+    }
+  }, [id, focusedEntryId]);
+
+  // Called from the "Finished — next exercise" button: collapses the current
+  // exercise and expands whichever one comes right after it.
+  function focusNextEntry(currentEntryId: string) {
+    if (!session) return;
+    const sorted = session.entries.slice().sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
+    const currentIndex = sorted.findIndex((e) => e.id === currentEntryId);
+    const next = sorted[currentIndex + 1];
+    setFocusDir(1);
+    setFocusedEntryId(next ? next.id : null);
+  }
+
+  // Prev/next caret buttons + swipe inside the open card — ported from the
+  // design's `goF(d)` (Gym Tracker App.dc.html ~L1283): moves focus by one
+  // position in either direction without closing back to the collapsed list.
+  function stepFocus(currentEntryId: string, direction: 1 | -1) {
+    if (!session) return;
+    const sorted = session.entries.slice().sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
+    const currentIndex = sorted.findIndex((e) => e.id === currentEntryId);
+    const nextIndex = currentIndex + direction;
+    if (nextIndex < 0 || nextIndex >= sorted.length) return;
+    setFocusDir(direction);
+    setFocusedEntryId(sorted[nextIndex].id);
+  }
+
+  // Grip-handle drag-to-reorder for the collapsed exercise list — rAF-
+  // throttled with direct DOM transform mutation for the dragged row, same
+  // technique as WorkoutBuilderPage's plan-list drag. The previous version
+  // called `setDragOrder` (a full re-render/re-sort of every collapsed row)
+  // on EVERY raw pointermove event, which fires far faster than the screen
+  // can paint — on a list of 8-12 exercises that was enough dropped frames
+  // to read as "the drag isn't smooth, it blocks/stalls partway through".
+  // Now the expensive reorder only happens when the target slot actually
+  // changes; the per-pixel follow-the-finger motion is a plain style mutation
+  // that never touches React at all.
+  function handleDragHandlePointerDown(entryId: string, e: React.PointerEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    if (dragStateRef.current) return;
+    const pointerId = e.pointerId;
+    const order = sortedEntries.map((en) => en.id);
+    const index = order.indexOf(entryId);
+    const elOrNull = rowRefs.current.get(entryId);
+    if (!elOrNull || index < 0) return;
+    const el: HTMLElement = elOrNull;
+
+    const startRect = el.getBoundingClientRect();
+    const neighborId = order[index + 1] ?? order[index - 1];
+    const neighborEl = neighborId ? rowRefs.current.get(neighborId) : undefined;
+    const slotHeight = neighborEl ? Math.abs(neighborEl.getBoundingClientRect().top - startRect.top) || startRect.height + 8 : startRect.height + 8;
+    const startOrder = order;
+    const n = startOrder.length;
+    const posOrder = startOrder.map((_, i) => i); // indices into startOrder, in current visual order
+    let currentSlot = index;
+
+    dragStateRef.current = { entryId };
+    setDraggingEntryId(entryId);
+    const startY = e.clientY;
+    let latestY = e.clientY;
+    let rafId: number | null = null;
+    // A plain tap on the handle still fires a pointermove or two from natural
+    // touch jitter — without a minimum-movement deadzone, that jitter alone
+    // could cross the rounding boundary into the next slot and commit a
+    // one-slot reorder on what the user experienced as just a tap. Below this
+    // threshold the row visually follows the finger (so a real drag still
+    // feels immediate) but never commits a slot change. Once armed, slot math
+    // switches to a delta from the Y position *at the moment of arming*
+    // rather than the original absolute-position formula (anchored off a
+    // `getBoundingClientRect()` snapshot taken before any touch feedback/
+    // scroll settling) — that absolute anchor could already be a few px off
+    // by the time real movement starts, which was enough on some rows to put
+    // the very first post-arm frame on the wrong side of the rounding
+    // boundary and commit a slot change immediately on arming. Anchoring to
+    // the live pointer at arm time means the first slot change always
+    // requires a full slotHeight of movement beyond that point, with no
+    // dependency on the earlier measurement being pixel-perfect.
+    const DRAG_ARM_PX = 8;
+    let armed = false;
+    let armY = 0;
+
+    el.style.transition = "none";
+    el.style.zIndex = "10";
+    el.style.position = "relative";
+    el.style.boxShadow = "var(--shadow-md)";
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function processFrame() {
+      rafId = null;
+      if (!dragStateRef.current) return;
+      const y = latestY;
+      if (!armed) {
+        if (Math.abs(y - startY) < DRAG_ARM_PX) {
+          el.style.transform = `translateY(${y - startY}px) scale(1.02)`;
+          return;
+        }
+        armed = true;
+        armY = y;
+      }
+      let desiredSlot = index + Math.round((y - armY) / slotHeight);
+      if (desiredSlot < 0) desiredSlot = 0;
+      if (desiredSlot > n - 1) desiredSlot = n - 1;
+
+      if (desiredSlot !== currentSlot) {
+        const originalIdx = posOrder[currentSlot];
+        posOrder.splice(currentSlot, 1);
+        posOrder.splice(desiredSlot, 0, originalIdx);
+        currentSlot = desiredSlot;
+        setDragOrder(posOrder.map((i) => startOrder[i]));
+      }
+
+      const committedShift = (currentSlot - index) * slotHeight;
+      el.style.transform = `translateY(${y - startY - committedShift}px) scale(1.02)`;
+    }
+
+    function onMove(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId || !dragStateRef.current) return;
+      ev.preventDefault();
+      latestY = ev.clientY;
+      if (rafId == null) rafId = requestAnimationFrame(processFrame);
+    }
+
+    async function onUp(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId) return;
+      dragStateRef.current = null;
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      setDraggingEntryId(null);
+      document.body.style.overflow = prevOverflow;
+      // No transition on the snap-back — the sibling rows already reflowed
+      // instantly (no transition of their own), so animating only the
+      // dropped row's return-to-zero made it visibly drift into place after
+      // everything else had settled, reading as the list still being in motion.
+      el.style.transition = "none";
+      el.style.transform = "";
+      el.style.boxShadow = "";
+      el.style.position = "";
+      el.style.zIndex = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+
+      const finalOrder = posOrder.map((i) => startOrder[i]);
+      setDragOrder(null);
+      if (!id || !session) return;
+      const changed = finalOrder.some((eid, idx) => session.entries.find((se) => se.id === eid)?.orderIndex !== idx);
+      if (!changed) return;
+      try {
+        await Promise.all(finalOrder.map((eid, idx) => patchEntry(eid, { orderIndex: idx })));
+        await load(id);
+      } catch (err) {
+        setError((err as Error).message);
+      }
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  // Swipe handling for the open card's header area — ported from the design's
+  // `sw`/`swEnd` (same section): a horizontal drag past 50px that's clearly
+  // more horizontal than vertical (so a vertical scroll doesn't misfire it)
+  // steps focus the same as the caret buttons.
+  function handleSwipeStart(entryId: string, x: number, y: number) {
+    swipeStartRef.current = { x, y };
+  }
+  function handleSwipeEnd(entryId: string, x: number, y: number) {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start) return;
+    const dx = x - start.x;
+    const dy = y - start.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) stepFocus(entryId, dx < 0 ? 1 : -1);
+  }
+
+  // Ask for notification permission as soon as a workout is actually running
+  // — asking earlier (e.g. on page load for a not-yet-started session) would
+  // fire the browser prompt before the user has any reason to grant it.
+  useEffect(() => {
+    if (session?.status === "in_progress") requestNotificationPermission();
+  }, [session?.status]);
+
+  // Round the live countdown to the nearest 5s for notification purposes —
+  // updating a shown notification every single second is unnecessary churn
+  // (and risks Android treating rapid-fire updates as reason to re-alert);
+  // the in-app UI already shows the exact second-by-second countdown.
+  const restRemainingRounded = restRemaining == null || restRemaining <= 0 ? null : Math.max(5, Math.ceil(restRemaining / 5) * 5);
+
+  // Keep the phone's notification shade in sync with whatever set the focused
+  // exercise is currently on — this is the "live" notification the user asked
+  // for (app name / exercise / set+weight+reps / Complete+Skip actions), a
+  // rest countdown in place of that while the timer is actually running, or
+  // an "all done here" status once every set in the focused exercise is
+  // checked off. This is always exactly one `showWorkoutNotification` call
+  // that updates the same tag in place — it deliberately never closes the
+  // notification just because there's nothing to show for a moment, since
+  // closing and later re-creating a tag'd notification counts as "new" to
+  // Android and can make it alert again despite `silent: true`.
+  useEffect(() => {
+    if (!session || session.status !== "in_progress") return;
+    const entry = session.entries.find((e) => e.id === focusedEntryId);
+    if (!entry) {
+      clearWorkoutNotification().catch(() => {});
+      return;
+    }
+    const labeled = withSetLabels(entry.sets);
+    const currentSet = labeled.find((s) => !s.isDone);
+
+    // Keeping the notification shade in sync is a nice-to-have riding along
+    // on every set completion, not something that should ever be able to
+    // take the whole page down with it — a rejected promise from the
+    // Notifications API (unsupported option combo, permission edge case,
+    // etc.) is swallowed here instead of surfacing as an app-wide crash.
+    const notify =
+      currentSet && restRemainingRounded == null
+        ? showWorkoutNotification({
+            exerciseName: entry.exercise.name,
+            entryId: entry.id,
+            sessionId: session.id,
+            status: {
+              kind: "set",
+              setLabel: currentSet.label,
+              weight: toDisplayWeight(currentSet.weight, weightUnit),
+              weightUnit,
+              reps: currentSet.reps,
+              setId: currentSet.id,
+            },
+          })
+        : restRemainingRounded != null
+          ? showWorkoutNotification({
+              exerciseName: entry.exercise.name,
+              entryId: entry.id,
+              sessionId: session.id,
+              status: { kind: "resting", remainingSeconds: restRemainingRounded },
+            })
+          : showWorkoutNotification({
+              exerciseName: entry.exercise.name,
+              entryId: entry.id,
+              sessionId: session.id,
+              status: { kind: "done" },
+            });
+    notify.catch((e) => console.error("Workout notification update failed", e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.entries, session?.status, focusedEntryId, weightUnit, restRemainingRounded]);
+
+  // Relay taps on the notification's action buttons back into the same
+  // handlers the on-page UI already uses, so "Complete set" starts the real
+  // rest timer and "Skip" advances focus exactly like the in-app buttons do.
+  useEffect(() => {
+    return onWorkoutNotificationAction((message) => {
+      const entryId = message.data.entryId as string | undefined;
+      const setId = message.data.setId as string | undefined;
+      if (!entryId) return;
+      const entry = session?.entries.find((e) => e.id === entryId);
+      if (message.action === "complete" && entry && setId) {
+        const set = entry.sets.find((s) => s.id === setId);
+        if (set) handleToggleSetDone(entryId, set);
+      } else if (message.action === "skip-rest") {
+        skipRest(entryId);
+      } else if (message.action === "skip") {
+        focusNextEntry(entryId);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
+
+  useEffect(() => {
+    if (!session) return;
+    // A completed session's duration is fixed (date → finishedAt) — no
+    // ticking needed, and nothing else was ever setting this for a finished
+    // session, so the "Duration" stat silently read its 0 initial value
+    // forever whenever this page was opened on an already-completed workout
+    // (e.g. from Profile or from a Gallery photo's "View workout" button).
+    if (session.status !== "in_progress") {
+      const endedAt = session.finishedAt ? new Date(session.finishedAt).getTime() : new Date(session.date).getTime();
+      setElapsedSeconds(Math.max(0, Math.floor((endedAt - new Date(session.date).getTime()) / 1000)));
+      return;
+    }
+    const startedAt = new Date(session.date).getTime();
+    const tick = () => {
+      const now = Date.now();
+      const livePauseMs = pauseState.paused && pauseState.pausedAt ? now - pauseState.pausedAt : 0;
+      const elapsedMs = now - startedAt - pauseState.accumMs - livePauseMs;
+      setElapsedSeconds(Math.max(0, Math.floor(elapsedMs / 1000)));
+    };
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [session?.date, session?.status, session?.finishedAt, pauseState]);
+
+  // Fetch the "previous record" (last logged time from an earlier session)
+  // for every timed exercise currently in this workout, once each.
+  useEffect(() => {
+    if (!session) return;
+    const timedExerciseIds = Array.from(
+      new Set(session.entries.filter((e) => e.exercise.isTimed).map((e) => e.exerciseId))
+    ).filter((exId) => !(exId in previousRecords));
+    if (timedExerciseIds.length === 0) return;
+    timedExerciseIds.forEach((exId) => {
+      getLastTimedSet(exId, session.id)
+        .then((r) => setPreviousRecords((prev) => ({ ...prev, [exId]: r.seconds })))
+        .catch(() => setPreviousRecords((prev) => ({ ...prev, [exId]: null })));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.entries]);
+
+  // Same pattern, for the "Last time · X, Try Y" progressive-overload hint on
+  // weighted (non-timed) exercises — fetched per exercise, once each.
+  useEffect(() => {
+    if (!session) return;
+    const weightedExerciseIds = Array.from(
+      new Set(session.entries.filter((e) => !e.exercise.isTimed).map((e) => e.exerciseId))
+    ).filter((exId) => !(exId in lastBestSets));
+    if (weightedExerciseIds.length === 0) return;
+    weightedExerciseIds.forEach((exId) => {
+      getLastBestSet(exId, session.id)
+        .then((r) => setLastBestSets((prev) => ({ ...prev, [exId]: r.weight != null && r.reps != null ? { weight: r.weight, reps: r.reps } : null })))
+        .catch(() => setLastBestSets((prev) => ({ ...prev, [exId]: null })));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.entries]);
+
+  useEffect(() => {
+    if (!timingSetId) return;
+    const interval = window.setInterval(() => setTimerNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [timingSetId]);
+
+  function startSetTimer(setId: string, entryId?: string) {
+    setTimingSetId(setId);
+    timingStartedAtRef.current = Date.now();
+    setTimerNow(Date.now());
+    // Starting the next timed set means any rest you were still "in" is
+    // over in practice — leaving the countdown running behind it just left
+    // a stale rest bar/notification ticking down for no reason.
+    if (entryId) skipRest(entryId);
+  }
+
+  async function stopSetTimer(setId: string) {
+    const startedAt = timingStartedAtRef.current;
+    setTimingSetId(null);
+    timingStartedAtRef.current = null;
+    if (startedAt == null) return;
+    const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    try {
+      await patchSet(setId, { reps: seconds });
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // Direct numeric edit of a timed set's recorded duration — the path used
+  // when editing a completed workout, where there's no live clock to re-run.
+  async function handleEditSetTime(setId: string, totalSeconds: number) {
+    setEditingTimeSetId(null);
+    try {
+      await patchSet(setId, { reps: Math.max(0, totalSeconds) });
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // An activity is logged the same way a set is: picking it from "+ Add
+  // Activity" only selects which activity (no time entry yet) — it then sits
+  // as its own pending card (PendingActivityCard) where the duration is
+  // picked via the roulette and notes can be entered, same as an exercise,
+  // before tapping Complete actually records it. Each pick gets its own
+  // `key` (not the activity's own id) so picking the same activity more than
+  // once — or picking one you already logged earlier in this workout —
+  // always adds a new pending card instead of silently doing nothing.
+  function handleSelectFreeformActivity(activity: ActivityDto) {
+    setPendingFreeformActivities((prev) => [...prev, { key: crypto.randomUUID(), activity }]);
+  }
+
+  function handleDismissFreeformActivity(key: string) {
+    setPendingFreeformActivities((prev) => prev.filter((p) => p.key !== key));
+  }
+
+  async function handleCompleteFreeformActivity(key: string, activity: ActivityDto, sec: number, notes: string) {
+    if (!id) return;
+    try {
+      const now = new Date().toISOString();
+      await startActivityLog(activity.id, id, {
+        status: "completed",
+        durationSec: sec,
+        finishedAt: now,
+        date: isInProgress ? now : session?.date,
+        notes: notes.trim() || null,
+      });
+      setPendingFreeformActivities((prev) => prev.filter((p) => p.key !== key));
+      await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleFinishSessionActivity(log: ActivityLogDto, distance: string, notes: string) {
+    if (!id) return;
+    const elapsed = Math.max(0, Math.floor((Date.now() - new Date(log.date).getTime()) / 1000));
+    try {
+      await updateActivityLog(log.id, {
+        status: "completed",
+        durationSec: elapsed,
+        distance: distance ? toStoredDistance(Number(distance), distanceUnit) : null,
+        notes: notes.trim() || null,
+      });
+      await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleSaveSessionActivityDetails(log: ActivityLogDto, distance: string, notes: string) {
+    if (!id) return;
+    try {
+      await updateActivityLog(log.id, {
+        distance: distance ? toStoredDistance(Number(distance), distanceUnit) : null,
+        notes: notes.trim() || null,
+      });
+      await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleCompletePlannedActivity(activity: ActivityDto, sec: number, notes: string) {
+    if (!id) return;
+    try {
+      const now = new Date().toISOString();
+      await startActivityLog(activity.id, id, { status: "completed", durationSec: sec, finishedAt: now, date: now, notes: notes.trim() || null });
+      await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  function handleDismissPlannedActivity(activityId: string) {
+    const next = removedActivityIds.includes(activityId) ? removedActivityIds : [...removedActivityIds, activityId];
+    safeSetItem(removedActivitiesStorageKey, JSON.stringify(next));
+    setRemovedActivityIds(next);
+  }
+
+  async function handleUpdateSessionActivityDuration(log: ActivityLogDto, sec: number | null) {
+    try {
+      const updated = await updateActivityLog(log.id, { durationSec: sec ?? 0 });
+      setSession((prev) => (prev ? { ...prev, activityLogs: prev.activityLogs.map((l) => (l.id === updated.id ? updated : l)) } : prev));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleDiscardSessionActivity(log: ActivityLogDto) {
+    if (!id) return;
+    const ok = await confirm(`Are you sure you want to discard this ${log.activity.name} entry?`);
+    if (!ok) return;
+    const isPlannedActivity = resolvedDay?.activities.some((a) => a.activity.id === log.activityId) ?? false;
+    try {
+      if (isPlannedActivity) {
+        // Without this, `load()`'s auto-start-missing-activities step would
+        // just silently re-create this exact activity log on the very next
+        // reload/refocus — this is what's recorded to stop that.
+        const next = removedActivityIds.includes(log.activityId) ? removedActivityIds : [...removedActivityIds, log.activityId];
+        safeSetItem(removedActivitiesStorageKey, JSON.stringify(next));
+        setRemovedActivityIds(next);
+      }
+      try {
+        await deleteActivityLog(log.id);
+      } catch (e) {
+        // Already gone server-side (e.g. a stale card left over from a
+        // previous action) — the end result the user wants (card gone) is
+        // the same either way, so just refresh instead of surfacing a 404.
+        if (!/not found/i.test((e as Error).message)) throw e;
+      }
+      await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // For a program-day exercise, seed sets from the resolved %TM targets. For a
+  // freeform addition: timed exercises (e.g. Plank) get 3 plain working sets
+  // (no warmup — you don't "warm up" a hold-for-time move the same way);
+  // everything else gets the standard 1 warmup + 2 working sets.
+  function buildDefaultSetPayloads(exercise: { id: string; isTimed: boolean }, day: ResolvedDay | null) {
+    const slot = day?.slots.find((s) => s.exercise.id === exercise.id);
+    if (slot) {
+      return slot.sets.map((target) => ({
+        weight: target.resolvedWeight ?? 0,
+        reps: target.targetReps ?? 0,
+        isAmrap: target.isAmrap,
+        isWarmup: target.isWarmup,
+        isDropset: target.isDropset,
+      }));
+    }
+    if (exercise.isTimed) {
+      return [
+        { weight: 0, reps: 0 },
+        { weight: 0, reps: 0 },
+        { weight: 0, reps: 0 },
+      ];
+    }
+    return [
+      { weight: 0, reps: 0, isWarmup: true },
+      { weight: 0, reps: 0, isWarmup: false },
+      { weight: 0, reps: 0, isWarmup: false },
+    ];
+  }
+
+  // `isCancelled` guards against React 18 StrictMode's dev-only double-invoke
+  // of effects: mount → cleanup → mount again fires this twice back-to-back.
+  // Without a check here, both calls would see the same "no entries yet"
+  // snapshot and both auto-add every program-day exercise — doubling every
+  // exercise in the workout. The cleanup function below flips the first
+  // call's flag before the second one starts, so only the surviving call
+  // actually creates entries.
+  async function load(sessionId: string, isCancelled: () => boolean = () => false): Promise<SessionDto | undefined> {
+    try {
+      const s = await getSession(sessionId);
+      if (isCancelled()) return undefined;
+      setSession(s);
+
+      let day: ResolvedDay | null = null;
+      if (s.programDayId) {
+        try {
+          day = await getResolvedDay(s.programDayId);
+        } catch {
+          // The routine day this session was started from has since been
+          // edited/deleted (e.g. the day was removed from the routine, or
+          // the whole routine was deleted) — the session itself is still
+          // perfectly valid on its own, so don't fail the whole page load
+          // over a dangling reference; just skip the "auto-add missing
+          // exercises from the day" step below.
+          day = null;
+        }
+        if (isCancelled()) return;
+        setResolvedDay(day);
+      }
+
+      // Auto-add entries (with default sets) for the program day's exercises
+      // that aren't logged yet — one bulk request instead of one addEntry +
+      // one addSet per set, fully sequential, which is what made starting a
+      // routine workout take ~5 seconds on a typical 8-exercise day versus a
+      // standalone activity's single, instant POST.
+      if (day) {
+        const existingExerciseIds = new Set(s.entries.map((e) => e.exerciseId));
+        const removedIds = new Set(getRemovedSlotIds(sessionId));
+        const missingSlots = day.slots.filter((slot) => !existingExerciseIds.has(slot.exercise.id) && !removedIds.has(slot.exercise.id));
+        if (missingSlots.length > 0) {
+          await addEntriesBulk(
+            sessionId,
+            missingSlots.map((slot) => ({ exerciseId: slot.exercise.id, sets: buildDefaultSetPayloads(slot.exercise, day) }))
+          );
+          if (!isCancelled()) {
+            const refreshed = await getSession(sessionId);
+            setSession(refreshed);
+            return refreshed;
+          }
+        }
+      }
+      return s;
+    } catch (e) {
+      if (!isCancelled()) setError((e as Error).message);
+      return undefined;
+    }
+  }
+
+  async function handleAddPlainSet(entryId: string) {
+    try {
+      // Prefill from the last existing set (same weight/reps) instead of
+      // 0/0 — most sets in a working set of 3+ repeat the same numbers, so
+      // this saves re-typing them every time rather than making the user
+      // start from scratch each set.
+      const entry = session?.entries.find((e) => e.id === entryId);
+      const lastSet = entry?.sets[entry.sets.length - 1];
+      await addSet(entryId, { weight: lastSet?.weight ?? 0, reps: lastSet?.reps ?? 0 });
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleDeleteSet(setId: string) {
+    const ok = await confirm("Are you sure you want to delete this set?");
+    if (!ok) return;
+    try {
+      await deleteSet(setId);
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleToggleSetDone(entryId: string, s: SetLogDto) {
+    const newDone = !s.isDone;
+    // Finishing a timed set that's actively being timed must stop the clock
+    // in the same action — previously the "Finish set" check button only
+    // patched `isDone`, leaving `timingSetId` set and the on-screen stopwatch
+    // visibly still running even though the set was already marked done.
+    const isCurrentlyTiming = timingSetId === s.id;
+    let optimisticReps = s.reps;
+    if (isCurrentlyTiming) {
+      const startedAt = timingStartedAtRef.current;
+      setTimingSetId(null);
+      timingStartedAtRef.current = null;
+      optimisticReps = startedAt != null ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : s.reps;
+    }
+
+    // Supersetted exercises with matching set counts are done back-to-back
+    // as one unit — finishing (or un-finishing) one exercise's set N also
+    // finishes set N of every other exercise in the group, so the pair
+    // register as one combined set rather than needing the same tap twice.
+    const entry = session?.entries.find((e) => e.id === entryId);
+    let partnerSets: SetLogDto[] = [];
+    if (entry?.supersetGroup && session) {
+      const group = session.entries.filter((e) => e.supersetGroup === entry.supersetGroup);
+      const sameCount = group.every((e) => e.sets.length === entry.sets.length);
+      if (sameCount) {
+        const idx = entry.sets.findIndex((x) => x.id === s.id);
+        if (idx >= 0) {
+          partnerSets = group
+            .filter((e) => e.id !== entryId)
+            .map((e) => e.sets[idx])
+            .filter((set): set is SetLogDto => !!set && set.isDone !== newDone);
+        }
+      }
+    }
+
+    // Optimistic update — ticking a set off is the single most frequent tap
+    // in a workout, and waiting on the PATCH round trip before flipping the
+    // checkmark was a visible, laggy delay on every single tap. Apply the
+    // new state locally right away; the PATCH below only needs to reconcile
+    // prBadges once it resolves, and rolls back via a full reload on failure.
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            entries: prev.entries.map((e) => ({
+              ...e,
+              sets: e.sets.map((set) =>
+                set.id === s.id
+                  ? { ...set, isDone: newDone, reps: optimisticReps }
+                  : partnerSets.some((p) => p.id === set.id)
+                    ? { ...set, isDone: newDone }
+                    : set
+              ),
+            })),
+          }
+        : prev
+    );
+    if (newDone && workoutSettings.autoStartRest) {
+      // Only starting the timer on check, never on uncheck — shared once
+      // per combined set via restOwnerId, so this fires only one timer
+      // even though every exercise in the group just called it.
+      startRest(entryId);
+    }
+    // Checking off the last set used to leave the user staring at a
+    // "Finished, next exercise" button they had to tap themselves — now
+    // that completion already advances focus automatically, so the moment
+    // this was the final remaining set, move straight on. A brief pause
+    // before the swap lets the just-completed checkmark actually register
+    // visually — advancing in the very same frame (the old behavior) looked
+    // so instant it didn't read as "that exercise just finished" at all.
+    if (newDone && entry) {
+      const entrySetsAfter = entry.sets.map((set) =>
+        set.id === s.id ? { ...set, isDone: true } : partnerSets.some((p) => p.id === set.id) ? { ...set, isDone: true } : set
+      );
+      if (entrySetsAfter.every((set) => set.isDone)) {
+        setTimeout(() => focusNextEntry(entryId), 550);
+      }
+    }
+
+    try {
+      const updated = isCurrentlyTiming
+        ? await patchSet(s.id, { reps: optimisticReps, isDone: newDone })
+        : await patchSet(s.id, { isDone: newDone });
+      const updatedPartners = await Promise.all(partnerSets.map((p) => patchSet(p.id, { isDone: newDone })));
+      if (newDone && updated.prBadges.length > 0) {
+        setCelebration({ badges: updated.prBadges, exerciseName: entry?.exercise.name ?? "" });
+      }
+      // Merge the server's own response(s) straight into local state — the
+      // optimistic values above already match in the common case, this just
+      // picks up anything server-computed (prBadges aside) without a second
+      // full GET-and-reparse round trip.
+      const allUpdated = [updated, ...updatedPartners];
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              entries: prev.entries.map((e) => ({
+                ...e,
+                sets: e.sets.map((set) => allUpdated.find((u) => u.id === set.id) ?? set),
+              })),
+            }
+          : prev
+      );
+    } catch (e) {
+      setError((e as Error).message);
+      // The optimistic state above is now wrong in ways too fiddly to
+      // hand-unwind (partner sets, reps, focus) — reload from the server.
+      if (id) await load(id);
+    }
+  }
+
+// Weight/reps steppers commit a patch directly — see `SetRow` below.
+  async function handleSetFieldChange(setId: string, data: Partial<Pick<SetLogDto, "weight" | "reps">>) {
+    try {
+      const updated = await patchSet(setId, data);
+      // Same reasoning as handleToggleSetDone: a weight/rep stepper tap is
+      // one of the most frequent actions in a workout, so merge the PATCH's
+      // own response locally instead of paying for a second full session
+      // reload on every single tap.
+      setSession((prev) =>
+        prev ? { ...prev, entries: prev.entries.map((e) => ({ ...e, sets: e.sets.map((s) => (s.id === setId ? updated : s)) })) } : prev
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // Classic double-progression: once a weight's working reps reach 8+, the
+  // suggestion bumps the weight by one plate-ish increment and resets reps to
+  // the same count; below that, it just asks for one more rep at the same
+  // weight — ported from the design's `sugg` (Gym Tracker App.dc.html ~L1257).
+  function computeOverloadSuggestion(top: { weight: number; reps: number }, unit: WeightUnit): { weight: number; reps: number } {
+    const kgStep = unit === "lbs" ? lbsToKg(5) : 2.5;
+    return top.reps >= 8 ? { weight: top.weight + kgStep, reps: top.reps } : { weight: top.weight, reps: top.reps + 1 };
+  }
+
+  // Sets every not-yet-done, non-warmup set in this exercise to the suggested
+  // weight/reps in one shot — mirrors the design's `hintApply` exactly.
+  async function applyOverloadHint(entry: EntryDto, suggestion: { weight: number; reps: number }) {
+    const targets = entry.sets.filter((s) => !s.isWarmup && !s.isDone);
+    try {
+      await Promise.all(targets.map((s) => patchSet(s.id, { weight: suggestion.weight, reps: suggestion.reps })));
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // Tapping the set's own label badge cycles its type: Normal → Warmup →
+  // Dropset → AMRAP → Normal. Labels are computed sequentially from isWarmup +
+  // array order (see withSetLabels), so un-warming a set naturally gives it
+  // the next real working-set number rather than needing a separate "set
+  // number" field.
+  async function handleSelectSetType(setId: string, type: SetType) {
+    const next = {
+      isWarmup: type === "warmup",
+      isDropset: type === "dropset",
+      isAmrap: type === "amrap",
+    };
+    try {
+      await patchSet(setId, next);
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleRemoveEntry(entry: EntryDto) {
+    const ok = await confirm(`Are you sure you want to remove ${entry.exercise.name} from this workout?`);
+    if (!ok) return;
+    const isProgramSlot = resolvedDay?.slots.some((s) => s.exercise.id === entry.exerciseId) ?? false;
+    try {
+      if (isProgramSlot && id) {
+        // Without this, `load()`'s auto-add-missing-program-exercises step
+        // would just silently re-create this exact exercise on the very next
+        // reload/refocus — this is what's recorded to stop that.
+        const next = removedSlotExerciseIds.includes(entry.exerciseId) ? removedSlotExerciseIds : [...removedSlotExerciseIds, entry.exerciseId];
+        safeSetItem(removedSlotsStorageKey, JSON.stringify(next));
+        setRemovedSlotExerciseIds(next);
+      }
+      await deleteEntry(entry.id);
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // Repoints this entry at a different exercise — e.g. "I picked Cable Bench
+  // Press mid-workout but actually did Barbell Bench Press" — without
+  // touching its already-logged sets, so the weight/reps you entered carry
+  // straight over onto the new exercise instead of starting from scratch.
+  async function handleSwapExercise(entry: EntryDto, newExercise: Exercise) {
+    if (!id) return;
+    const ok = await confirm(`Replace ${entry.exercise.name} with ${newExercise.name}? Its sets will carry over.`, "Replace");
+    if (!ok) return;
+    const isProgramSlot = resolvedDay?.slots.some((s) => s.exercise.id === entry.exerciseId) ?? false;
+    try {
+      if (isProgramSlot) {
+        // Same bookkeeping as removing a program-slot exercise — otherwise
+        // `load()`'s "auto-add missing program exercises" step would just
+        // silently re-create the exercise you swapped away from.
+        const next = removedSlotExerciseIds.includes(entry.exerciseId) ? removedSlotExerciseIds : [...removedSlotExerciseIds, entry.exerciseId];
+        safeSetItem(removedSlotsStorageKey, JSON.stringify(next));
+        setRemovedSlotExerciseIds(next);
+      }
+      await patchEntry(entry.id, { exerciseId: newExercise.id });
+      setSwappingEntryId(null);
+      await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // Links an entry with a user-chosen partner (any other exercise in the
+  // session, not just the next one in order) into the same superset group.
+  // If either already belongs to a group, that group absorbs both (reusing
+  // `a`'s group, falling back to `b`'s) rather than creating a second one, so
+  // linking into an already-linked exercise extends that superset instead of
+  // fragmenting it. There's no backend relation for this, just a shared
+  // `supersetGroup` string id.
+  async function linkSuperset(a: EntryDto, b: EntryDto) {
+    if (!session) return;
+    const groupId = a.supersetGroup ?? b.supersetGroup ?? crypto.randomUUID();
+    const oldGroups = [a.supersetGroup, b.supersetGroup].filter((g): g is string => !!g);
+    const toUpdate = session.entries.filter((e) => e.id === a.id || e.id === b.id || (e.supersetGroup && oldGroups.includes(e.supersetGroup)));
+    try {
+      await Promise.all(toUpdate.map((e) => patchEntry(e.id, { supersetGroup: groupId })));
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // Ported from the design's `unlinkSS(ei)` — removing one entry from a
+  // superset dissolves the whole group if fewer than 2 would remain (a
+  // "superset of one" isn't a superset), rather than leaving an orphan.
+  async function unlinkSuperset(entry: EntryDto) {
+    if (!session || !entry.supersetGroup) return;
+    const groupId = entry.supersetGroup;
+    const remaining = session.entries.filter((e) => e.supersetGroup === groupId && e.id !== entry.id);
+    const toUpdate = remaining.length < 2 ? [entry, ...remaining] : [entry];
+    try {
+      await Promise.all(toUpdate.map((e) => patchEntry(e.id, { supersetGroup: null })));
+      if (id) await load(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function saveEntryNotes(entry: EntryDto, notes: string) {
+    try {
+      await patchEntry(entry.id, { notes });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleAddExercises(exercises: Exercise[]) {
+    if (!id) return;
+    try {
+      // One bulk request instead of one addEntry + one addSet-per-set,
+      // fully sequential — same fix `load()`'s own auto-add step already
+      // uses, and for the same reason: sequential round trips per exercise
+      // is what made adding even 2-3 exercises visibly slow.
+      await addEntriesBulk(
+        id,
+        exercises.map((exercise) => ({ exerciseId: exercise.id, sets: buildDefaultSetPayloads(exercise, resolvedDay) }))
+      );
+      const refreshed = await load(id);
+      // Jump straight to what was just added instead of leaving it to the
+      // "default to the first exercise" effect — that effect resets focus to
+      // the top whenever focusedEntryId is null, which is exactly its state
+      // right after finishing the last exercise (focusNextEntry found no
+      // next one). Without this, adding an exercise right then silently
+      // scrolled the user back to the top of the list instead of to it.
+      const addedExerciseIds = new Set(exercises.map((e) => e.id));
+      const newEntry = refreshed?.entries.find((e) => addedExerciseIds.has(e.exerciseId));
+      if (newEntry) {
+        setFocusDir(1);
+        setFocusedEntryId(newEntry.id);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function saveEditedDuration(totalMinutes: number) {
+    if (!id || !session) {
+      setEditingDuration(false);
+      return;
+    }
+    const newFinishedAt = new Date(new Date(session.date).getTime() + totalMinutes * 60000).toISOString();
+    try {
+      const updated = await patchSession(id, { finishedAt: newFinishedAt });
+      setSession(updated);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setEditingDuration(false);
+    }
+  }
+
+  async function handleFinish() {
+    if (!id || !session) return;
+    const unfinishedCount = session.entries.reduce((sum, e) => sum + e.sets.filter((s) => !s.isDone).length, 0);
+    if (unfinishedCount > 0) {
+      const ok = await confirm(
+        `You still have ${unfinishedCount} unfinished set${unfinishedCount === 1 ? "" : "s"}. Finish anyway?`,
+        "Finish anyway"
+      );
+      if (!ok) return;
+    }
+    try {
+      // Stop the clock on any activities (e.g. cycling) still running inside
+      // this workout — finishing the workout finishes them too.
+      for (const log of session.activityLogs) {
+        if (log.status === "in_progress") {
+          const elapsed = Math.max(0, Math.floor((Date.now() - new Date(log.date).getTime()) / 1000));
+          await updateActivityLog(log.id, { status: "completed", durationSec: elapsed });
+        }
+      }
+      const updated = await patchSession(id, { status: "completed" });
+      setSession(updated);
+      setRestTimers({});
+      sessionStorage.removeItem(restStorageKey);
+      localStorage.removeItem(`gym-tracker-focus-${id}`);
+      setShowFinishSummary(true);
+      clearWorkoutNotification();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // The full ordered gallery for this session — `media` is the source of
+  // truth once it exists; a session saved before multi-photo shipped only has
+  // the legacy single `mediaUrl`/`mediaType`, so that's the fallback.
+  const savedMediaItems: SessionMediaItem[] =
+    session?.media ?? (session?.mediaUrl ? [{ url: session.mediaUrl, type: session.mediaType ?? "image" }] : []);
+  // Adding/removing a photo only stages the change here until Save is
+  // pressed — it used to write straight to the server on every tap, so
+  // leaving the page without an explicit save (e.g. back to Profile) still
+  // silently kept the edit, which is exactly what the Save button elsewhere
+  // on this page is supposed to prevent.
+  const mediaItems = pendingMedia ?? savedMediaItems;
+  const mediaDirty = pendingMedia !== null;
+
+  async function saveMediaItems(next: SessionMediaItem[]) {
+    if (!id) return;
+    setMediaBusy(true);
+    try {
+      const updated = await patchSession(id, { media: next.length ? next : null });
+      setSession(updated);
+      setPendingMedia(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setMediaBusy(false);
+    }
+  }
+
+  async function handleSaveMediaClick() {
+    if (pendingMedia === null) return;
+    setSavingMedia(true);
+    try {
+      await saveMediaItems(pendingMedia);
+    } finally {
+      setSavingMedia(false);
+    }
+  }
+
+  // Instagram-style multi-select: every picked file is just appended to the
+  // gallery as-is, in order — no per-photo crop step, since that only ever
+  // existed to force a single cover photo square and doesn't make sense once
+  // there can be several. Still downscaled/re-encoded (not cropped) so the
+  // gallery isn't stuck decoding whatever raw resolution the camera shot.
+  async function handleMediaFiles(files: FileList) {
+    const picked = await Promise.all(
+      Array.from(files).map(async (file) => ({
+        url: await compressImageFile(file),
+        type: "image" as const,
+      }))
+    );
+    setPendingMedia([...mediaItems, ...picked]);
+  }
+
+  async function handleRemoveMediaAt(idx: number) {
+    const ok = await confirm("Remove this photo?");
+    if (!ok) return;
+    setPendingMedia(mediaItems.filter((_, i) => i !== idx));
+  }
+
+  async function handleDiscardWorkout() {
+    if (!id) return;
+    const ok = await confirm("Are you sure you want to discard this workout? This can't be undone.");
+    if (!ok) return;
+    try {
+      await deleteSession(id);
+      clearWorkoutNotification();
+      try {
+        localStorage.removeItem(`gym-tracker-focus-${id}`);
+      } catch {
+        // ignore
+      }
+      navigate("/");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function saveEditDate(newDate: Date) {
+    if (!id) return;
+    try {
+      const updated = await patchSession(id, { date: newDate.toISOString() });
+      setSession(updated);
+      setEditingDate(false);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  if (!session) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+        {error ? <p style={{ color: "var(--danger)" }}>{error}</p> : <p style={{ color: "var(--color-neutral-500)" }}>Loading…</p>}
+      </div>
+    );
+  }
+
+  const isInProgress = session.status === "in_progress";
+  const totalVolume = session.entries.reduce(
+    (sum, e) => sum + e.sets.reduce((s, set) => s + set.weight * set.reps, 0),
+    0
+  );
+  const baseSortedEntries = session.entries.slice().sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
+  // While a drag is in flight, `dragOrder` (entry ids) overrides the server
+  // order for rendering so the list reflows live instead of snapping back
+  // until the reorder PATCHes land.
+  const sortedEntries = dragOrder
+    ? (dragOrder.map((eid) => baseSortedEntries.find((e) => e.id === eid)).filter((e): e is EntryDto => !!e))
+    : baseSortedEntries;
+  // "Done" means every set on that exercise is checked off — same bar for
+  // the whole workout, not per-exercise, so it reads as one clean "how far
+  // through this workout am I" signal.
+  const totalSetProgressCount = sortedEntries.reduce((sum, e) => sum + e.sets.length, 0);
+  const doneSetProgressCount = sortedEntries.reduce((sum, e) => sum + e.sets.filter((s) => s.isDone).length, 0);
+  const workoutProgress = totalSetProgressCount > 0 ? doneSetProgressCount / totalSetProgressCount : 0;
+  const workoutFullyDone = totalSetProgressCount > 0 && doneSetProgressCount === totalSetProgressCount;
+
+  return (
+    <div
+      className={`min-h-screen max-w-lg mx-auto flex flex-col gap-3.5 ${
+        isInProgress && (barIsActive || barJustEnded) ? "pb-32" : !readOnly && !isInProgress ? "pb-28" : "pb-10"
+      }`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
+      {/* The name/Finish row (and the progress bar right under it) always
+          stay stuck to the top — only the stats grid below has a
+          user-toggleable sticky-ness. */}
+      <div ref={stickyHeaderRef} className="sticky top-0 z-20 flex flex-col gap-2 pt-2.5 pb-2.5" style={{ background: "var(--color-bg)" }}>
+        <div className="flex items-center gap-1.5 px-4">
+          <BackButton variant="plain" />
+          <div className="flex-1 min-w-0">
+            {/* The whole title row is one tap target for the workout-details
+                popup (start time, live duration, pause, rename) — the colored
+                text + chevron are what signal "this is tappable" now that the
+                old duration chip (redundant with the popup's own) is gone. */}
+            <button onClick={() => setShowInfoModal(true)} className="flex items-center gap-1.5 w-full min-w-0 text-left">
+              <span className="flex-1 min-w-0 truncate text-xl font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+                {getWorkoutName(session)}
+              </span>
+              <CaretRight size={13} color="var(--color-accent)" className="shrink-0" />
+            </button>
+          </div>
+          {isInProgress && !readOnly ? (
+            <button onClick={handleFinish} className="btn-primary h-9 px-4 shrink-0">
+              Finish
+            </button>
+          ) : (
+            <span className="text-xs font-semibold px-[11px] py-[5px] rounded-full shrink-0" style={{ background: "var(--color-accent-900)", color: "var(--color-accent-200)" }}>
+              Completed
+            </span>
+          )}
+        </div>
+
+        {/* Workout progress — share of sets checked off across the whole
+            workout, so it advances with every set logged rather than only
+            jumping once an entire exercise is finished. Glows once
+            everything's done, same treatment as the pause button's. */}
+        {isInProgress && totalSetProgressCount > 0 && (
+          <div className="px-4">
+            {/* The glow itself is a box-shadow ring on the filled bar (see
+                .animate-gt-pulse-glow), which extends OUTSIDE that bar's own
+                box — putting the class on the inner fill while its
+                overflow-hidden parent clips anything past the 5px track
+                silently ate the whole effect. The class has to live on the
+                outer track (which isn't itself clipped) for it to be visible. */}
+            <div
+              className={`h-[5px] rounded-full overflow-hidden ${workoutFullyDone ? "animate-gt-pulse-glow" : ""}`}
+              style={{ background: "var(--color-neutral-800)" }}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{ width: `${Math.round(workoutProgress * 100)}%`, background: "var(--neon)" }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {editingDate && (
+        <SingleDatePickerModal initialDate={new Date(session.date)} onCancel={() => setEditingDate(false)} onConfirm={saveEditDate} />
+      )}
+
+      {/* Floating so it's always reachable without scrolling back up — this
+          is a completed workout being edited after the fact (name/date/sets),
+          and every field already auto-saves on change, so this button mainly
+          exists as a confident "you're done" affordance that's hard to miss. */}
+      {!readOnly && !isInProgress && (
+        <div className="fixed bottom-6 inset-x-9 z-40 max-w-lg mx-auto">
+          <button onClick={() => navigate(-1)} className="btn-primary w-full h-12 text-sm" style={{ boxShadow: "var(--shadow-md)" }}>
+            Save
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      )}
+
+      <div
+        ref={statsGridRef}
+        className={`px-4 pb-2.5 ${headerSticky ? "sticky z-10" : ""}`}
+        style={{ top: headerSticky ? titleBarHeight : undefined, background: "var(--color-bg)" }}
+      >
+        <div className="relative grid gap-1.5 rounded-[14px] p-2" style={{ gridTemplateColumns: "1.5fr 1fr 1fr", background: "var(--color-surface)" }}>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px]" style={{ color: "var(--color-neutral-500)" }}>
+              Duration
+            </span>
+            <button
+              onClick={!isInProgress && !readOnly ? () => setEditingDuration(true) : undefined}
+              className="flex items-center gap-1.5"
+              disabled={isInProgress || readOnly}
+            >
+              <Clock size={14} color="var(--color-accent)" />
+              <span className="text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+                {formatElapsed(elapsedSeconds)}
+              </span>
+              {!isInProgress && !readOnly && <PencilSimple size={12} color="var(--color-neutral-500)" />}
+            </button>
+            {editingDuration && (
+              <ActivityDurationPicker
+                initialMinutes={Math.round(elapsedSeconds / 60)}
+                onDone={saveEditedDuration}
+                onCancel={() => setEditingDuration(false)}
+              />
+            )}
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px]" style={{ color: "var(--color-neutral-500)" }}>
+              Sets
+            </span>
+            <span className="text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+              {/* Only the sets actually checked off count as "done" — a
+                  workout finished early (or one some sets never got ticked)
+                  shouldn't read as if every planned set happened. Once
+                  everything's done the fraction collapses to just the plain
+                  total, same as before. */}
+              {doneSetProgressCount < totalSetProgressCount ? `${doneSetProgressCount}/${totalSetProgressCount}` : totalSetProgressCount}
+            </span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px]" style={{ color: "var(--color-neutral-500)" }}>
+            Volume
+          </span>
+          {/* The toggle sits at the end of this row, level with the stat
+              numbers themselves, in the column's own trailing whitespace —
+              Volume's text is shorter than its 1fr column, so there's room
+              here without widening the card. */}
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[16px] font-semibold whitespace-nowrap" style={{ fontFamily: "var(--font-display)" }}>
+              {formatCompactWeight(toDisplayWeight(totalVolume, weightUnit))} {weightUnit}
+            </span>
+            <button
+              onClick={() => setHeaderSticky((v) => !v)}
+              aria-label={headerSticky ? "Stop stats from following scroll" : "Make stats follow scroll"}
+              title={headerSticky ? "Unpin stats" : "Pin stats"}
+              className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center"
+              style={{ background: "var(--color-neutral-800)", border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+            >
+              {headerSticky ? <Minus size={11} weight="bold" /> : <Plus size={11} weight="bold" />}
+            </button>
+          </div>
+          </div>
+        </div>
+      </div>
+
+      {sortedEntries.length === 0 && (
+        <div className="px-5 flex flex-col gap-1">
+          <div className="text-[17px] font-semibold">No exercises yet</div>
+          <div className="text-[13px]" style={{ color: "var(--color-neutral-500)" }}>
+            Add your first exercise to start logging sets.
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        {sortedEntries.map((entry, entryIndex) => {
+          const labeledSets = withSetLabels(entry.sets);
+          const isFocused = focusedEntryId === entry.id;
+          const unfinishedSetCount = entry.sets.filter((s) => !s.isDone).length;
+
+          // Superset grouping — ported from the design's `ssIds`/`ssIdx`/
+          // `grpE`/`gp` (Gym Tracker App.dc.html ~L1286-1293). `ssIds` orders
+          // groups by first appearance so "Superset A" is always whichever
+          // group shows up first in the workout, not an arbitrary id order.
+          const ssIds = Array.from(new Set(sortedEntries.map((e) => e.supersetGroup).filter((g): g is string => !!g)));
+          const ssIdx = entry.supersetGroup ? ssIds.indexOf(entry.supersetGroup) : -1;
+          const groupMembers = entry.supersetGroup ? sortedEntries.filter((e) => e.supersetGroup === entry.supersetGroup) : [];
+          const gp = groupMembers.findIndex((e) => e.id === entry.id);
+          const prevSameGroup = entryIndex > 0 && sortedEntries[entryIndex - 1].supersetGroup === entry.supersetGroup && !!entry.supersetGroup;
+          const nextSameGroup = entryIndex < sortedEntries.length - 1 && sortedEntries[entryIndex + 1].supersetGroup === entry.supersetGroup && !!entry.supersetGroup;
+          const groupNext = groupMembers[gp + 1] ?? null;
+          const ssShort = ssIdx >= 0 ? "ABCDEFGH"[ssIdx % 8] : "";
+          const inSS = ssIdx >= 0;
+          // Any other exercise not already in this one's superset group — the
+          // user picks who to link with, instead of it always being whichever
+          // exercise happens to come right after this one.
+          const supersetCandidates = sortedEntries.filter((e) => e.id !== entry.id && !(entry.supersetGroup && e.supersetGroup === entry.supersetGroup));
+
+          const lastBest = lastBestSets[entry.exerciseId];
+          const overloadSuggestion =
+            isInProgress && workoutSettings.showOverloadHints && !entry.exercise.isTimed && lastBest ? computeOverloadSuggestion(lastBest, weightUnit) : null;
+          const overloadApplied =
+            !!overloadSuggestion &&
+            entry.sets.filter((s) => !s.isWarmup).every((s) => Math.abs(s.weight - overloadSuggestion.weight) < 0.01 && s.reps === overloadSuggestion.reps);
+
+          if (!isFocused) {
+            const entryRest = restTimers[restOwnerId(entry.id)];
+            const collapsedRadius = `${prevSameGroup ? "4px" : "18px"} ${prevSameGroup ? "4px" : "18px"} ${nextSameGroup ? "4px" : "18px"} ${nextSameGroup ? "4px" : "18px"}`;
+            const isDragging = draggingEntryId === entry.id;
+            return (
+              <div
+                key={entry.id}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(entry.id, el);
+                  else rowRefs.current.delete(entry.id);
+                }}
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  if (draggingEntryId) return;
+                  setFocusDir(0);
+                  setFocusedEntryId(entry.id);
+                }}
+                className="mx-4 flex items-center gap-3 px-3.5 py-3 text-left cursor-pointer"
+                style={{
+                  marginTop: prevSameGroup ? -6 : undefined,
+                  borderRadius: collapsedRadius,
+                  boxShadow: isDragging ? "var(--shadow-md)" : `inset 3px 0 0 ${inSS ? "var(--neon)" : "transparent"}`,
+                  background: "var(--color-surface)",
+                  // `transform` is deliberately never set here (not even
+                  // conditionally) — the drag handler mutates it directly on
+                  // the DOM node many times a second via rAF, and if React's
+                  // style reconciliation ever touched this property too (even
+                  // to the same conceptual value), an incidental re-render
+                  // mid-drag — `setDragOrder` on a slot change, a 1s rest-timer
+                  // tick, anything — would stomp the live transform and make
+                  // the dragged row visibly stutter/snap instead of tracking
+                  // the finger smoothly.
+                  position: isDragging ? "relative" : undefined,
+                  zIndex: isDragging ? 10 : undefined,
+                  transition: isDragging ? "none" : "transform 0.15s ease",
+                }}
+              >
+                {!readOnly && sortedEntries.length > 1 && (
+                  <span
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => handleDragHandlePointerDown(entry.id, e)}
+                    aria-label="Drag to reorder"
+                    className="shrink-0 -ml-1 flex items-center justify-center w-7 h-9"
+                    style={{ color: "var(--color-neutral-600)", touchAction: "none" }}
+                  >
+                    <DotsSixVertical size={16} weight="bold" />
+                  </span>
+                )}
+                <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-900)" }}>
+                  <EntityImage name={entry.exercise.name} imageUrl={entry.exercise.imageUrl} thumbPath={entry.exercise.thumbPath} demoImageUrl={entry.exercise.demoImageUrl} />
+                </span>
+                <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                  <span className="text-[15px] font-medium whitespace-nowrap overflow-hidden text-ellipsis">{entry.exercise.name}</span>
+                  {entryRest && !entryRest.paused && liveRemaining(entryRest) > 0 && (
+                    <span className="text-xs" style={{ color: "var(--color-accent)" }}>
+                      Resting · {formatElapsed(liveRemaining(entryRest))}
+                    </span>
+                  )}
+                </span>
+                {inSS && (
+                  <span
+                    className="flex items-center gap-1 h-[22px] px-2 rounded-full text-[11px] font-bold shrink-0"
+                    style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}
+                  >
+                    <Link size={11} weight="bold" /> {ssShort}
+                  </span>
+                )}
+                {isInProgress && unfinishedSetCount > 0 ? (
+                  <span
+                    className="flex items-center gap-1 h-[22px] px-2 rounded-full text-[11px] font-semibold shrink-0"
+                    style={{ background: "color-mix(in oklab, var(--danger) 16%, transparent)", color: "var(--danger)" }}
+                  >
+                    <Warning size={11} weight="bold" /> {unfinishedSetCount} left
+                  </span>
+                ) : (
+                  <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                    {entry.sets.length} sets
+                  </span>
+                )}
+              </div>
+            );
+          }
+
+          const prevRecord = previousRecords[entry.exerciseId];
+          const pagerDots = sortedEntries.map((e) => e.id === entry.id);
+
+          return (
+            <div
+              key={entry.id}
+              ref={focusedCardRef}
+              className={focusDir === 1 ? "animate-gt-slide-l" : focusDir === -1 ? "animate-gt-slide-r" : "animate-gt-fade"}
+              style={{
+                marginLeft: 10,
+                marginRight: 10,
+                marginTop: prevSameGroup ? -6 : undefined,
+                background: "var(--color-surface)",
+                borderRadius: 22,
+                padding: "14px 0",
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                boxShadow: `inset 0 0 0 1px ${inSS ? "var(--color-accent-700)" : "var(--color-neutral-800)"}`,
+              }}
+            >
+              {sortedEntries.length > 1 && (
+                <div className="flex items-center justify-center gap-2.5 px-3.5">
+                  <button
+                    onClick={() => stepFocus(entry.id, -1)}
+                    disabled={entryIndex === 0}
+                    aria-label="Previous exercise"
+                    className="w-[30px] h-[30px] rounded-full flex items-center justify-center disabled:opacity-35"
+                    style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+                  >
+                    <CaretLeft size={13} weight="bold" />
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {pagerDots.map((active, i) => (
+                      <span
+                        key={i}
+                        className="h-1.5 rounded-full"
+                        style={{ width: active ? 18 : 6, background: active ? "var(--color-accent)" : "var(--color-neutral-700)", transition: "width .25s, background .25s" }}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => stepFocus(entry.id, 1)}
+                    disabled={entryIndex === sortedEntries.length - 1}
+                    aria-label="Next exercise"
+                    className="w-[30px] h-[30px] rounded-full flex items-center justify-center disabled:opacity-35"
+                    style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+                  >
+                    <CaretRight size={13} weight="bold" />
+                  </button>
+                </div>
+              )}
+
+              <div
+                className="flex items-center gap-2.5 px-3.5 cursor-pointer"
+                style={{ touchAction: "pan-y" }}
+                // Tapping the focused exercise's header collapses it back
+                // into the list — a plain tap never reaches `stepFocus`
+                // (handleSwipeEnd only acts past a 50px drag threshold), so
+                // this can share the same row without fighting the
+                // swipe-between-exercises gesture.
+                onClick={() => setFocusedEntryId(null)}
+                onPointerDown={(e) => e.pointerType === "mouse" && handleSwipeStart(entry.id, e.clientX, e.clientY)}
+                onPointerUp={(e) => e.pointerType === "mouse" && handleSwipeEnd(entry.id, e.clientX, e.clientY)}
+                onTouchStart={(e) => handleSwipeStart(entry.id, e.touches[0].clientX, e.touches[0].clientY)}
+                onTouchEnd={(e) => handleSwipeEnd(entry.id, e.changedTouches[0].clientX, e.changedTouches[0].clientY)}
+              >
+                <span className="w-14 h-14 rounded-xl flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-900)" }}>
+                  <EntityImage name={entry.exercise.name} imageUrl={entry.exercise.imageUrl} thumbPath={entry.exercise.thumbPath} demoImageUrl={entry.exercise.demoImageUrl} />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[17px] font-semibold leading-snug">{entry.exercise.name}</div>
+                  {entry.exercise.isTimed && (
+                    <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                      {prevRecord ? `Previous: ${formatElapsed(prevRecord)}` : "No previous record"}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  {/* Standalone, always-visible rest-time chip — set here
+                      ahead of completing any set, rather than only via the
+                      floating bar once a timer is already running. Reads
+                      through restOwnerId, so every exercise in a superset
+                      shows and edits the SAME shared duration, not one each. */}
+                  <button
+                    onClick={() => setEditingRestDurationFor(entry.id)}
+                    aria-label="Set rest time"
+                    className="h-8 px-2.5 rounded-full flex items-center gap-1 text-[12px] font-semibold shrink-0"
+                    style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
+                  >
+                    <Timer size={13} weight="bold" />
+                    {formatElapsed(restDurations[restOwnerId(entry.id)] ?? workoutSettings.defaultRestSeconds)}
+                  </button>
+                  <DropdownMenu
+                    items={[
+                      ...(!readOnly
+                        ? [
+                            {
+                              label: "Swap exercise",
+                              icon: <ArrowsClockwise size={16} />,
+                              onSelect: () => setSwappingEntryId(swappingEntryId === entry.id ? null : entry.id),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: "View in library",
+                        icon: <MagnifyingGlass size={16} />,
+                        onSelect: () => {
+                          saveReturnScroll();
+                          navigate(`/exercise/${entry.exercise.id}`);
+                        },
+                      },
+                      ...(!readOnly
+                        ? [
+                            {
+                              label: "Remove exercise",
+                              icon: <Trash size={16} />,
+                              danger: true,
+                              onSelect: () => handleRemoveEntry(entry),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                </div>
+              </div>
+
+              {(!readOnly || entry.notes) && (
+                <div className="px-3.5">
+                  <textarea
+                    placeholder="Notes (e.g. form cues)"
+                    defaultValue={entry.notes ?? ""}
+                    onBlur={(e) => saveEntryNotes(entry, e.target.value)}
+                    onInput={(e) => resizeTextarea(e.currentTarget)}
+                    ref={resizeTextarea}
+                    readOnly={readOnly}
+                    rows={1}
+                    className="gt-plain-textarea w-full p-0 text-[13px] outline-none resize-none overflow-hidden"
+                    style={{ border: "none", background: "transparent", color: "var(--color-neutral-400)" }}
+                  />
+                </div>
+              )}
+
+              {swappingEntryId === entry.id && (
+                <div className="px-2.5">
+                  <ExercisePicker single onAdd={([newExercise]) => handleSwapExercise(entry, newExercise)} onCancel={() => setSwappingEntryId(null)} />
+                </div>
+              )}
+
+              {inSS && (
+                <div
+                  className="mx-3 flex items-center gap-2 py-2 pl-3 pr-2 rounded-[14px]"
+                  style={{ boxShadow: "inset 3px 0 0 var(--neon)", background: "var(--color-neutral-900)" }}
+                >
+                  <Link size={15} weight="bold" color="var(--color-accent)" />
+                  <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                    <span className="text-[13px] font-semibold">
+                      Superset {ssShort} · {gp + 1} of {groupMembers.length}
+                    </span>
+                    {isInProgress && groupNext && (
+                      <span className="text-[11px]" style={{ color: "var(--color-neutral-400)" }}>
+                        Rest starts after {groupNext.exercise.name}
+                      </span>
+                    )}
+                  </div>
+                  {isInProgress && (
+                    <button
+                      onClick={() => unlinkSuperset(entry)}
+                      className="h-[30px] px-3 rounded-full text-xs"
+                      style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-200)" }}
+                    >
+                      Unlink
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {overloadSuggestion && (
+                <div
+                  className="mx-3 flex items-center gap-2.5 py-2 pl-3 pr-2 rounded-2xl animate-gt-rise"
+                  style={{ background: "var(--color-accent-900)" }}
+                >
+                  <TrendUp size={18} weight="fill" color="var(--color-accent)" />
+                  <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                    <span className="text-xs" style={{ color: "var(--color-accent-200)" }}>
+                      Last time · {toDisplayWeight(lastBest!.weight, weightUnit)} {weightUnit} × {lastBest!.reps}
+                    </span>
+                    <span className="text-sm font-semibold">
+                      Try {toDisplayWeight(overloadSuggestion.weight, weightUnit)} {weightUnit} × {overloadSuggestion.reps}
+                    </span>
+                  </div>
+                  {overloadApplied ? (
+                    <span className="shrink-0 text-xs font-semibold flex items-center gap-1 pr-1.5" style={{ color: "var(--color-accent)" }}>
+                      <Check size={13} weight="bold" /> Applied
+                    </span>
+                  ) : (
+                    <button onClick={() => applyOverloadHint(entry, overloadSuggestion)} className="btn-primary shrink-0 h-[34px] px-3.5 text-[13px]">
+                      Apply
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-1.5 px-2.5">
+                {entry.exercise.isTimed
+                  ? labeledSets.map((s) => {
+                      const isTiming = timingSetId === s.id;
+                      const liveSeconds = isTiming ? Math.max(0, Math.floor((timerNow - (timingStartedAtRef.current ?? timerNow)) / 1000)) : 0;
+                      const timedRow = (
+                        <div
+                          className="grid items-center gap-2 p-2 rounded-2xl transition-colors duration-300"
+                          style={{
+                            gridTemplateColumns: "40px minmax(0,1fr) 48px",
+                            background: s.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
+                          }}
+                        >
+                          <span className="text-[17px] font-bold text-center">{s.label}</span>
+                          <div className="flex items-center gap-2 h-12 px-2 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+                            {isTiming ? (
+                              <>
+                                <span className="flex-1 text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+                                  {formatElapsed(liveSeconds)}
+                                </span>
+                                {!readOnly && (
+                                  <button onClick={() => stopSetTimer(s.id)} className="h-9 px-3.5 rounded-full text-[13px] font-semibold" style={{ background: "var(--danger)", color: "#f4f4f0" }}>
+                                    Stop
+                                  </button>
+                                )}
+                              </>
+                            ) : editingTimeSetId === s.id ? (
+                              <TimeEditor
+                                initialSeconds={s.reps}
+                                onCommit={(sec) => handleEditSetTime(s.id, sec)}
+                                onCancel={() => setEditingTimeSetId(null)}
+                              />
+                            ) : readOnly ? (
+                              s.reps > 0 ? (
+                                <span className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+                                  {formatElapsed(s.reps)}
+                                </span>
+                              ) : (
+                                <span className="text-[13px]" style={{ color: "var(--color-neutral-500)" }}>
+                                  Not timed
+                                </span>
+                              )
+                            ) : isInProgress ? (
+                              s.reps > 0 ? (
+                                s.isDone ? (
+                                  // A finished timed set shouldn't restart the
+                                  // stopwatch on tap — that silently wiped out
+                                  // the recorded time. Editing it now goes
+                                  // through the same direct mm:ss entry as a
+                                  // completed workout's edit mode.
+                                  <button
+                                    onClick={() => setEditingTimeSetId(s.id)}
+                                    className="flex-1 text-left text-[22px] font-semibold flex items-center gap-1.5"
+                                    style={{ fontFamily: "var(--font-display)" }}
+                                  >
+                                    {formatElapsed(s.reps)}
+                                    <PencilSimple size={12} color="var(--color-neutral-500)" />
+                                  </button>
+                                ) : (
+                                  <button onClick={() => startSetTimer(s.id, entry.id)} className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }} title="Click to re-time">
+                                    {formatElapsed(s.reps)}
+                                  </button>
+                                )
+                              ) : (
+                                <button
+                                  onClick={() => startSetTimer(s.id, entry.id)}
+                                  className="h-9 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-1.5"
+                                  style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
+                                >
+                                  <Play size={12} weight="fill" /> Start
+                                </button>
+                              )
+                            ) : (
+                              // Editing a completed workout — there's no live
+                              // clock to re-run, so tapping opens direct mm:ss
+                              // entry instead of starting a stopwatch.
+                              <button
+                                onClick={() => setEditingTimeSetId(s.id)}
+                                className="flex-1 text-left text-[22px] font-semibold flex items-center gap-1.5"
+                                style={{ fontFamily: "var(--font-display)" }}
+                              >
+                                {s.reps > 0 ? formatElapsed(s.reps) : "Set time"}
+                                <PencilSimple size={12} color="var(--color-neutral-500)" />
+                              </button>
+                            )}
+                          </div>
+                          <button
+                            key={s.isDone ? "done" : "undone"}
+                            onClick={() => handleToggleSetDone(entry.id, s)}
+                            disabled={readOnly}
+                            aria-label="Mark set done"
+                            className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-transform active:scale-90 ${s.isDone ? "animate-gt-pop" : ""}`}
+                            style={{
+                              border: s.isDone ? "none" : "1px solid var(--color-neutral-700)",
+                              background: s.isDone ? "var(--neon)" : "transparent",
+                              color: s.isDone ? "#0a0a0a" : "var(--color-neutral-600)",
+                            }}
+                          >
+                            <Check size={20} weight="bold" />
+                          </button>
+                        </div>
+                      );
+                      return (
+                        <div key={s.id}>
+                          {readOnly ? timedRow : <SwipeToDelete onDelete={() => handleDeleteSet(s.id)}>{timedRow}</SwipeToDelete>}
+                        </div>
+                      );
+                    })
+                  : labeledSets.map((s) => (
+                      <SetRow
+                        key={s.id}
+                        set={s}
+                        weightUnit={weightUnit}
+                        equipment={entry.exercise.equipment}
+                        onToggleDone={() => handleToggleSetDone(entry.id, s)}
+                        onSelectType={(type) => handleSelectSetType(s.id, type)}
+                        onFieldChange={(data) => handleSetFieldChange(s.id, data)}
+                        onDelete={() => handleDeleteSet(s.id)}
+                        readOnly={readOnly}
+                      />
+                    ))}
+              </div>
+
+              {!readOnly && (
+                <div className="px-2.5">
+                  <button
+                    onClick={() => handleAddPlainSet(entry.id)}
+                    className="w-full h-[42px] rounded-full text-sm flex items-center justify-center gap-1.5"
+                    style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+                  >
+                    <Plus size={14} /> Add set
+                  </button>
+                </div>
+              )}
+
+              {isInProgress && workoutSettings.allowSupersets && supersetCandidates.length > 0 && (
+                <div className="px-2.5">
+                  {linkPickerForEntryId === entry.id ? (
+                    <div className="rounded-2xl p-2 flex flex-col gap-1" style={{ background: "var(--color-neutral-900)" }}>
+                      <div className="text-xs px-1.5 pb-1" style={{ color: "var(--color-neutral-500)" }}>
+                        Superset with…
+                      </div>
+                      {supersetCandidates.map((candidate) => (
+                        <button
+                          key={candidate.id}
+                          onClick={() => {
+                            linkSuperset(entry, candidate);
+                            setLinkPickerForEntryId(null);
+                          }}
+                          className="h-10 pl-1.5 pr-2.5 rounded-xl flex items-center gap-2 text-left text-sm overflow-hidden"
+                          style={{ background: "var(--color-neutral-800)" }}
+                        >
+                          <span className="w-7 h-7 rounded-lg overflow-hidden shrink-0" style={{ background: "var(--color-neutral-900)" }}>
+                            <EntityImage
+                              name={candidate.exercise.name}
+                              imageUrl={candidate.exercise.imageUrl}
+                              thumbPath={candidate.exercise.thumbPath}
+                              demoImageUrl={candidate.exercise.demoImageUrl}
+                            />
+                          </span>
+                          <span className="min-w-0 whitespace-nowrap overflow-hidden text-ellipsis">{candidate.exercise.name}</span>
+                        </button>
+                      ))}
+                      <button onClick={() => setLinkPickerForEntryId(null)} className="h-9 text-xs" style={{ color: "var(--color-neutral-400)" }}>
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setLinkPickerForEntryId(entry.id)}
+                      className="w-full h-10 rounded-full text-[13px] flex items-center justify-center gap-2 overflow-hidden"
+                      style={{ border: "1px dashed var(--color-accent-700)", color: "var(--color-accent)" }}
+                    >
+                      <Link size={14} weight="bold" />
+                      <span className="overflow-hidden text-ellipsis whitespace-nowrap">{inSS ? "Add exercise to superset" : "Superset with…"}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+            </div>
+          );
+        })}
+
+        {session.activityLogs.map((log) => (
+          <SessionActivityCard
+            key={log.id}
+            log={log}
+            distanceUnit={distanceUnit}
+            readOnly={readOnly}
+            onFinish={handleFinishSessionActivity}
+            onSaveDetails={handleSaveSessionActivityDetails}
+            onUpdateDuration={handleUpdateSessionActivityDuration}
+            onDiscard={handleDiscardSessionActivity}
+          />
+        ))}
+
+        {!readOnly &&
+          pendingFreeformActivities.map(({ key, activity }) => (
+            <PendingActivityCard
+              key={key}
+              activity={activity}
+              onComplete={(sec, notes) => handleCompleteFreeformActivity(key, activity, sec, notes)}
+              onDismiss={() => handleDismissFreeformActivity(key)}
+            />
+          ))}
+
+        {!readOnly &&
+          isInProgress &&
+          resolvedDay?.activities
+            .filter(
+              (a) =>
+                !session.activityLogs.some((l) => l.activityId === a.activity.id) && !removedActivityIds.includes(a.activity.id)
+            )
+            .map((a) => (
+              <PendingActivityCard
+                key={a.id}
+                activity={a.activity}
+                onComplete={(sec, notes) => handleCompletePlannedActivity(a.activity, sec, notes)}
+                onDismiss={() => handleDismissPlannedActivity(a.activity.id)}
+              />
+            ))}
+      </div>
+
+      <div className="px-4 flex flex-col gap-2">
+        {!readOnly && (
+          <button
+            onClick={() =>
+              navigate("/workout/library/pick", {
+                state: { returnTo: `/session/${id}`, excludeIds: session.entries.map((e) => e.exerciseId) },
+              })
+            }
+            className="w-full h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98]"
+            style={{ background: "var(--neon)", color: "#0a0a0a" }}
+          >
+            <Plus size={15} weight="bold" /> Add exercise
+          </button>
+        )}
+
+        {!readOnly && (
+          <button
+            onClick={() => navigate("/activities/pick", { state: { returnTo: `/session/${id}` } })}
+            className="w-full h-12 rounded-full text-sm flex items-center justify-center gap-1.5"
+            style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+          >
+            <Bicycle size={16} /> Add Activity (e.g. cycling after the gym)
+          </button>
+        )}
+
+        {(!readOnly || mediaItems.length > 0) && (
+          <>
+            <MediaThumbStrip
+              items={mediaItems}
+              readOnly={readOnly}
+              busy={mediaBusy}
+              onView={setViewerIndex}
+              onRemove={handleRemoveMediaAt}
+              onAddFiles={handleMediaFiles}
+              large
+            />
+            {mediaDirty && (
+              <button onClick={handleSaveMediaClick} disabled={savingMedia} className="btn-primary w-full h-11 text-sm">
+                {savingMedia ? "Saving…" : "Save photos"}
+              </button>
+            )}
+          </>
+        )}
+
+        {isInProgress && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowSettingsSheet(true)}
+              className="flex-1 h-12 rounded-full text-sm font-medium flex items-center justify-center gap-1.5"
+              style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-text)" }}
+            >
+              <GearSix size={14} /> Settings
+            </button>
+            <button
+              onClick={handleDiscardWorkout}
+              className="flex-1 h-12 rounded-full text-sm font-medium flex items-center justify-center gap-1.5"
+              style={{ border: "1px solid var(--danger)", color: "var(--danger)" }}
+            >
+              <Trash size={14} /> Discard workout
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Only shown when viewing this workout as a social post (opened from
+          the feed/profile, readOnly=1) — editing your own workout is a
+          different context than viewing it as a post, so the like/comment
+          UI has no business showing up there. */}
+      {readOnly && session.status === "completed" && (
+        <div className="px-4 flex flex-col gap-3">
+          <SocialBar
+            target="session"
+            id={session.id}
+            likeCount={likeCount}
+            commentCount={commentCount}
+            likedByMe={likedByMe}
+            onLikeChange={(liked, count) => {
+              setLikedByMe(liked);
+              setLikeCount(count);
+            }}
+            onOpenComments={() => setShowComments(true)}
+          />
+        </div>
+      )}
+      {showComments && (
+        <CommentsSheet
+          target="session"
+          id={session.id}
+          selfId={selfId}
+          isOwner={session.userId === selfId}
+          onClose={() => setShowComments(false)}
+          onCommentCountChange={setCommentCount}
+        />
+      )}
+
+      {showSettingsSheet && (
+        <WorkoutSettingsSheet settings={workoutSettings} onChange={setWorkoutSettings} onClose={() => setShowSettingsSheet(false)} />
+      )}
+
+      {showInfoModal && (
+        <WorkoutInfoModal
+          name={getWorkoutName(session)}
+          startDate={session.date}
+          elapsedSeconds={elapsedSeconds}
+          readOnly={readOnly}
+          canPause={isInProgress && !readOnly}
+          paused={pauseState.paused}
+          onTogglePause={togglePause}
+          onSaveName={async (name) => {
+            if (!id) return;
+            try {
+              const updated = await patchSession(id, { name });
+              setSession(updated);
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+          onEditDate={() => {
+            setShowInfoModal(false);
+            setEditingDate(true);
+          }}
+          onClose={() => setShowInfoModal(false)}
+        />
+      )}
+
+      {showFinishSummary && session.status === "completed" && (
+        <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }}>
+          <div
+            className="w-full rounded-[28px] p-5 flex flex-col gap-[18px] animate-gt-modal"
+            style={{
+              background: "var(--color-surface)",
+              boxShadow: "var(--shadow-md)",
+              backgroundImage: "radial-gradient(120% 70% at 0% 0%, var(--color-accent-900), transparent 70%)",
+            }}
+          >
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] tracking-[0.12em] uppercase" style={{ color: "var(--color-accent)" }}>
+                Workout complete!
+              </span>
+              <span className="text-lg font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                {getWorkoutName(session)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-2xl p-3 flex flex-col gap-0.5" style={{ background: "var(--color-neutral-900)" }}>
+                <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                  Time
+                </span>
+                <span className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+                  {session.finishedAt ? formatDuration(session.date, session.finishedAt) : "-"}
+                </span>
+              </div>
+              <div className="rounded-2xl p-3 flex flex-col gap-0.5" style={{ background: "var(--color-neutral-900)" }}>
+                <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                  Exercises
+                </span>
+                <span className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+                  {session.entries.length}
+                </span>
+              </div>
+            </div>
+
+            <MediaThumbStrip
+              items={mediaItems}
+              readOnly={false}
+              busy={mediaBusy}
+              onView={setViewerIndex}
+              onRemove={handleRemoveMediaAt}
+              onAddFiles={handleMediaFiles}
+              large
+            />
+
+            <button
+              onClick={async () => {
+                // This modal's own gallery edits would otherwise sit staged
+                // and get silently dropped the moment "Done" navigates away.
+                if (pendingMedia !== null) await saveMediaItems(pendingMedia);
+                navigate("/");
+              }}
+              disabled={mediaBusy}
+              className="btn-primary w-full h-11 text-sm"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
+      {viewerIndex != null && mediaItems[viewerIndex] && (
+        <MediaViewer items={mediaItems} initialIndex={viewerIndex} onClose={() => setViewerIndex(null)} />
+      )}
+
+      {/* Floating rest bar — follows the user like the sticky header above,
+          so the countdown/+-/skip controls stay reachable without scrolling
+          back to the focused exercise's card. Once the timer hits zero it
+          switches to showing the next set to perform instead of a stale
+          0:00 — restTimers deliberately keeps the expired entry around (see
+          the interval effect above) so this survives a navigate-away-and-
+          back round trip instead of just disappearing. */}
+      {isInProgress && barOwnerId && (barIsActive || barJustEnded) && (
+        <div
+          className="fixed left-0 right-0 bottom-0 z-30 px-4 pt-3 animate-gt-rise"
+          style={{ background: "var(--color-surface)", borderTop: "1px solid var(--color-neutral-800)", paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
+        >
+          <div className="max-w-lg mx-auto flex flex-col gap-2 min-h-[64px] justify-center">
+            {barIsActive ? (
+              <div className="flex flex-col gap-1.5">
+                {/* Label lives on its own full-width row so a long exercise
+                    name can wrap to 2 lines without dragging the ±15/Skip
+                    controls out of alignment below — those controls sit in a
+                    second row that only ever holds single-line content, so
+                    items-center there always lines them up with the
+                    countdown digits regardless of how long the name is. */}
+                <button
+                  onClick={() => setEditingRestDurationFor(barOwnerId)}
+                  className="text-[11px] flex items-center justify-center gap-1 text-center"
+                  style={{ color: "var(--color-neutral-500)" }}
+                >
+                  <Timer size={12} weight="bold" className="shrink-0" />
+                  <span className="truncate">Resting{barEntry ? ` · ${barEntry.exercise.name}` : ""}</span>
+                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => adjustRest(barOwnerId, -15)}
+                    aria-label="Subtract 15 seconds"
+                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                    style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+                  >
+                    <Minus size={16} weight="bold" />
+                  </button>
+                  <button onClick={() => setEditingRestDurationFor(barOwnerId)} className="flex-1 min-w-0 flex flex-col items-center gap-1">
+                    <span
+                      className="text-[32px] font-semibold leading-none"
+                      style={{ fontFamily: "var(--font-display)", color: activeRestEntry!.remaining <= 5 ? "var(--danger)" : "var(--color-accent)" }}
+                    >
+                      {formatElapsed(activeRestEntry!.remaining)}
+                    </span>
+                    <span className="w-full h-[3px] rounded-full" style={{ background: "var(--color-neutral-800)" }}>
+                      <span
+                        className="block h-full rounded-full transition-all"
+                        style={{
+                          width: `${(activeRestEntry!.remaining / (restDurations[barOwnerId] ?? workoutSettings.defaultRestSeconds)) * 100}%`,
+                          background: activeRestEntry!.remaining <= 5 ? "var(--danger)" : "var(--color-accent)",
+                          transitionTimingFunction: "linear",
+                        }}
+                      />
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => adjustRest(barOwnerId, 15)}
+                    aria-label="Add 15 seconds"
+                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                    style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+                  >
+                    <Plus size={16} weight="bold" />
+                  </button>
+                  <button
+                    onClick={() => skipRest(barOwnerId)}
+                    className="text-[13px] font-semibold px-1 shrink-0"
+                    style={{ color: "var(--color-accent)" }}
+                  >
+                    Skip
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => skipRest(barOwnerId)} className="flex items-center gap-3 text-left">
+                <span
+                  className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}
+                >
+                  <Check size={18} weight="bold" />
+                </span>
+                <span className="flex-1 flex flex-col">
+                  <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                    Rest's over · Up next
+                  </span>
+                  <span className="text-[15px] font-semibold">
+                    {nextSetForBar
+                      ? `${nextSetEntryForBar?.exercise.name} · Set ${nextSetForBar.label} · ${toDisplayWeight(nextSetForBar.weight, weightUnit)} ${weightUnit} × ${nextSetForBar.reps}`
+                      : "All sets done for this exercise"}
+                  </span>
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {editingRestDurationFor && (
+        <RestDurationPicker
+          initialSeconds={restDurations[restOwnerId(editingRestDurationFor)] ?? workoutSettings.defaultRestSeconds}
+          onDone={(seconds) => {
+            setRestDuration(editingRestDurationFor, seconds);
+            setEditingRestDurationFor(null);
+          }}
+          onCancel={() => setEditingRestDurationFor(null)}
+        />
+      )}
+
+      {dialog}
+      {celebration && (
+        <PRCelebration badges={celebration.badges} exerciseName={celebration.exerciseName} onDone={() => setCelebration(null)} />
+      )}
+    </div>
+  );
+}
+
+// Opened by tapping the workout name in the header — consolidates what used
+// to be scattered (inline name-edit, a separate "Started" line with its own
+// pencil, a stats-grid duration tile) into one place, plus pause/resume,
+// which didn't exist for a workout session at all before this.
+function WorkoutInfoModal({
+  name,
+  startDate,
+  elapsedSeconds,
+  readOnly,
+  canPause,
+  paused,
+  onTogglePause,
+  onSaveName,
+  onEditDate,
+  onClose,
+}: {
+  name: string;
+  startDate: string;
+  elapsedSeconds: number;
+  // Blocks name/date editing — the page's own view-only mode (Home feed's
+  // `?readonly=1`), independent of whether the workout is still running.
+  readOnly: boolean;
+  // Pausing only makes sense for a workout that's actually in progress —
+  // a completed one has nothing left to pause, but its name/date should
+  // still be editable (same as before this popup existed).
+  canPause: boolean;
+  paused: boolean;
+  onTogglePause: () => void;
+  onSaveName: (name: string) => Promise<void>;
+  onEditDate: () => void;
+  onClose: () => void;
+}) {
+  const [editingName, setEditingName] = useState(false);
+  const [nameInput, setNameInput] = useState(name);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  async function handleSave() {
+    const trimmed = nameInput.trim();
+    if (!trimmed || trimmed === name) {
+      setEditingName(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSaveName(trimmed);
+      setEditingName(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }} onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg mx-auto rounded-[28px] p-5 flex flex-col items-center gap-4 text-center animate-gt-modal"
+        style={{
+          background: "var(--color-surface)",
+          boxShadow: "var(--shadow-md)",
+          backgroundImage: "radial-gradient(120% 60% at 50% 0%, var(--color-accent-900), transparent 70%)",
+        }}
+      >
+        <span className="text-[11px] tracking-[0.14em] uppercase" style={{ color: "var(--color-accent)" }}>
+          Workout details
+        </span>
+
+        {editingName ? (
+          <div className="flex items-center gap-2 w-full">
+            <input
+              autoFocus
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSave();
+                if (e.key === "Escape") setEditingName(false);
+              }}
+              className="flex-1 min-w-0 h-11 px-3.5 rounded-xl text-base text-center outline-none"
+              style={{ border: "1px solid var(--color-accent)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+            />
+            <button onClick={handleSave} disabled={saving} aria-label="Save name" className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+              <Check size={18} weight="bold" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-2 w-full">
+            <span className="min-w-0 truncate text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+              {name}
+            </span>
+            {!readOnly && (
+              <button
+                onClick={() => {
+                  setNameInput(name);
+                  setEditingName(true);
+                }}
+                aria-label="Edit workout name"
+                className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
+                style={{ background: "var(--color-neutral-900)" }}
+              >
+                <PencilSimple size={14} color="var(--color-neutral-400)" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Duration is the hero number here — it's the thing you actually
+            came to check mid-workout, so it gets the big centered display;
+            start time is secondary, a small tappable chip underneath. */}
+        <div className="flex flex-col items-center gap-0.5">
+          <span className="text-[11px] uppercase tracking-[0.1em]" style={{ color: "var(--color-neutral-500)" }}>
+            Duration
+          </span>
+          <span className="text-[40px] font-semibold font-mono tabular-nums leading-none" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+            {formatElapsed(elapsedSeconds)}
+          </span>
+        </div>
+
+        <button
+          onClick={!readOnly ? onEditDate : undefined}
+          disabled={readOnly}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium"
+          style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
+        >
+          Started {formatDateTime(startDate)}
+          {!readOnly && <PencilSimple size={11} color="var(--color-neutral-500)" />}
+        </button>
+
+        {canPause && (
+          <button
+            onClick={onTogglePause}
+            className={`w-full h-11 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5 ${paused ? "animate-gt-pulse-glow" : ""}`}
+            style={
+              paused
+                ? ({ background: "var(--danger)", color: "#fff", "--neon": "var(--danger)" } as React.CSSProperties)
+                : { border: "1px solid var(--color-divider)", color: "var(--color-text)" }
+            }
+          >
+            {paused ? <Play size={15} weight="fill" /> : <Pause size={15} weight="fill" />}
+            {paused ? "Resume workout" : "Pause workout"}
+          </button>
+        )}
+
+        <button onClick={onClose} className="w-full h-11 rounded-full text-sm flex items-center justify-center gap-1.5" style={{ border: "1px solid var(--color-divider)" }}>
+          <X size={14} /> Close
+        </button>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function formatElapsed(totalSeconds: number): string {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const mm = String(m).padStart(h > 0 ? 2 : 1, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatDuration(startIso: string, endIso: string): string {
+  const minutes = Math.max(0, Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 60000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}

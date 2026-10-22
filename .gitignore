@@ -1,0 +1,22 @@
+node_modules/
+dist/
+build/
+.env
+launcher/tls-cert.pem
+launcher/tls-key.pem
+*.db
+*.db-journal
+apps/server/prisma/dev.db
+apps/server/prisma/*.bak-*
+apps/server/data-export/
+.DS_Store
+
+# Claude Code local/machine-specific state — not meant to be shared.
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# hasaneyldrm/exercises-dataset — rebuilt locally via `npm run setup:exercises`
+# (see apps/server/scripts/fetch-exercise-dataset.ts + import-exercises.ts);
+# the media is third-party (c) Gym visual, see ATTRIBUTION.md, never committed.
+apps/server/.cache/
+apps/server/media/

@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react";
+import { CalendarBlank, CaretDown, X } from "@phosphor-icons/react";
+import { dayKey, formatRangeLabel, RangeCalendar } from "./RangeCalendar";
+import { useT } from "../i18n/I18nContext";
+
+// Shared "Date range" filter control — a real card (icon + sublabel +
+// current value + chevron) rather than a thin bordered pill, with a
+// same-size icon Clear button next to it and the drill-down calendar
+// (RangeCalendar) underneath when expanded. Originally built for the
+// Progress page, then applied everywhere else a date-range filter shows up
+// (Home, Profile, Gallery) so every date filter in the app looks and behaves
+// the same way.
+export function DateRangeFilterCard({
+  workoutDates,
+  start,
+  end,
+  expanded,
+  onToggleExpanded,
+  onChange,
+  placeholder,
+}: {
+  workoutDates: Set<number>;
+  start: number | null;
+  end: number | null;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  onChange: (start: number | null, end: number | null) => void;
+  // Shown when no range is picked — e.g. "Any date" or "Last 90 days".
+  placeholder: string;
+}) {
+  const { t, tRaw } = useT();
+  const monthShort = (m: number) => tRaw(`calendar.monthsShort_${m + 1}`);
+  const hasRange = start != null;
+
+  // The calendar used to call `onChange` (and so re-filter the whole page)
+  // on every single tap — picking a range meant watching results flicker
+  // through a narrow "just the start day" filter before the end date landed.
+  // Taps now only update this local draft; the committed `start`/`end` props
+  // only change when Apply is pressed. Reset whenever the card opens so a
+  // stale draft from the last time it was expanded doesn't linger.
+  const [draftStart, setDraftStart] = useState(start);
+  const [draftEnd, setDraftEnd] = useState(end);
+  useEffect(() => {
+    if (expanded) {
+      setDraftStart(start);
+      setDraftEnd(end);
+    }
+  }, [expanded, start, end]);
+  const draftChanged = draftStart !== start || draftEnd !== end;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <button
+          onClick={onToggleExpanded}
+          className="flex-1 h-14 px-4 rounded-2xl text-left flex items-center gap-3"
+          style={{
+            border: `1.5px solid ${hasRange ? "var(--color-accent)" : "var(--color-neutral-800)"}`,
+            background: hasRange ? "color-mix(in oklab, var(--color-accent) 10%, var(--color-surface))" : "var(--color-surface)",
+          }}
+        >
+          <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
+            <CalendarBlank size={17} weight="bold" color="var(--color-accent)" />
+          </span>
+          <span className="flex-1 min-w-0 flex flex-col">
+            <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+              {t("common.dateRange")}
+            </span>
+            <span className="text-[15px] font-semibold truncate" style={{ color: hasRange ? "var(--color-accent)" : "var(--color-text)" }}>
+              {hasRange ? formatRangeLabel(start, end, monthShort) : placeholder}
+            </span>
+          </span>
+          <CaretDown size={14} weight="bold" style={{ transform: expanded ? "rotate(180deg)" : undefined, transition: "transform .2s" }} />
+        </button>
+        {hasRange && (
+          <button
+            onClick={() => onChange(null, null)}
+            aria-label={t("home.clear")}
+            className="h-14 w-14 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ background: "var(--color-surface)", border: "1.5px solid var(--color-neutral-800)", color: "var(--danger)" }}
+          >
+            <X size={20} weight="bold" />
+          </button>
+        )}
+      </div>
+      {expanded && (
+        <div className="flex flex-col gap-2">
+          <RangeCalendar workoutDates={workoutDates} start={draftStart} end={draftEnd} onChange={(s, e) => { setDraftStart(s); setDraftEnd(e); }} />
+          <button
+            onClick={() => {
+              onChange(draftStart, draftEnd);
+              onToggleExpanded();
+            }}
+            disabled={!draftChanged}
+            className="h-11 rounded-2xl text-sm font-semibold disabled:opacity-40"
+            style={{ background: "var(--neon)", color: "#0a0a0a" }}
+          >
+            {t("common.apply")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export { dayKey };

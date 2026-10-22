@@ -1,0 +1,46 @@
+{
+  "name": "@gym-tracker/server",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "db:migrate": "prisma migrate dev",
+    "db:generate": "prisma generate",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:studio": "prisma studio",
+    "sync:exercise-media": "tsx scripts/sync-exercise-media.ts",
+    "fix:exercise-names": "tsx scripts/rename-unmatched-exercises.ts",
+    "import:exercises": "tsx scripts/import-exercises-from-api.ts",
+    "fill:picture-substitutes": "tsx scripts/fill-picture-substitutes.ts",
+    "fill:from-v1": "tsx scripts/fill-missing-from-v1.ts",
+    "fill:open-source": "tsx scripts/fill-from-open-source-db.ts",
+    "fetch:exercise-dataset": "tsx scripts/fetch-exercise-dataset.ts",
+    "import:exercise-dataset": "tsx scripts/import-exercises.ts",
+    "setup:exercises": "npm run fetch:exercise-dataset && npm run import:exercise-dataset",
+    "star:top-exercises": "tsx scripts/star-top-exercises.ts",
+    "backfill:xp": "tsx scripts/backfill-xp.ts"
+  },
+  "dependencies": {
+    "@gym-tracker/shared": "0.1.0",
+    "@prisma/client": "^5.20.0",
+    "compression": "^1.8.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0"
+  },
+  "devDependencies": {
+    "@types/compression": "^1.8.1",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.16.11",
+    "prisma": "^5.20.0",
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.3"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  }
+}

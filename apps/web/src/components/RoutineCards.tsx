@@ -1,0 +1,343 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Barbell, CaretDown, CaretUp, CopySimple, Info, PencilSimple, Star, Trash } from "@phosphor-icons/react";
+import { createSession, deleteProgram, duplicateProgram, favoriteProgram, getProgram, getPrograms, ProgramDetail, unfavoriteProgram } from "../api";
+import { useConfirm } from "./ConfirmDialog";
+import { Collapse } from "./Collapse";
+import { DropdownMenu } from "./DropdownMenu";
+import { EmptyState } from "./FeedSection";
+import { EntityImage } from "./EntityImage";
+import { NewBadge } from "./NewBadge";
+import { SwipeBlocks } from "./SwipeBlocks";
+import { ListChecks } from "@phosphor-icons/react";
+import { useT } from "../i18n/I18nContext";
+
+// Starred routines always sort first (server-side), so only the top 3 — your
+// most-used ones, once you've starred them — show by default; everything
+// else sits behind "Show all" instead of a long scroll of every routine
+// you've ever made.
+const COLLAPSED_COUNT = 3;
+
+// Shared between /workout/start (adds "Start Empty Workout" above) and
+// /workout/routines (adds "New Routine" above instead) — both screens in the
+// design handoff render byte-identical routine cards (Gym Tracker App.dc.html
+// ~L208-226 vs ~L235-253).
+export function RoutineCards({ highlightId = null }: { highlightId?: string | null } = {}) {
+  const navigate = useNavigate();
+  const { t } = useT();
+  const { confirm, dialog } = useConfirm();
+  const [programs, setPrograms] = useState<Awaited<ReturnType<typeof getPrograms>>>([]);
+  const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
+  const [programDetail, setProgramDetail] = useState<ProgramDetail | null>(null);
+  const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
+  // Which week's days are shown — a block can span 8-16 weeks, so dumping
+  // every week's day grid inline (the old behavior) made the card scroll
+  // forever before you ever reached a "Start workout" button. One week at a
+  // time, picked from a horizontal pill row, instead.
+  const [selectedWeekNumber, setSelectedWeekNumber] = useState<number | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Starts expanded when arriving with a routine to highlight — that routine
+  // could land anywhere in the list (it isn't necessarily starred), so the
+  // normal top-4-collapsed view could otherwise hide the very thing the user
+  // was just sent here to look at.
+  const [showAll, setShowAll] = useState(!!highlightId);
+  const [infoOpenId, setInfoOpenId] = useState<string | null>(null);
+  const highlightRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  // Scrolls the just-generated routine into view so the glow (below) is
+  // actually visible without the user having to go hunting for it in a long
+  // list — a plain pulse animation on a card that's off-screen goes unnoticed.
+  useEffect(() => {
+    if (highlightId && highlightRef.current) {
+      highlightRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [highlightId, programs]);
+
+  function refresh() {
+    getPrograms().then(setPrograms).catch((e) => setError(e.message));
+  }
+
+  async function handleToggleFavorite(programId: string, isFavorite: boolean) {
+    setPrograms((prev) => {
+      const next = prev.map((p) => (p.id === programId ? { ...p, isFavorite: !isFavorite } : p));
+      // Mirror the server's stable favorites-first sort locally so the card
+      // doesn't wait on a round trip to jump to/from the top.
+      next.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite));
+      return next;
+    });
+    try {
+      if (isFavorite) await unfavoriteProgram(programId);
+      else await favoriteProgram(programId);
+    } catch (e) {
+      setError((e as Error).message);
+      refresh();
+    }
+  }
+
+  useEffect(() => {
+    setSelectedDayId(null);
+    setSelectedWeekNumber(null);
+    if (!selectedProgramId) {
+      setProgramDetail(null);
+      return;
+    }
+    getProgram(selectedProgramId).then(setProgramDetail).catch((e) => setError(e.message));
+  }, [selectedProgramId]);
+
+  async function handleDuplicateProgram(programId: string) {
+    try {
+      await duplicateProgram(programId);
+      refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function handleDeleteProgram(programId: string, name: string) {
+    const ok = await confirm(t("workout.confirmDeleteRoutine").replace("{name}", name));
+    if (!ok) return;
+    try {
+      await deleteProgram(programId);
+      if (selectedProgramId === programId) setSelectedProgramId(null);
+      refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function startProgramDay(programId: string, programDayId: string) {
+    setStarting(true);
+    try {
+      const session = await createSession({ programId, programDayId });
+      navigate(`/session/${session.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setStarting(false);
+    }
+  }
+
+  return (
+    <>
+      {error && (
+        <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      )}
+      {(showAll ? programs : programs.slice(0, COLLAPSED_COUNT)).map((p) => {
+        const isOpen = selectedProgramId === p.id;
+        const isHighlighted = p.id === highlightId;
+        return (
+          <div
+            key={p.id}
+            ref={isHighlighted ? highlightRef : undefined}
+            className={`mx-4 rounded-[20px] overflow-hidden ${isHighlighted ? "animate-gt-pulse-glow" : ""}`}
+            style={{ background: "var(--color-surface)" }}
+          >
+            <div className="flex items-start gap-2.5 pt-2.5 pb-3 pl-4 pr-2">
+              <span
+                className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center mt-0.5"
+                style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)" }}
+              >
+                <ListChecks size={17} weight="bold" />
+              </span>
+              <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <button onClick={() => setSelectedProgramId(isOpen ? null : p.id)} className="flex-1 min-w-0 flex flex-col gap-0.5 text-left">
+                    <span className="flex items-center gap-2 text-[16px] font-semibold">
+                      {p.name}
+                      <NewBadge createdAt={p.createdAt} />
+                      {p.type === "531" && (
+                        <span
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                          style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+                        >
+                          {t("workout.program")}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      onClick={() => handleToggleFavorite(p.id, p.isFavorite)}
+                      aria-label={p.isFavorite ? "Unstar split" : "Star split"}
+                      className="w-7 h-7 flex items-center justify-center"
+                    >
+                      <Star size={16} weight={p.isFavorite ? "fill" : "regular"} color={p.isFavorite ? "#facc15" : "var(--color-neutral-600)"} />
+                    </button>
+                    <DropdownMenu
+                      items={[
+                        ...(p.type === "custom" ? [{ label: t("common.edit"), icon: <PencilSimple size={16} />, onSelect: () => navigate(`/routines/${p.id}/edit`) }] : []),
+                        { label: t("workout.duplicate"), icon: <CopySimple size={16} />, onSelect: () => handleDuplicateProgram(p.id) },
+                        { label: t("common.delete"), icon: <Trash size={16} />, onSelect: () => handleDeleteProgram(p.id, p.name), danger: true },
+                      ]}
+                    />
+                  </div>
+                </div>
+                {p.description ? (
+                  <button onClick={() => setSelectedProgramId(isOpen ? null : p.id)} className="text-left">
+                    <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>{p.description}</span>
+                  </button>
+                ) : (
+                  <div className="relative">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setInfoOpenId((v) => (v === p.id ? null : p.id));
+                      }}
+                      aria-label="About this split"
+                      className="w-5 h-5 rounded-full flex items-center justify-center"
+                      style={{ color: "var(--color-neutral-500)" }}
+                    >
+                      <Info size={13} />
+                    </button>
+                    {infoOpenId === p.id && <div onClick={() => setInfoOpenId(null)} className="fixed inset-0 z-40" />}
+                    {infoOpenId === p.id && (
+                      <div
+                        className="absolute top-full left-0 mt-1 z-50 px-3 py-2 rounded-xl text-xs max-w-[220px] animate-gt-pop"
+                        style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)", color: "var(--color-neutral-300)" }}
+                      >
+                        {p.type === "531" ? t("workout.periodized531") : t("workout.customRoutine")}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="px-3.5 pb-3">
+              <button
+                onClick={() => setSelectedProgramId(isOpen ? null : p.id)}
+                className="w-full h-9 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5"
+                style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
+              >
+                {isOpen ? <CaretUp size={13} weight="bold" /> : <CaretDown size={13} weight="bold" />}
+                {isOpen ? "Hide sessions" : "Show sessions"}
+              </button>
+            </div>
+            <Collapse open={isOpen}>
+              {programDetail?.id === p.id && (
+              <div className="px-3.5 pb-3.5 flex flex-col gap-3">
+                {programDetail.weeks.length > 1 && (
+                  <div className="flex gap-1.5 overflow-x-auto -mx-0.5 px-0.5" style={{ scrollbarWidth: "none" }}>
+                    {programDetail.weeks.map((week) => {
+                      const on = (selectedWeekNumber ?? programDetail.weeks[0].weekNumber) === week.weekNumber;
+                      return (
+                        <button
+                          key={week.id}
+                          onClick={() => {
+                            setSelectedWeekNumber(week.weekNumber);
+                            setSelectedDayId(null);
+                          }}
+                          className="shrink-0 h-8 px-3 rounded-full text-xs font-semibold"
+                          style={{ background: on ? "var(--neon)" : "var(--color-neutral-900)", color: on ? "#0a0a0a" : "var(--color-neutral-300)" }}
+                        >
+                          {t("workout.week")} {week.weekNumber}
+                          {week.isDeload ? ` · ${t("workout.deload")}` : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {(() => {
+                  const activeWeek =
+                    programDetail.weeks.find((w) => w.weekNumber === (selectedWeekNumber ?? programDetail.weeks[0]?.weekNumber)) ?? programDetail.weeks[0];
+                  if (!activeWeek) return null;
+                  return (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {activeWeek.days.map((day) => {
+                        const on = selectedDayId === day.id;
+                        return (
+                          <button
+                            key={day.id}
+                            onClick={() => setSelectedDayId(on ? null : day.id)}
+                            className="h-[54px] rounded-[14px] px-3 flex items-center gap-2 text-left"
+                            style={{ background: on ? "var(--neon)" : "var(--color-neutral-900)", color: on ? "#0a0a0a" : "var(--color-text)" }}
+                          >
+                            <Barbell size={16} weight={on ? "bold" : "regular"} color={on ? "#0a0a0a" : "var(--color-neutral-400)"} />
+                            <span className="text-sm font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
+                              {day.label ?? `${t("workout.day")} ${day.dayNumber}`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+                <Collapse open={!!selectedDayId}>
+                  {(() => {
+                    const day = programDetail.weeks.flatMap((w) => w.days).find((d) => d.id === selectedDayId);
+                    const slots = day?.exerciseSlots ?? [];
+                    if (slots.length === 0) return null;
+                    return (
+                      <div className="rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }}>
+                        {/* Swiped in blocks of 3, same mechanic as Progress's
+                            Recent PRs list (SwipeBlocks) — previewing a day
+                            with 6-8 exercises used to dump the whole list on
+                            screen at once instead of a quick glance. */}
+                        <SwipeBlocks
+                          items={slots}
+                          blockSize={3}
+                          renderItem={(slot) => (
+                            <div key={slot.id} className="flex items-center gap-2.5 px-2 py-1.5">
+                              <span className="w-8 h-8 rounded-lg overflow-hidden shrink-0" style={{ background: "var(--color-neutral-800)" }}>
+                                {slot.exercise && (
+                                  <EntityImage
+                                    name={slot.exercise.name}
+                                    imageUrl={slot.exercise.imageUrl}
+                                    thumbPath={slot.exercise.thumbPath}
+                                    demoImageUrl={slot.exercise.demoImageUrl}
+                                  />
+                                )}
+                              </span>
+                              <span className="flex-1 min-w-0 text-sm truncate">{slot.exercise?.name ?? "Exercise"}</span>
+                              <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                                {slot.sets.length} x {slot.sets[0]?.targetReps ?? "-"}
+                              </span>
+                            </div>
+                          )}
+                        />
+                      </div>
+                    );
+                  })()}
+                </Collapse>
+                <button
+                  onClick={() => selectedDayId && startProgramDay(p.id, selectedDayId)}
+                  disabled={!selectedDayId || starting}
+                  className="btn-primary h-[50px] w-full text-[15px]"
+                >
+                  {starting ? t("builder.starting") : t("workout.startWorkout")}
+                </button>
+              </div>
+              )}
+            </Collapse>
+          </div>
+        );
+      })}
+      {programs.length > COLLAPSED_COUNT && (
+        <button
+          onClick={() => setShowAll((v) => !v)}
+          className="mx-4 h-10 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5"
+          style={{ border: "1px solid var(--color-neutral-800)", color: "var(--color-neutral-300)" }}
+        >
+          {showAll ? "Show less" : `Show all (${programs.length})`}
+          <CaretDown size={12} style={{ transform: showAll ? "rotate(180deg)" : undefined }} />
+        </button>
+      )}
+      {programs.length === 0 && (
+        <div className="px-4">
+          <EmptyState
+            icon={ListChecks}
+            title={t("workout.noRoutinesYet")}
+            message={t("workout.noRoutinesYetDesc")}
+            action={{ label: t("workout.createRoutine"), onClick: () => navigate("/routines/new") }}
+          />
+        </div>
+      )}
+      {dialog}
+    </>
+  );
+}

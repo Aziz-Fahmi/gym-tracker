@@ -1,0 +1,259 @@
+import { Router } from "express";
+import { prisma } from "../lib/prisma";
+import { asyncHandler } from "../lib/asyncHandler";
+import { persistDataUrl } from "../lib/mediaStorage";
+import { matchesSearch } from "../lib/search";
+
+export const exercisesRouter = Router();
+
+function toDto(
+  e: {
+    id: string;
+    name: string;
+    category: string;
+    muscleGroups: string;
+    primaryMuscleGroups: string | null;
+    equipment: string | null;
+    isTimed: boolean;
+    imageUrl: string | null;
+    externalId: string | null;
+    demoImageUrl: string | null;
+    lastSynced: Date | null;
+    isCustom: boolean;
+    createdById: string | null;
+    gymvisualId: string | null;
+    mediaSource: string | null;
+    mediaLicense: string | null;
+    gifPath: string | null;
+    thumbPath: string | null;
+    primaryMuscles: string | null;
+    secondaryMuscles: string | null;
+    instructions: string | null;
+    instructionSteps: string | null;
+    starredMuscles?: string | null;
+  },
+  favoriteIds?: Set<string>
+) {
+  return {
+    ...e,
+    muscleGroups: JSON.parse(e.muscleGroups) as string[],
+    primaryMuscleGroups: e.primaryMuscleGroups ? (JSON.parse(e.primaryMuscleGroups) as string[]) : null,
+    primaryMuscles: e.primaryMuscles ? (JSON.parse(e.primaryMuscles) as string[]) : null,
+    secondaryMuscles: e.secondaryMuscles ? (JSON.parse(e.secondaryMuscles) as string[]) : null,
+    instructions: e.instructions ? (JSON.parse(e.instructions) as Record<string, string>) : null,
+    instructionSteps: e.instructionSteps ? (JSON.parse(e.instructionSteps) as Record<string, string[]>) : null,
+    starredMuscles: e.starredMuscles ? (JSON.parse(e.starredMuscles) as string[]) : [],
+    isFavorite: favoriteIds?.has(e.id) ?? false,
+  };
+}
+
+async function getFavoriteIds(userId: string): Promise<Set<string>> {
+  const rows = await prisma.exerciseFavorite.findMany({ where: { userId }, select: { exerciseId: true } });
+  return new Set(rows.map((r) => r.exerciseId));
+}
+
+// Only compares against the shared library plus this user's own custom rows —
+// scanning every user's custom exercises would let one person's chosen name
+// block everyone else's (names only need to be unique within what a user can
+// actually see).
+async function findDuplicateName(userId: string, name: string, excludeId?: string) {
+  // SQLite's default collation is case-sensitive, so a `where: { name: { equals } }`
+  // filter would never even fetch a differently-cased duplicate to compare — fetch
+  // everything and compare case-insensitively in JS instead.
+  const visible = await prisma.exercise.findMany({ where: { OR: [{ isCustom: false }, { createdById: userId }] } });
+  return visible.find((e) => e.id !== excludeId && e.name.toLowerCase() === name.trim().toLowerCase());
+}
+
+// GET /api/exercises?search=&muscleGroup=&equipment=
+exercisesRouter.get(
+  "/",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const { search, muscleGroup, equipment } = req.query as Record<string, string | undefined>;
+
+    const exercises = await prisma.exercise.findMany({
+      where: {
+        OR: [{ isCustom: false }, { createdById: user.id }],
+        equipment: equipment || undefined,
+      },
+      orderBy: { name: "asc" },
+    });
+
+    // Matched in JS, not a DB `contains`, so punctuation/casing differences
+    // ("pullups" vs "Pull-Up") don't prevent a match — see lib/search.ts.
+    const searched = search ? exercises.filter((e) => matchesSearch(e.name, search)) : exercises;
+    const filtered = muscleGroup
+      ? searched.filter((e) => JSON.parse(e.muscleGroups).includes(muscleGroup))
+      : searched;
+
+    const favoriteIds = await getFavoriteIds(user.id);
+    // Stable sort — favorites bubble to the top, everything else keeps its
+    // existing (alphabetical) order underneath.
+    const dtos = filtered.map((e) => toDto(e, favoriteIds));
+    dtos.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite));
+    res.json(dtos);
+  })
+);
+
+// GET /api/exercises/:id
+exercisesRouter.get(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const exercise = await prisma.exercise.findFirst({
+      where: { id: req.params.id, OR: [{ isCustom: false }, { createdById: user.id }] },
+    });
+    if (!exercise) return res.status(404).json({ error: "Exercise not found" });
+    res.json(toDto(exercise, await getFavoriteIds(user.id)));
+  })
+);
+
+// POST /api/exercises/:id/favorite — star an exercise (idempotent)
+exercisesRouter.post(
+  "/:id/favorite",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const exercise = await prisma.exercise.findFirst({
+      where: { id: req.params.id, OR: [{ isCustom: false }, { createdById: user.id }] },
+    });
+    if (!exercise) return res.status(404).json({ error: "Exercise not found" });
+
+    await prisma.exerciseFavorite.upsert({
+      where: { userId_exerciseId: { userId: user.id, exerciseId: exercise.id } },
+      create: { userId: user.id, exerciseId: exercise.id },
+      update: {},
+    });
+    res.status(204).send();
+  })
+);
+
+// DELETE /api/exercises/:id/favorite — unstar
+exercisesRouter.delete(
+  "/:id/favorite",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    await prisma.exerciseFavorite.deleteMany({ where: { userId: user.id, exerciseId: req.params.id } });
+    res.status(204).send();
+  })
+);
+
+// GET /api/exercises/:id/media — cached ExerciseDB demo image only; never
+// calls RapidAPI live (see scripts/sync-exercise-media.ts for that).
+exercisesRouter.get(
+  "/:id/media",
+  asyncHandler(async (req, res) => {
+    const exercise = await prisma.exercise.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, demoImageUrl: true, externalId: true, lastSynced: true },
+    });
+    if (!exercise) return res.status(404).json({ error: "Exercise not found" });
+    res.json({
+      imageUrl: exercise.demoImageUrl,
+      externalId: exercise.externalId,
+      lastSynced: exercise.lastSynced,
+    });
+  })
+);
+
+// POST /api/exercises  (custom exercise)
+exercisesRouter.post(
+  "/",
+  asyncHandler(async (req, res) => {
+    const { name, category, muscleGroups, equipment, isTimed, imageUrl } = req.body as {
+      name: string;
+      category: string;
+      muscleGroups: string[];
+      equipment?: string;
+      isTimed?: boolean;
+      imageUrl?: string | null;
+    };
+
+    if (!name || !category || !Array.isArray(muscleGroups)) {
+      return res.status(400).json({ error: "name, category, and muscleGroups[] are required" });
+    }
+
+    const user = req.user!;
+    if (await findDuplicateName(user.id, name)) {
+      return res.status(409).json({ error: `An exercise named "${name.trim()}" already exists` });
+    }
+
+    const exercise = await prisma.exercise.create({
+      data: {
+        name: name.trim(),
+        category,
+        muscleGroups: JSON.stringify(muscleGroups),
+        equipment: equipment ?? null,
+        isTimed: isTimed ?? false,
+        imageUrl: persistDataUrl(user.id, imageUrl) ?? null,
+        isCustom: true,
+        createdById: user.id,
+      },
+    });
+
+    res.status(201).json(toDto(exercise));
+  })
+);
+
+// PATCH /api/exercises/:id  (edit a custom exercise)
+exercisesRouter.patch(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const { name, category, muscleGroups, equipment, isTimed, imageUrl } = req.body as {
+      name?: string;
+      category?: string;
+      muscleGroups?: string[];
+      equipment?: string | null;
+      isTimed?: boolean;
+      imageUrl?: string | null;
+    };
+
+    const user = req.user!;
+    const existing = await prisma.exercise.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ error: "Exercise not found" });
+    // The shared library (isCustom === false) is immutable for everyone
+    // except an admin; a custom exercise is only editable by whoever created
+    // it, admin or not — one user's custom exercise is still theirs.
+    const isOwnCustom = existing.isCustom && existing.createdById === user.id;
+    if (!isOwnCustom && !user.isAdmin) {
+      return res.status(404).json({ error: "Exercise not found" });
+    }
+
+    if (name) {
+      const dupe = await findDuplicateName(user.id, name, req.params.id);
+      if (dupe) {
+        return res.status(409).json({ error: `An exercise named "${name.trim()}" already exists` });
+      }
+    }
+
+    const exercise = await prisma.exercise.update({
+      where: { id: req.params.id },
+      data: {
+        name: name?.trim(),
+        category,
+        muscleGroups: muscleGroups ? JSON.stringify(muscleGroups) : undefined,
+        equipment: equipment === undefined ? undefined : equipment,
+        isTimed,
+        imageUrl: persistDataUrl(user.id, imageUrl),
+      },
+    });
+
+    res.json(toDto(exercise));
+  })
+);
+
+// DELETE /api/exercises/:id
+exercisesRouter.delete(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const existing = await prisma.exercise.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ error: "Exercise not found" });
+    const isOwnCustom = existing.isCustom && existing.createdById === user.id;
+    if (!isOwnCustom && !user.isAdmin) {
+      return res.status(404).json({ error: "Exercise not found" });
+    }
+
+    await prisma.exercise.delete({ where: { id: req.params.id } });
+    res.status(204).send();
+  })
+);

@@ -1,0 +1,116 @@
+import { useState } from "react";
+import { Barbell, Minus, Plus } from "@phosphor-icons/react";
+import { safeSetItem } from "../lib/safeStorage";
+import { useT } from "../i18n/I18nContext";
+import { ChartInfoButton } from "./ChartInfo";
+
+const STORAGE_KEY = "gym-tracker-weekly-goal";
+const MIN_GOAL = 1;
+const MAX_GOAL = 7;
+
+function getStoredGoal(): number {
+  const raw = Number(localStorage.getItem(STORAGE_KEY));
+  return raw >= MIN_GOAL && raw <= MAX_GOAL ? raw : 4;
+}
+
+// A weekly workout-count target, entirely client-side (not worth a DB field
+// for a single-user app) — ported from the design handoff's "Weekly goal"
+// ring (Gym Tracker App.dc.html ~L472-483).
+export function WeeklyGoalRing({ doneThisWeek, infoDescription }: { doneThisWeek: number; infoDescription?: string }) {
+  const { t } = useT();
+  const [target, setTarget] = useState(getStoredGoal);
+
+  function setGoal(next: number) {
+    const clamped = Math.max(MIN_GOAL, Math.min(MAX_GOAL, next));
+    setTarget(clamped);
+    safeSetItem(STORAGE_KEY, String(clamped));
+  }
+
+  const pct = Math.min(1, doneThisWeek / target);
+  const circumference = 100; // pathLength="100" on the circle
+  const offset = circumference * (1 - pct);
+  const met = doneThisWeek >= target;
+
+  return (
+    <div className="h-full rounded-[24px] p-3.5 pb-3 flex flex-col items-center justify-between gap-2.5" style={{ background: "var(--color-surface)" }}>
+      <div className="self-stretch flex items-center justify-between gap-1.5">
+        <span className="flex items-center gap-1">
+          <span className="text-[13px] font-semibold">{t("home.ringTitle")}</span>
+          {infoDescription && <ChartInfoButton title={t("home.ringTitle")} description={infoDescription} />}
+        </span>
+        <span
+          className="text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+          style={{ background: met ? "var(--color-accent-900)" : "var(--color-neutral-900)", color: met ? "var(--color-accent-200)" : "var(--color-neutral-400)" }}
+        >
+          {met ? t("home.ringGoalMet") : `${target - doneThisWeek} ${t("home.ringToGo")}`}
+        </span>
+      </div>
+      <div className="relative w-full max-w-[156px]" style={{ aspectRatio: "1" }}>
+        <svg viewBox="0 0 120 120" className="absolute inset-0 w-full h-full" style={{ transform: "rotate(-90deg)", overflow: "visible" }}>
+          <circle cx="60" cy="60" r="54" style={{ fill: "none", stroke: "var(--color-neutral-800)", strokeWidth: 9 }} />
+          <circle
+            cx="60"
+            cy="60"
+            r="54"
+            pathLength={100}
+            strokeDasharray={100}
+            strokeDashoffset={offset}
+            strokeLinecap="round"
+            className="animate-gt-ring"
+            style={{ fill: "none", stroke: "var(--color-accent)", strokeWidth: 9, transition: "stroke-dashoffset .5s" }}
+          />
+          {Array.from({ length: target }, (_, i) => {
+            const angle = (i / target) * Math.PI * 2;
+            return (
+              <circle
+                key={i}
+                cx={(60 + 54 * Math.cos(angle)).toFixed(2)}
+                cy={(60 + 54 * Math.sin(angle)).toFixed(2)}
+                r="4.5"
+                className="animate-gt-fade"
+                style={{
+                  fill: i < doneThisWeek ? "var(--color-accent)" : "var(--color-surface)",
+                  stroke: "var(--color-accent)",
+                  strokeWidth: 1.5,
+                  animationDelay: `${0.4 + i * 0.08}s`,
+                }}
+              />
+            );
+          })}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <Barbell size={16} weight="fill" color="var(--color-accent)" className="animate-gt-pop" style={{ animationDelay: ".2s" }} />
+          <span className="text-[38px] font-semibold leading-none animate-gt-rise" style={{ fontFamily: "var(--font-display)", animationDelay: ".15s" }}>
+            {doneThisWeek}
+          </span>
+          <span className="text-[11px]" style={{ color: "var(--color-neutral-400)" }}>
+            {t("home.ringOfWeek")} {target} {t("home.ringThisWeek")}
+          </span>
+        </div>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <button
+          onClick={() => setGoal(target - 1)}
+          disabled={target <= MIN_GOAL}
+          aria-label={t("home.ringLowerGoal")}
+          className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30"
+          style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+        >
+          <Minus size={13} weight="bold" />
+        </button>
+        <span className="min-w-[62px] text-center text-xs" style={{ color: "var(--color-neutral-300)" }}>
+          {target} {t("home.ringPerWeek")}
+        </span>
+        <button
+          onClick={() => setGoal(target + 1)}
+          disabled={target >= MAX_GOAL}
+          aria-label={t("home.ringRaiseGoal")}
+          className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30"
+          style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+        >
+          <Plus size={13} weight="bold" />
+        </button>
+      </div>
+    </div>
+  );
+}

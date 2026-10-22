@@ -1,0 +1,310 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import type { Exercise } from "@gym-tracker/shared";
+import { Barbell, CalendarCheck, Lightning, Medal, Stack, Star, Target, Trophy } from "@phosphor-icons/react";
+import { ExerciseHistoryRow, favoriteExercise, getExercise, getExerciseHistory, getRepMaxes, RepMaxRow, unfavoriteExercise } from "../api";
+import { BackButton } from "../components/BackButton";
+import { ChartInfoButton } from "../components/ChartInfo";
+import { Nav } from "../components/Nav";
+import { EmptyState } from "../components/FeedSection";
+import { EntityImage } from "../components/EntityImage";
+import { formatCompactWeight, toDisplayWeight, useUserUnits } from "../lib/units";
+import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
+import { useT } from "../i18n/I18nContext";
+
+const WIDTH = 360;
+const HEIGHT = 140;
+const PAD = { top: 16, right: 10, bottom: 10, left: 10 };
+
+// Tapping an exercise in the Library used to do nothing (a documented known
+// gap) — this is that page: heaviest weight / est. 1RM / best set volume /
+// session count, an estimated-1RM trend line with PRs called out, and a
+// history list. Ported from the design's `xd` view-model (Gym Tracker App.dc.html
+// ~L1117-1136) — PR = a session's best estimated 1RM beats every session
+// before it, computed server-side in `/api/progress/exercise-history`.
+export default function ExerciseDetail() {
+  const { exerciseId } = useParams<{ exerciseId: string }>();
+  const navigate = useNavigate();
+  const { weightUnit } = useUserUnits();
+  const { language } = useT();
+  const [exercise, setExercise] = useState<Exercise | null>(null);
+  const [history, setHistory] = useState<ExerciseHistoryRow[] | null>(null);
+  const [repMax, setRepMax] = useState<RepMaxRow | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const scrollRestoredRef = useRef(false);
+
+  useEffect(() => {
+    if (!exerciseId) return;
+    getExercise(exerciseId).then(setExercise).catch((e) => setError(e.message));
+    getExerciseHistory(exerciseId).then(setHistory).catch((e) => setError(e.message));
+    getRepMaxes([exerciseId]).then((rows) => setRepMax(rows[0] ?? null)).catch(() => {});
+  }, [exerciseId]);
+
+  // Restores scroll position after returning from a history row's session —
+  // a real route change, so this page unmounts.
+  useEffect(() => {
+    if (scrollRestoredRef.current || !history) return;
+    scrollRestoredRef.current = true;
+    const y = consumeReturnScroll(window.location.pathname);
+    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+  }, [history]);
+
+  async function handleToggleFavorite() {
+    if (!exercise) return;
+    const next = !exercise.isFavorite;
+    setExercise({ ...exercise, isFavorite: next });
+    try {
+      if (next) await favoriteExercise(exercise.id);
+      else await unfavoriteExercise(exercise.id);
+    } catch {
+      setExercise((e) => (e ? { ...e, isFavorite: !next } : e));
+    }
+  }
+
+  const chartRows = useMemo(() => (history ? history.slice(-16) : []), [history]);
+  const recentFirst = useMemo(() => (history ? history.slice().reverse().slice(0, 12) : []), [history]);
+
+  const heaviest = useMemo(
+    () => (history?.length ? history.reduce((a, x) => (!a || x.topWeight > a.topWeight ? x : a)) : null),
+    [history]
+  );
+  const bestE1 = useMemo(() => (history?.length ? history.reduce((a, x) => (!a || x.best > a.best ? x : a)) : null), [history]);
+  const bestVol = useMemo(
+    () => (history?.length ? history.reduce((a, x) => (!a || x.bestSetVolume > a.bestSetVolume ? x : a)) : null),
+    [history]
+  );
+
+  const lo = chartRows.length ? Math.min(...chartRows.map((r) => r.best)) * 0.97 : 0;
+  const hi = chartRows.length ? Math.max(...chartRows.map((r) => r.best)) * 1.02 : 1;
+  const innerW = WIDTH - PAD.left - PAD.right;
+  const innerH = HEIGHT - PAD.top - PAD.bottom;
+  const xAt = (i: number) => (chartRows.length > 1 ? PAD.left + (i / (chartRows.length - 1)) * innerW : PAD.left + innerW / 2);
+  const yAt = (v: number) => PAD.top + innerH - ((v - lo) / (hi - lo || 1)) * innerH;
+  const linePath = chartRows.map((r, i) => `${i === 0 ? "M" : "L"} ${xAt(i)} ${yAt(r.best)}`).join(" ");
+
+  function formatDate(iso: string): string {
+    return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen px-4 pt-3" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+        <BackButton variant="plain" />
+        <p className="text-sm" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      </div>
+    );
+  }
+
+  if (!exercise || !history) {
+    return <div className="min-h-screen" style={{ background: "var(--color-bg)" }} />;
+  }
+
+  return (
+    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+      <Nav />
+      <BackButton variant="plain" />
+
+      {exercise.gifPath && (
+        // The source gifs are themselves roughly square — forcing them into
+        // a wide rectangular hero (object-contain in a w-full box) left
+        // pillarboxed bars on the sides. Making the frame itself a smaller,
+        // centered square instead matches the content's own shape, so
+        // there's no mismatched box around it and no stretching/upscaling.
+        <div
+          className="mx-auto rounded-2xl overflow-hidden animate-gt-pop"
+          style={{ background: "var(--color-surface)", width: 220, height: 220 }}
+        >
+          <img src={exercise.gifPath} alt={`${exercise.name} demonstration`} loading="lazy" className="w-full h-full object-contain" />
+        </div>
+      )}
+
+      <div className="flex items-start gap-3 animate-gt-rise" style={{ animationDelay: "60ms" }}>
+        {!exercise.gifPath && (
+          <span className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style={{ background: "var(--color-surface)" }}>
+            <EntityImage name={exercise.name} imageUrl={exercise.imageUrl} thumbPath={exercise.thumbPath} demoImageUrl={exercise.demoImageUrl} />
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="text-[22px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
+            {exercise.name}
+          </div>
+          <div className="text-xs capitalize" style={{ color: "var(--color-neutral-500)" }}>
+            {[exercise.muscleGroups.join(", "), exercise.equipment, exercise.category].filter(Boolean).join(" · ")}
+          </div>
+        </div>
+        <button
+          onClick={handleToggleFavorite}
+          aria-label={exercise.isFavorite ? "Unfavorite" : "Favorite"}
+          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: "var(--color-surface)" }}
+        >
+          <Star size={18} weight={exercise.isFavorite ? "fill" : "regular"} color={exercise.isFavorite ? "#facc15" : "var(--color-neutral-400)"} />
+        </button>
+      </div>
+
+      {(exercise.primaryMuscles?.length || exercise.secondaryMuscles?.length) && (
+        <div className="flex flex-col gap-2 animate-gt-rise" style={{ animationDelay: "110ms" }}>
+          {exercise.primaryMuscles && exercise.primaryMuscles.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] uppercase tracking-wide shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                Primary
+              </span>
+              {exercise.primaryMuscles.map((m) => (
+                <span
+                  key={m}
+                  className="text-xs capitalize px-2 py-0.5 rounded-full"
+                  style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+                >
+                  {m}
+                </span>
+              ))}
+            </div>
+          )}
+          {exercise.secondaryMuscles && exercise.secondaryMuscles.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] uppercase tracking-wide shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                Secondary
+              </span>
+              {exercise.secondaryMuscles.map((m) => (
+                <span
+                  key={m}
+                  className="text-xs capitalize px-2 py-0.5 rounded-full"
+                  style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
+                >
+                  {m}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {(() => {
+        const steps = exercise.instructionSteps?.[language] ?? exercise.instructionSteps?.en;
+        const text = exercise.instructions?.[language] ?? exercise.instructions?.en;
+        if (steps?.length) {
+          return (
+            <div className="rounded-2xl p-3 flex flex-col gap-2 animate-gt-rise" style={{ background: "var(--color-surface)", animationDelay: "160ms" }}>
+              <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+                How to perform
+              </span>
+              <ol className="flex flex-col gap-2 text-sm list-decimal list-inside" style={{ color: "var(--color-text)" }}>
+                {steps.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ol>
+            </div>
+          );
+        }
+        if (text) {
+          return (
+            <div className="rounded-2xl p-3 flex flex-col gap-2 animate-gt-rise" style={{ background: "var(--color-surface)", animationDelay: "160ms" }}>
+              <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+                How to perform
+              </span>
+              <p className="text-sm" style={{ color: "var(--color-text)" }}>
+                {text}
+              </p>
+            </div>
+          );
+        }
+        return null;
+      })()}
+
+      {history.length === 0 ? (
+        <EmptyState icon={Barbell} title="No history yet" message="Log this exercise in a workout and its stats, trend, and PRs will show up here." />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { icon: Trophy, label: "Heaviest weight", value: heaviest ? `${toDisplayWeight(heaviest.topWeight, weightUnit)} ${weightUnit}` : "-", sub: heaviest ? `× ${heaviest.topReps} · ${formatDate(heaviest.date)}` : "" },
+              { icon: Lightning, label: "Est. 1RM", value: bestE1 ? `${toDisplayWeight(bestE1.best, weightUnit)} ${weightUnit}` : "-", sub: bestE1 ? formatDate(bestE1.date) : "" },
+              { icon: Medal, label: "3RM", value: repMax?.threeRM != null ? `${toDisplayWeight(repMax.threeRM, weightUnit)} ${weightUnit}` : "-", sub: "" },
+              { icon: Target, label: "5RM", value: repMax?.fiveRM != null ? `${toDisplayWeight(repMax.fiveRM, weightUnit)} ${weightUnit}` : "-", sub: "" },
+              { icon: Stack, label: "Best set volume", value: bestVol ? `${formatCompactWeight(toDisplayWeight(bestVol.bestSetVolume, weightUnit))} ${weightUnit}` : "-", sub: bestVol ? `${toDisplayWeight(bestVol.bestSetWeight, weightUnit)} × ${bestVol.bestSetReps}` : "" },
+              { icon: CalendarCheck, label: "Sessions", value: String(history.length), sub: history.length ? `Since ${formatDate(history[0].date)}` : "" },
+            ].map((stat) => (
+              <div key={stat.label} className="rounded-2xl p-3 flex flex-col gap-1" style={{ background: "var(--color-surface)" }}>
+                <div className="flex items-center gap-1.5" style={{ color: "var(--color-neutral-500)" }}>
+                  <stat.icon size={14} />
+                  <span className="text-[11px]">{stat.label}</span>
+                </div>
+                <span className="text-lg font-semibold tabular-nums" style={{ fontFamily: "var(--font-display)" }}>
+                  {stat.value}
+                </span>
+                <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                  {stat.sub}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {chartRows.length > 1 && (
+            <div className="rounded-[20px] p-3.5" style={{ background: "var(--color-surface)" }}>
+              <div className="flex items-center gap-1.5 mb-2">
+                <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                  Estimated 1RM trend
+                </span>
+                <ChartInfoButton
+                  title="Estimated 1RM trend"
+                  description="One point per workout where you did this exercise. Each point is that session's best projected 1-rep max: every non-warmup set is run through a formula (weight × (1 + reps/30)) and the highest result is kept, so a set of 5 or 8 can count just as much as a single. Filled dots mark a personal record: a session that beat every one before it."
+                />
+              </div>
+              <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label="Estimated 1RM over time">
+                <path d={linePath} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                {chartRows.map((r, i) => (
+                  <circle
+                    key={r.sessionId}
+                    cx={xAt(i)}
+                    cy={yAt(r.best)}
+                    r={r.isPR ? 5.5 : 4}
+                    fill={r.isPR ? "var(--color-accent)" : "var(--color-surface)"}
+                    stroke="var(--color-accent)"
+                    strokeWidth={r.isPR ? 0 : 1.5}
+                  />
+                ))}
+              </svg>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2">
+            <span className="text-[15px] font-semibold">History</span>
+            {recentFirst.map((row) => (
+              <button
+                key={row.sessionId}
+                onClick={() => {
+                  saveReturnScroll();
+                  navigate(`/session/${row.sessionId}`);
+                }}
+                className="rounded-2xl p-3 flex flex-col gap-1 text-left"
+                style={{ background: "var(--color-surface)" }}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="flex-1 min-w-0 text-sm font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
+                    {row.sessionName ?? "Freeform Workout"}
+                  </span>
+                  {row.isPR && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+                      PR
+                    </span>
+                  )}
+                  <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                    {formatDate(row.date)}
+                  </span>
+                </div>
+                <div className="text-xs" style={{ color: "var(--color-neutral-400)" }}>
+                  Est. 1RM {toDisplayWeight(row.best, weightUnit)} {weightUnit} · {formatCompactWeight(toDisplayWeight(row.volume, weightUnit))} {weightUnit} volume
+                </div>
+                <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                  {row.sets.map((s) => `${toDisplayWeight(s.weight, weightUnit)}×${s.reps}`).join(", ")}
+                </div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

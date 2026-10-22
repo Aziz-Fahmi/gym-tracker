@@ -1,0 +1,238 @@
+// Gym Tracker remote control — a tiny, always-on server separate from the
+// app itself, so your phone has something to talk to even when the app's
+// own dev servers (ports 4000/5173) are stopped. Meant to auto-start at
+// Windows login (see launcher/start-control-server-hidden.vbs + the Startup
+// shortcut) so it's always reachable over Tailscale, independent of whether
+// you've double-clicked "Gym Tracker.exe" or not.
+//
+// Protected by HTTP Basic Auth using the same APP_PASSWORD as the app itself
+// (apps/server/.env) — this page can start/stop your servers, so it gets the
+// same gate. Only devices signed into your own Tailscale account can even
+// reach it at all, since nothing here is exposed to the public internet;
+// the password is a second layer on top of that.
+//
+// Run manually with: npm run control-server (from the project root)
+
+const http = require("http");
+const fs = require("fs");
+const { exec, spawn } = require("child_process");
+const path = require("path");
+
+const PORT = 4999;
+const APP_URL = "https://bratan.taila30b39.ts.net:5173/";
+const ROOT = path.join(__dirname, ".."); // this file lives in launcher/, project root is one level up
+
+// Tiny hand-rolled .env reader — avoids depending on the `dotenv` package
+// resolving correctly from this folder (launcher/ isn't its own npm
+// workspace), and this only ever needs one value.
+function readAppPassword() {
+  try {
+    const envPath = path.join(ROOT, "apps", "server", ".env");
+    const contents = fs.readFileSync(envPath, "utf-8");
+    for (const line of contents.split("\n")) {
+      const match = line.match(/^\s*APP_PASSWORD\s*=\s*(.*)\s*$/);
+      if (match) return match[1].trim().replace(/^["']|["']$/g, "");
+    }
+  } catch (e) {
+    console.error("Could not read APP_PASSWORD from apps/server/.env:", e.message);
+  }
+  return null;
+}
+
+function checkBasicAuth(req) {
+  const password = readAppPassword();
+  if (!password) return false; // fail closed if misconfigured, not open
+  const header = req.headers["authorization"];
+  if (!header || !header.startsWith("Basic ")) return false;
+  const decoded = Buffer.from(header.slice(6), "base64").toString("utf-8");
+  const separatorIndex = decoded.indexOf(":");
+  const providedPassword = separatorIndex === -1 ? decoded : decoded.slice(separatorIndex + 1);
+  return providedPassword === password;
+}
+
+function isPortOpen(port) {
+  return new Promise((resolve) => {
+    const net = require("net");
+    const socket = new net.Socket();
+    socket.setTimeout(500);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("timeout", () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once("error", () => resolve(false));
+    socket.connect(port, "127.0.0.1");
+  });
+}
+
+// Kills whatever is actually listening on a port, rather than tracking PIDs
+// ourselves — robust across this control server itself restarting (e.g. a
+// laptop reboot) without losing track of what it started earlier.
+function killPort(port) {
+  exec(`netstat -ano | findstr :${port}`, (err, stdout) => {
+    if (!stdout) return;
+    const pids = new Set(
+      stdout
+        .split("\n")
+        .filter((line) => line.includes("LISTENING"))
+        .map((line) => line.trim().split(/\s+/).pop())
+        .filter((pid) => pid && pid !== "0")
+    );
+    for (const pid of pids) exec(`taskkill /PID ${pid} /T /F`);
+  });
+}
+
+function startTailscale() {
+  const tray = "C:\\Program Files\\Tailscale\\tailscale-ipn.exe";
+  exec('tasklist /FI "IMAGENAME eq tailscale-ipn.exe"', (err, stdout) => {
+    if (!stdout || !stdout.includes("tailscale-ipn.exe")) {
+      const child = spawn(tray, [], { detached: true, stdio: "ignore" });
+      child.on("error", (e) => console.error("Failed to start Tailscale:", e.message));
+      child.unref();
+    }
+  });
+}
+
+// A spawned child's "error" event (e.g. the command couldn't be found/run)
+// throws and kills the whole process if nothing is listening for it — fatal
+// for a server whose entire job is to stay reachable. Always attach a
+// no-op-but-present handler.
+function spawnDetached(command, args) {
+  const child = spawn(command, args, { cwd: ROOT, detached: true, stdio: "ignore", shell: true });
+  child.on("error", (err) => console.error(`Failed to start "${command} ${args.join(" ")}":`, err.message));
+  child.unref();
+}
+
+function startServers() {
+  startTailscale();
+  // Production build + start/preview, not the dev servers — the dev server
+  // transforms every file on the fly and has zero minification, which is the
+  // actual cause of everyday sluggishness (not "browser vs. app"). This
+  // rebuilds from source every start, so editing the code and restarting from
+  // the remote/exe always picks up the latest changes.
+  spawnDetached("npm.cmd", ["run", "prod:server"]);
+  spawnDetached("npm.cmd", ["run", "prod:web"]);
+}
+
+function stopServers() {
+  killPort(4000);
+  killPort(5173);
+}
+
+// killPort's taskkill runs async (shelled out via exec), so starting again
+// immediately can race the old process still holding the port — poll until
+// both ports are actually free (rather than a fixed guess-and-hope delay)
+// before starting fresh. Capped so a genuinely stuck process can't hang this
+// forever; vite's strictPort (vite.config.ts) then fails loudly instead of
+// silently moving to a different port if something's still holding 5173.
+async function restartServers() {
+  stopServers();
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const [backendUp, frontendUp] = await Promise.all([isPortOpen(4000), isPortOpen(5173)]);
+    if (!backendUp && !frontendUp) break;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  startServers();
+}
+
+function page(body) {
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gym Tracker Remote</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; background: #0f172a; color: #f1f5f9; padding: 32px 20px; text-align: center; }
+    h1 { font-size: 1.3rem; margin-bottom: 8px; }
+    p { color: #94a3b8; font-size: 0.9rem; }
+    a.btn { display: inline-block; margin: 10px; padding: 16px 28px; border-radius: 12px; background: #2563eb;
+            color: white; text-decoration: none; font-weight: 600; font-size: 1rem; }
+    a.btn.stop { background: #dc2626; }
+    a.btn.restart { background: #d97706; }
+    a.btn.back { background: #334155; }
+  </style>
+</head>
+<body>${body}</body>
+</html>`;
+}
+
+// Password gate disabled per request — flip back to `true` (and the
+// `checkBasicAuth` call below starts gating again) to re-enable it.
+const PASSWORD_PROTECTED = false;
+
+const server = http.createServer(async (req, res) => {
+  if (PASSWORD_PROTECTED && !checkBasicAuth(req)) {
+    res.writeHead(401, {
+      "WWW-Authenticate": 'Basic realm="Gym Tracker Remote"',
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    res.end("Password required.");
+    return;
+  }
+
+  const url = req.url.split("?")[0];
+
+  if (url === "/start") {
+    startServers();
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(
+      page(
+        `<h1>Starting Gym Tracker\u2026</h1><p>Give it 5\u201310 seconds, then open the app.</p><a class="btn" href="${APP_URL}">Open Gym Tracker</a><a class="btn back" href="/">Back</a>`
+      )
+    );
+    return;
+  }
+
+  if (url === "/stop") {
+    stopServers();
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(page(`<h1>Stopped.</h1><p>Both dev servers were told to shut down.</p><a class="btn back" href="/">Back</a>`));
+    return;
+  }
+
+  if (url === "/restart") {
+    restartServers();
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(
+      page(
+        `<h1>Restarting Gym Tracker…</h1><p>Stopping, then starting fresh — give it 5–10 seconds.</p><a class="btn" href="${APP_URL}">Open Gym Tracker</a><a class="btn back" href="/">Back</a>`
+      )
+    );
+    return;
+  }
+
+  if (url === "/status") {
+    const [backendUp, frontendUp] = await Promise.all([isPortOpen(4000), isPortOpen(5173)]);
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ backendUp, frontendUp }));
+    return;
+  }
+
+  const [backendUp, frontendUp] = await Promise.all([isPortOpen(4000), isPortOpen(5173)]);
+  const running = backendUp && frontendUp;
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  res.end(
+    page(`
+    <h1>Gym Tracker Remote</h1>
+    <p>Status: ${running ? "Running \u2705" : "Stopped \u26d4"}</p>
+    <a class="btn" href="/start">Start</a>
+    <a class="btn restart" href="/restart">Restart</a>
+    <a class="btn stop" href="/stop">Stop</a>
+  `)
+  );
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Gym Tracker control server listening on http://0.0.0.0:${PORT}`);
+});
+
+// Last-resort safety net — this server's only job is to stay reachable so
+// your phone always has something to talk to. Log and keep running rather
+// than let one unexpected error take the whole thing down.
+process.on("uncaughtException", (err) => console.error("Uncaught exception (ignored, server stays up):", err));
+process.on("unhandledRejection", (err) => console.error("Unhandled rejection (ignored, server stays up):", err));

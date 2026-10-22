@@ -1,0 +1,121 @@
+import { Router } from "express";
+import { prisma } from "../lib/prisma";
+import { asyncHandler } from "../lib/asyncHandler";
+import {
+  createSessionToken,
+  hashPassword,
+  readCookie,
+  resolveSessionUserId,
+  SESSION_COOKIE_NAME,
+  verifyPassword,
+} from "../lib/auth";
+
+export const authRouter = Router();
+
+function setSessionCookie(res: import("express").Response, userId: string) {
+  res.cookie(SESSION_COOKIE_NAME, createSessionToken(userId), {
+    httpOnly: true,
+    sameSite: "lax",
+    // Always https — Tailscale's own cert locally, a real public cert via Funnel.
+    secure: true,
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+  });
+}
+
+// GET /api/auth/me — lets the frontend check "am I logged in, and as whom?" on load.
+authRouter.get(
+  "/me",
+  asyncHandler(async (req, res) => {
+    const token = readCookie(req.headers.cookie, SESSION_COOKIE_NAME);
+    const userId = resolveSessionUserId(token);
+    if (!userId) return res.json({ authenticated: false });
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return res.json({ authenticated: false });
+
+    res.json({ authenticated: true, user: { id: user.id, email: user.email, handle: user.handle, name: user.name, isAdmin: user.isAdmin } });
+  })
+);
+
+// POST /api/auth/signup — { email, password, inviteCode } -> creates the
+// account (burning the invite) and logs in immediately. `handle` is left
+// null here on purpose: the username/name/birthday profile step (age is
+// derived from birthday, never collected directly) happens on the client's
+// dedicated Onboarding screen (PATCH /api/users/me) the first time this
+// account opens the app, not during signup itself.
+authRouter.post(
+  "/signup",
+  asyncHandler(async (req, res) => {
+    const { email, password, inviteCode, timezone } = req.body as {
+      email?: string;
+      password?: string;
+      inviteCode?: string;
+      timezone?: string;
+    };
+
+    if (!email || !password || !inviteCode) {
+      return res.status(400).json({ error: "Email, password, and an invite code are all required" });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: "Password must be at least 8 characters" });
+    }
+
+    const invite = await prisma.invite.findUnique({ where: { code: inviteCode.trim() } });
+    if (!invite || invite.usedById || (invite.expiresAt && invite.expiresAt < new Date())) {
+      return res.status(400).json({ error: "Invite code is invalid, already used, or expired" });
+    }
+
+    // No self-service password reset exists (no email-sending service is
+    // configured) — pointing at an admin reset is the real available option,
+    // not a dead end. The exact wording is matched verbatim by Login.tsx to
+    // show a "Log in instead" action, since the generic `request()` helper
+    // only ever surfaces `error.message`, not a separate structured code.
+    const existingEmail = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+    if (existingEmail) {
+      return res
+        .status(409)
+        .json({ error: "An account with that email already exists. Log in instead, or ask an admin to reset your password." });
+    }
+
+    const user = await prisma.user.create({
+      data: {
+        email: email.trim().toLowerCase(),
+        passwordHash: hashPassword(password),
+        timezone: timezone || null,
+        unit: "kg",
+      },
+    });
+    await prisma.invite.update({ where: { id: invite.id }, data: { usedById: user.id, usedAt: new Date() } });
+
+    setSessionCookie(res, user.id);
+    res.json({ authenticated: true, user: { id: user.id, email: user.email, handle: user.handle, name: user.name, isAdmin: user.isAdmin } });
+  })
+);
+
+// POST /api/auth/login — { email, password } -> sets a signed session cookie.
+authRouter.post(
+  "/login",
+  asyncHandler(async (req, res) => {
+    const { email, password } = req.body as { email?: string; password?: string };
+    if (!email || !password) {
+      return res.status(401).json({ error: "Wrong email or password" });
+    }
+
+    const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+    if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+      return res.status(401).json({ error: "Wrong email or password" });
+    }
+
+    setSessionCookie(res, user.id);
+    res.json({ authenticated: true, user: { id: user.id, email: user.email, handle: user.handle, name: user.name, isAdmin: user.isAdmin } });
+  })
+);
+
+// POST /api/auth/logout
+authRouter.post(
+  "/logout",
+  asyncHandler(async (_req, res) => {
+    res.clearCookie(SESSION_COOKIE_NAME);
+    res.json({ authenticated: false });
+  })
+);

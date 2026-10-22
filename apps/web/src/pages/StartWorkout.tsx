@@ -1,0 +1,304 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Barbell, CaretDown, CaretRight, CaretUp, CheckCircle, Compass, Info, ListChecks } from "@phosphor-icons/react";
+import type { Exercise } from "@gym-tracker/shared";
+import { BackButton } from "../components/BackButton";
+import { ChartInfoButton } from "../components/ChartInfo";
+import { Collapse } from "../components/Collapse";
+import { EntityImage } from "../components/EntityImage";
+import { Nav } from "../components/Nav";
+import { PremiumBadge } from "../components/PremiumBadge";
+import { RoutineCards } from "../components/RoutineCards";
+import { SwipeBlocks } from "../components/SwipeBlocks";
+import { createSession, getExercises, getPowerSplitBlock, listPowerSplitBlocks, listSessions, PsBlock, PsDayId } from "../api";
+import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
+import { consumeReturnScroll } from "../lib/returnScroll";
+import { useT } from "../i18n/I18nContext";
+
+const DAY_LABELS: Record<PsDayId, string> = { 1: "Day 1", 2: "Day 2", 3: "Day 3", 4: "Day 4" };
+
+export default function StartWorkout() {
+  const navigate = useNavigate();
+  const { t } = useT();
+  const [error, setError] = useState<string | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
+  const scrollRestoredRef = useRef(false);
+  const [loadingSplit, setLoadingSplit] = useState(true);
+  const [splitBlock, setSplitBlock] = useState<PsBlock | null>(null);
+  const [completedDays, setCompletedDays] = useState<Set<PsDayId>>(new Set());
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [startingDay, setStartingDay] = useState<PsDayId | null>(null);
+  const [selectedSplitDay, setSelectedSplitDay] = useState<PsDayId | null>(null);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+
+  useEffect(() => {
+    listPowerSplitBlocks()
+      .then((blocks) => {
+        const open = blocks.find((b) => !b.closedAt);
+        if (!open) {
+          setLoadingSplit(false);
+          return;
+        }
+        return getPowerSplitBlock(open.id).then((b) => {
+          setSplitBlock(b);
+          setLoadingSplit(false);
+          const currentWeek = b.weeks.find((w) => !w.locked) ?? b.weeks[b.weeks.length - 1];
+          listSessions()
+            .then((sessions) => {
+              const done = new Set<PsDayId>();
+              for (const dayId of [1, 2, 3, 4] as PsDayId[]) {
+                const name = `Day ${dayId} — Block #${b.blockNumber}, Week ${currentWeek.weekNumber}`;
+                if (sessions.some((s) => s.status === "completed" && s.name === name)) done.add(dayId);
+              }
+              setCompletedDays(done);
+            })
+            .catch(() => {});
+        });
+      })
+      .catch(() => setLoadingSplit(false));
+  }, []);
+
+  // Restores scroll position after returning from an explore program's
+  // detail page — a real route change, so this page unmounts.
+  useEffect(() => {
+    if (scrollRestoredRef.current) return;
+    scrollRestoredRef.current = true;
+    const y = consumeReturnScroll(window.location.pathname);
+    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+  }, []);
+
+  async function startFreeform() {
+    try {
+      const session = await createSession({});
+      navigate(`/session/${session.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const nextSplitDay = (([1, 2, 3, 4] as PsDayId[]).find((d) => !completedDays.has(d)) ?? 1) as PsDayId;
+
+  // Pre-selects a sensible default day once, the first time the block loads
+  // — keyed on `autoSelectedSplitRef` rather than "selectedSplitDay === null"
+  // so that closing the day the user has open (tapping it again sets this
+  // back to null, on purpose) doesn't get immediately overridden by this
+  // effect re-firing and reselecting it, which read as "tapping a day does
+  // nothing" — every re-render with selectedSplitDay still null looked like
+  // a fresh "not yet chosen" state to this effect.
+  const autoSelectedSplitRef = useRef(false);
+  useEffect(() => {
+    if (splitBlock && !autoSelectedSplitRef.current) {
+      autoSelectedSplitRef.current = true;
+      setSelectedSplitDay(nextSplitDay);
+    }
+  }, [splitBlock, nextSplitDay]);
+
+  const currentWeek = splitBlock ? splitBlock.weeks.find((w) => !w.locked) ?? splitBlock.weeks[splitBlock.weeks.length - 1] : null;
+  const previewExercises = selectedSplitDay && currentWeek ? currentWeek.days[selectedSplitDay] : [];
+
+  // Covers both the auto-selected default day (above) and a manual tap —
+  // previously this fetch only happened inside selectSplitDay, so the
+  // auto-selected day's preview rendered with no exercise data (and so no
+  // icons) until the user manually tapped a day themselves.
+  useEffect(() => {
+    if (selectedSplitDay && exercises.length === 0) getExercises().then(setExercises).catch(() => {});
+  }, [selectedSplitDay, exercises.length]);
+
+  function selectSplitDay(dayId: PsDayId) {
+    setSelectedSplitDay((prev) => (prev === dayId ? null : dayId));
+  }
+
+  async function startSplitDay(dayId: PsDayId) {
+    if (!splitBlock) return;
+    setStartingDay(dayId);
+    setError(null);
+    try {
+      const week = splitBlock.weeks.find((w) => !w.locked) ?? splitBlock.weeks[splitBlock.weeks.length - 1];
+      const exerciseList = exercises.length > 0 ? exercises : await getExercises();
+      if (exercises.length === 0) setExercises(exerciseList);
+      const session = await startPowerSplitDayWorkout(splitBlock, week, dayId, exerciseList);
+      navigate(`/session/${session.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setStartingDay(null);
+    }
+  }
+
+  return (
+    <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+      <Nav />
+      <div className="sticky top-0 z-20 flex items-center gap-3 px-4 pt-3 pb-2" style={{ background: "var(--color-bg)" }}>
+        <BackButton variant="plain" />
+        <div className="text-[28px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+          {t("workout.startWorkout")}
+        </div>
+      </div>
+      {error && (
+        <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      )}
+      <div className="px-4 flex flex-col gap-2">
+        <button onClick={startFreeform} className="btn-primary w-full h-[60px] text-[17px]">
+          {t("workout.startEmptyWorkout")}
+        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            onClick={() => navigate("/routines/new")}
+            className="h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5"
+            style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-text)" }}
+          >
+            <ListChecks size={15} /> {t("workout.createRoutine")}
+          </button>
+          <button
+            onClick={() => navigate("/workout/explore")}
+            className="h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5"
+            style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-text)" }}
+          >
+            <Compass size={15} /> {t("explore.title")}
+          </button>
+        </div>
+      </div>
+
+      {loadingSplit && (
+        <div className="px-4 flex flex-col gap-2">
+          <div className="h-[23px] w-40 rounded-md animate-pulse" style={{ background: "var(--color-neutral-900)" }} />
+          <div className="h-[220px] rounded-[20px] animate-pulse" style={{ background: "var(--color-surface)" }} />
+        </div>
+      )}
+
+      {splitBlock && (
+        <div className="flex flex-col gap-2">
+          <span className="text-lg font-semibold flex items-center gap-1.5 px-4">
+            Powerlifting Split
+            <PremiumBadge compact />
+            <ChartInfoButton
+              title="Powerlifting Split"
+              description="Your currently open 4-Day Powerlifting Split block. Tapping a day starts a real logging session pre-loaded with every prescribed weight, rep and warm-up for that day's exercises. A green check means that day's already done for the current week."
+            />
+          </span>
+          <div className="mx-4 rounded-[20px] overflow-hidden" style={{ background: "var(--color-surface)" }}>
+            <button
+              onClick={() => navigate(`/workout/power-split/${splitBlock.id}`)}
+              className="w-full flex items-center gap-2.5 pt-2.5 pb-3 pl-4 pr-3 text-left"
+            >
+              <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center" style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)" }}>
+                <Barbell size={17} weight="bold" />
+              </span>
+              <span className="flex-1 min-w-0 flex flex-col gap-1.5">
+                <span className="text-[16px] font-semibold">Block #{splitBlock.blockNumber}</span>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: "var(--color-neutral-800)" }}>
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{ width: `${(completedDays.size / 4) * 100}%`, background: "var(--neon)" }}
+                    />
+                  </div>
+                  <span className="text-[11px] shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                    {completedDays.size}/4 this week
+                  </span>
+                </div>
+              </span>
+              <CaretRight size={14} color="var(--color-neutral-600)" />
+            </button>
+            <div className="px-3.5 pb-3">
+              <button
+                onClick={() => setSessionsOpen((v) => !v)}
+                className="w-full h-9 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5"
+                style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
+              >
+                {sessionsOpen ? <CaretUp size={13} weight="bold" /> : <CaretDown size={13} weight="bold" />}
+                {sessionsOpen ? "Hide sessions" : "Show sessions"}
+              </button>
+            </div>
+            <Collapse open={sessionsOpen}>
+              <div className="px-3.5 pb-3.5 flex flex-col gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([1, 2, 3, 4] as PsDayId[]).map((dayId) => {
+                    const done = completedDays.has(dayId);
+                    const on = selectedSplitDay === dayId;
+                    return (
+                      <button
+                        key={dayId}
+                        onClick={() => selectSplitDay(dayId)}
+                        className="h-[54px] rounded-[14px] px-3 flex items-center gap-2 text-left"
+                        style={{
+                          background: on ? "var(--neon)" : done ? "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" : "var(--color-neutral-900)",
+                          color: on ? "#0a0a0a" : "var(--color-text)",
+                        }}
+                      >
+                        {done ? (
+                          <CheckCircle size={18} weight="fill" color={on ? "#0a0a0a" : "var(--neon)"} />
+                        ) : (
+                          <Barbell size={16} color={on ? "#0a0a0a" : "var(--color-neutral-400)"} />
+                        )}
+                        <span className="text-sm font-semibold">{DAY_LABELS[dayId]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <Collapse open={!!selectedSplitDay && previewExercises.length > 0}>
+                  <div className="rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }}>
+                    <SwipeBlocks
+                      items={previewExercises}
+                      blockSize={3}
+                      renderItem={(ex) => {
+                        const image = exercises.find((e) => e.name === ex.exerciseName);
+                        const working = ex.groups.filter((g) => !g.isWarmup);
+                        return (
+                          <div key={`${ex.lineId ?? ex.exerciseName}`} className="flex items-center gap-2.5 px-2 py-1.5">
+                            <span className="w-8 h-8 rounded-lg overflow-hidden shrink-0" style={{ background: "var(--color-neutral-800)" }}>
+                              <EntityImage name={ex.exerciseName} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
+                            </span>
+                            <span className="flex-1 min-w-0 text-sm truncate">{ex.exerciseName}</span>
+                            <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                              {working.length} x {working[0]?.reps ?? "-"}
+                            </span>
+                          </div>
+                        );
+                      }}
+                    />
+                  </div>
+                </Collapse>
+                <button
+                  onClick={() => selectedSplitDay && startSplitDay(selectedSplitDay)}
+                  disabled={!selectedSplitDay || startingDay !== null}
+                  className="btn-primary h-[50px] w-full text-[15px] disabled:opacity-40"
+                >
+                  {startingDay !== null ? "Starting..." : `Start Workout${selectedSplitDay ? ` — ${DAY_LABELS[selectedSplitDay]}` : ""}`}
+                </button>
+              </div>
+            </Collapse>
+          </div>
+        </div>
+      )}
+
+      <div className="relative flex items-center gap-1.5 px-4 pt-0.5">
+        <span className="text-lg font-semibold">{t("workout.fromARoutine")}</span>
+        <button
+          onClick={() => setShowInfo((v) => !v)}
+          aria-label="About splits"
+          className="w-5 h-5 rounded-full flex items-center justify-center"
+          style={{ color: "var(--color-neutral-500)" }}
+        >
+          <Info size={14} />
+        </button>
+        {showInfo && (
+          <div
+            onClick={() => setShowInfo(false)}
+            className="fixed inset-0 z-40"
+          />
+        )}
+        {showInfo && (
+          <div
+            className="absolute top-full left-4 mt-1 z-50 px-3 py-2 rounded-xl text-xs max-w-[240px] animate-gt-pop"
+            style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)", color: "var(--color-neutral-300)" }}
+          >
+            {t("workout.fromARoutineDesc")}
+          </div>
+        )}
+      </div>
+      <RoutineCards />
+    </div>
+  );
+}

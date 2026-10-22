@@ -1,0 +1,604 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  // ---- Account / auth ----
+  passwordHash String? // scrypt, see lib/auth.ts — null only for the pre-multi-user default row until backfilled
+  handle       String? @unique // lowercase, used in public profile URLs (/u/:handle)
+  visibility   String  @default("public") // "public" | "private" — see lib/visibility.ts
+  timezone     String? // IANA name, e.g. "Europe/Paris" — defaults client-side from Intl at signup
+  isAdmin      Boolean @default(false) // can mint invite codes
+
+  // ---- Premium ----
+  isPremium       Boolean @default(false) // granted by an admin for now — no payment flow yet, see routes/admin.ts's /premium toggle
+  experienceLevel String  @default("beginner") // "beginner" | "intermediate" | "advanced" — self-set, drives which program-builder flow Workout shows
+
+  // ---- Rank (XP/level + strength standards, see lib/rank.ts) ----
+  xp Int @default(0) // cumulative, never decreases — see lib/rank.ts's levelForXp for the level curve
+
+  // ---- Parameters (units + language) ----
+  unit         String @default("kg") // "kg" | "lbs"
+  distanceUnit String @default("km") // "km" | "miles"
+  lengthUnit   String @default("cm") // "cm" | "inches"
+  language     String @default("en")
+
+  // ---- Account profile ----
+  name       String?
+  age        Int?
+  bio        String?
+  sex        String?
+  birthday   DateTime?
+  heightCm   Int?
+  pictureUrl String? // data URL or path under /public
+
+  // ---- Profile PR table (Personal Records) ----
+  prTableExerciseIds String? // JSON-encoded string[] of exercise ids, in display order; null = use defaults
+
+  // ---- Profile UserCard (photo/bio summary card) ----
+  cardExerciseIds String? // JSON-encoded string[] (max 3) featured in the card's "Best 1RMs" podium; null = auto top-3
+  cardBackground  String? // id into the client's CARD_BACKGROUNDS registry (avatar frame ring); null = no frame
+  cardColor       String? // id into the client's CARD_COLORS registry (card gradient/glow accent); null = default neon
+
+  trainingMaxes    TrainingMax[]
+  programs         Program[]
+  sessions         WorkoutSession[]
+  bodyMetrics      BodyMetricLog[]
+  customExercises  Exercise[]
+  customActivities Activity[]
+  activityLogs     ActivityLog[]
+  invitesCreated   Invite[]         @relation("InviteCreatedBy")
+  inviteUsed       Invite?          @relation("InviteUsedBy")
+  following        Follow[]         @relation("Follower")
+  followers        Follow[]         @relation("Following")
+  favoriteExercises ExerciseFavorite[]
+  favoriteActivities ActivityFavorite[]
+  favoritePrograms ProgramFavorite[]
+  blocksMade       Block[]          @relation("Blocker")
+  blockedBy        Block[]          @relation("Blocked")
+  adminEditsMade   AdminAuditLog[]  @relation("AdminEditAuthor")
+  adminEditsOnMe   AdminAuditLog[]  @relation("AdminEditTarget")
+  likesGiven           Like[]
+  commentsGiven        Comment[]
+  notificationsReceived Notification[] @relation("NotificationRecipient")
+  notificationsCaused   Notification[] @relation("NotificationActor")
+  powerSplitBlocks        PowerSplitBlock[]
+  powerSplitBlockHistories PowerSplitBlockHistory[]
+}
+
+// A follow from one user to another. Following a public account is
+// immediately "accepted"; following a private one stays "pending" until the
+// target approves it — see lib/visibility.ts's canView().
+model Follow {
+  id          String   @id @default(cuid())
+  follower    User     @relation("Follower", fields: [followerId], references: [id])
+  followerId  String
+  following   User     @relation("Following", fields: [followingId], references: [id])
+  followingId String
+  status      String   @default("pending") // "pending" | "accepted"
+  createdAt   DateTime @default(now())
+
+  @@unique([followerId, followingId])
+  @@index([followingId, status])
+}
+
+// A -> B block. Full mutual block: enforced both directions by canView()
+// regardless of which of the two rows (if any) exists for a given pair —
+// callers should check "either direction blocked", not just this one row —
+// and creating a block deletes any Follow rows between the pair (both
+// directions) at the same time, so a block always starts from a clean slate.
+model Block {
+  id        String   @id @default(cuid())
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id])
+  blockerId String
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id])
+  blockedId String
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+// One row per field changed by an admin on another user's account, via the
+// "control unit" in AdminUserDetail — not just "an edit happened" but the
+// actual before/after, since this touches other people's private data and
+// needs to be answerable for after the fact.
+model AdminAuditLog {
+  id           String   @id @default(cuid())
+  admin        User     @relation("AdminEditAuthor", fields: [adminId], references: [id])
+  adminId      String
+  target       User     @relation("AdminEditTarget", fields: [targetUserId], references: [id])
+  targetUserId String
+  field        String
+  oldValue     String?
+  newValue     String?
+  createdAt    DateTime @default(now())
+
+  @@index([targetUserId, createdAt])
+}
+
+// An invite-only gate on signup — a code is minted by an admin, handed to one
+// person, and burned the moment it's used. No open registration.
+model Invite {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  createdBy   User      @relation("InviteCreatedBy", fields: [createdById], references: [id])
+  createdById String
+  usedBy      User?     @relation("InviteUsedBy", fields: [usedById], references: [id])
+  usedById    String?   @unique
+  usedAt      DateTime?
+  expiresAt   DateTime?
+  note        String? // e.g. who this was handed to
+
+  @@index([createdById])
+}
+
+// ---------- Exercise Library ----------
+
+model Exercise {
+  id           String   @id @default(cuid())
+  name         String
+  category     String   // "compound" | "accessory"
+  muscleGroups String   // JSON-encoded string[] e.g. '["chest","triceps"]' — primary AND secondary tags merged
+  primaryMuscleGroups String? // JSON-encoded string[] — same 12-tag vocabulary as muscleGroups, but PRIMARY target only (used by muscle-recovery soreness, which shouldn't count a secondary-only hit)
+  equipment    String?  // "barbell" | "dumbbell" | "machine" | "bodyweight" | ...
+  isTimed      Boolean  @default(false) // true for hold-for-time moves like Plank — logged sets store seconds, not reps
+  imageUrl     String?  // uploaded photo (data URL); falls back to the static /exercise-images/<slug> convention
+  externalId   String?  // ExerciseDB (RapidAPI) exercise id, set by `npm run sync:exercise-media`
+  demoImageUrl String?  // ExerciseDB demo image/gif URL — separate from `imageUrl` (your own upload) so
+                         // one never overwrites the other; EntityImage prefers imageUrl, falls back to this
+  lastSynced   DateTime? // when the sync script last matched this exercise against ExerciseDB
+  isCustom     Boolean  @default(false)
+  createdBy    User?    @relation(fields: [createdById], references: [id])
+  createdById  String?
+
+  // ---- hasaneyldrm/exercises-dataset import (npm run setup:exercises) ----
+  // Deliberately NOT reusing `externalId`/`demoImageUrl` above — those are
+  // owned by the ExerciseDB/RapidAPI sync and already populated on ~80% of
+  // rows; colliding the two id spaces in one column would lose that linkage.
+  gymvisualId      String?  // this dataset's own "id" field, e.g. "0283" — NOT globally unique alone (6 dup names share different ids), unique per-row key for upsert
+  mediaSource      String?  // "gymvisual" | "exercisedb" | null — which source populated gifPath/thumbPath vs demoImageUrl
+  mediaLicense     String?  // attribution string copied verbatim from the dataset, e.g. "© Gym visual — https://gymvisual.com/"
+  gifPath          String?  // "/api/media/exercises/videos/0283-soIB2rj.gif" — served locally by Express, never the dataset's GitHub/CDN URL
+  thumbPath        String?  // "/api/media/exercises/images/0283-soIB2rj.jpg"
+  primaryMuscles   String?  // JSON-encoded string[] — dataset's `target`, verbatim (richer than muscleGroups)
+  secondaryMuscles String?  // JSON-encoded string[] — dataset's `muscle_group` + `secondary_muscles`, deduped, verbatim
+  instructions     String?  // JSON: { en: string } today (just English — no language-switching UI exists yet)
+  instructionSteps String?  // JSON: { en: string[] } — same instructions pre-split into ordered steps
+
+  // Admin-curated "top picks" per muscle (e.g. Back's starredMuscles includes
+  // "back" for Deadlift, Pull-up, Barbell Row...) — hand-picked, not computed,
+  // since there's no cross-user usage data to rank by yet. Per-muscle (not a
+  // single global flag) because one exercise can be a top pick for one muscle
+  // (Pull-up for back) without being a top pick for another it also targets
+  // (Pull-up's secondary hit on biceps isn't a top biceps exercise). Library/
+  // picker sort this muscle's starred picks first, ahead of primary-muscle
+  // matches, ahead of secondary-only matches.
+  starredMuscles   String?  // JSON-encoded string[] of muscle tags this exercise is a top pick for
+
+  programSets            ProgramSet[]
+  programExerciseSlots   ProgramExerciseSlot[]
+  workoutExerciseEntries WorkoutExerciseEntry[]
+  trainingMaxes          TrainingMax[]
+  favoritedBy            ExerciseFavorite[]
+
+  @@index([name])
+}
+
+// A user "starring" an exercise so it always sorts to the top of their
+// library/picker lists — per-user since exercises are a shared library, not
+// owned the way a custom exercise is.
+model ExerciseFavorite {
+  id         String   @id @default(cuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  exercise   Exercise @relation(fields: [exerciseId], references: [id])
+  exerciseId String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, exerciseId])
+}
+
+// ---------- Training Max Tracking ----------
+
+model TrainingMax {
+  id            String   @id @default(cuid())
+  user          User     @relation(fields: [userId], references: [id])
+  userId        String
+  exercise      Exercise @relation(fields: [exerciseId], references: [id])
+  exerciseId    String
+  value         Float    // canonical kg, like every other weight field (SetLog.weight, ProgramSet.fixedWeight) — converted at display boundaries only
+  effectiveDate DateTime @default(now())
+  note          String?  // e.g. "post-cycle bump", "reset after deload"
+
+  @@index([userId, exerciseId, effectiveDate])
+}
+// Storing every TM change as a new row (not overwriting) gives free history
+// for "TM over time" charts and answers "what was my TM during week 3 of cycle X".
+
+// ---------- Program Builder (supports 5/3/1-style periodization + simple routines) ----------
+
+model Program {
+  id          String   @id @default(cuid())
+  user        User     @relation(fields: [userId], references: [id])
+  userId      String
+  name        String
+  type        String   // "531" | "custom"
+  description String?
+  createdAt   DateTime @default(now())
+  deletedAt   DateTime? // soft-delete — kept for 30 days so Trash can restore it, see lib/trash.ts
+
+  weeks ProgramWeek[]
+  favoritedBy ProgramFavorite[]
+}
+
+model ProgramFavorite {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  program   Program  @relation(fields: [programId], references: [id])
+  programId String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, programId])
+}
+
+model ProgramWeek {
+  id         String   @id @default(cuid())
+  program    Program  @relation(fields: [programId], references: [id])
+  programId  String
+  weekNumber Int      // 1,2,3,4... cycles through for 531 (week 4 = deload)
+  isDeload   Boolean  @default(false)
+  label      String?  // "5s week", "3s week", "1+ week", "Deload"
+
+  days ProgramDay[]
+
+  @@index([programId, weekNumber])
+}
+
+model ProgramDay {
+  id        String      @id @default(cuid())
+  week      ProgramWeek @relation(fields: [weekId], references: [id])
+  weekId    String
+  dayNumber Int         // order within the week
+  label     String?     // "Squat Day", "Push", "Day A"
+
+  exerciseSlots ProgramExerciseSlot[]
+  activities    ProgramDayActivity[]
+
+  @@index([weekId, dayNumber])
+}
+
+// A planned activity (e.g. "Cycling") attached to a routine day, separate from
+// the exerciseSlots' weight/reps work — starting a workout from this day
+// auto-starts an ActivityLog for each of these alongside the exercise entries.
+model ProgramDayActivity {
+  id                String     @id @default(cuid())
+  day               ProgramDay @relation(fields: [dayId], references: [id])
+  dayId             String
+  activity          Activity   @relation(fields: [activityId], references: [id])
+  activityId        String
+  orderIndex        Int
+  targetDurationSec Int?
+
+  @@index([dayId, orderIndex])
+}
+
+model ProgramExerciseSlot {
+  id         String     @id @default(cuid())
+  day        ProgramDay @relation(fields: [dayId], references: [id])
+  dayId      String
+  orderIndex Int
+  exercise   Exercise?  @relation(fields: [exerciseId], references: [id])
+  exerciseId String?
+  // for %TM-based main lifts, exerciseId links to squat/bench/deadlift/OHP;
+  // for accessory work it can be null-TM-based and just use fixed sets below.
+  notes      String?    // planned note for this exercise, e.g. "pause 1s at bottom"
+
+  sets ProgramSet[]
+
+  @@index([dayId, orderIndex])
+}
+
+model ProgramSet {
+  id          String              @id @default(cuid())
+  slot        ProgramExerciseSlot @relation(fields: [slotId], references: [id])
+  slotId      String
+  setNumber   Int
+  percentOfTM Float?              // e.g. 0.65, 0.75, 0.85 — null for non-%TM sets
+  targetReps  Int?
+  isAmrap     Boolean             @default(false)
+  isWarmup    Boolean             @default(false)
+  isDropset   Boolean             @default(false)
+  targetRpe   Float?              // planned effort target, 1-10 scale
+  targetRir   Int?                // planned reps-in-reserve target
+  fixedWeight Float?              // for non-TM-based accessory sets
+  exercise    Exercise?           @relation(fields: [exerciseId], references: [id])
+  exerciseId  String?             // redundant convenience link for %TM lookup
+
+  @@index([slotId, setNumber])
+}
+
+// ---------- Workout Logging (actual performed sessions) ----------
+
+model WorkoutSession {
+  id           String    @id @default(cuid())
+  user         User      @relation(fields: [userId], references: [id])
+  userId       String
+  programId    String?   // nullable — freeform sessions allowed
+  programDayId String?   // which template day this session was based on, if any
+  name         String?   // user-set override; falls back to the program day's label
+  date         DateTime  @default(now())
+  status       String    @default("in_progress") // "in_progress" | "completed"
+  notes        String?
+  finishedAt   DateTime?
+  mediaUrl     String?   // legacy single photo/video (first item of `media`, kept for old rows and as the feed/gallery cover)
+  mediaType    String?   // "image" | "video" — how to render mediaUrl
+  media        String?   // JSON array of {url, type} — the finish-workout gallery, Instagram-style multi-photo/video
+  deletedAt    DateTime? // soft-delete — kept for 30 days so Trash can restore it, see lib/trash.ts
+
+  entries      WorkoutExerciseEntry[]
+  activityLogs ActivityLog[] // e.g. "10 min indoor cycling" tacked onto the end of a lift session
+  likes        Like[]
+  comments     Comment[]
+  notifications Notification[]
+
+  @@index([userId, date])
+}
+
+model WorkoutExerciseEntry {
+  id         String         @id @default(cuid())
+  session    WorkoutSession @relation(fields: [sessionId], references: [id])
+  sessionId  String
+  exercise   Exercise       @relation(fields: [exerciseId], references: [id])
+  exerciseId String
+  orderIndex Int
+  injuryFlag Boolean        @default(false)
+  notes      String?        // e.g. "left knee tweak, cut reps short"
+  // Shared across every entry linked into the same superset within a
+  // session — a plain string group id (client-generated), not a relation,
+  // since a superset is just "these entries alternate" with no other
+  // behavior attached to the grouping itself.
+  supersetGroup String?
+
+  sets SetLog[]
+
+  @@index([sessionId, orderIndex])
+}
+
+model SetLog {
+  id          String               @id @default(cuid())
+  entry       WorkoutExerciseEntry @relation(fields: [entryId], references: [id])
+  entryId     String
+  setNumber   Int
+  weight      Float
+  reps        Int
+  rpe         Float?               // 1-10 scale — primary effort metric
+  rir         Int?                 // reps in reserve — optional secondary metric
+  isWarmup    Boolean              @default(false)
+  isAmrap     Boolean              @default(false)
+  isDropset   Boolean              @default(false)
+  isDone      Boolean              @default(false) // ticked off during the workout — separate from completedAt, which is just row-creation time
+  completedAt DateTime             @default(now())
+  prBadges    String?              // JSON-encoded number[] subset of [1,3,5] — which rep-max PRs this set set, computed once when marked done
+
+  @@index([entryId, setNumber])
+}
+
+// ---------- Body Metrics ----------
+
+model BodyMetricLog {
+  id           String   @id @default(cuid())
+  user         User     @relation(fields: [userId], references: [id])
+  userId       String
+  date         DateTime @default(now())
+  weight       Float?
+  bodyFatPct   Float?
+  measurements String?  // JSON-encoded {waist, chest, arms, ...}
+  imageUrl     String?  // optional progress photo for this entry, stored as a data URL
+
+  @@index([userId, date])
+}
+
+// ---------- Activities (cardio: running, walking, swimming, ...) ----------
+// Separate from the strength Exercise/SetLog model since these are tracked
+// by distance/duration rather than sets of weight x reps.
+
+model Activity {
+  id          String   @id @default(cuid())
+  name        String
+  icon        String?  // key into the client's ACTIVITY_ICONS registry — null falls back to the name-based default
+  imageUrl    String?  // uploaded photo (data URL) — kept in sync as imageUrls[0]
+  imageUrls   String?  // JSON-encoded array of all uploaded photos (data URLs)
+  hasDistance Boolean  @default(true) // whether logging this activity shows a distance field — admin/creator decides per-activity, not inferred from the name
+  isCustom    Boolean  @default(false)
+  createdBy   User?    @relation(fields: [createdById], references: [id])
+  createdById String?
+
+  logs        ActivityLog[]
+  dayPlans    ProgramDayActivity[]
+  favoritedBy ActivityFavorite[]
+
+  @@index([name])
+}
+
+// A user "starring" an activity so it always sorts to the top of the
+// Activities page — same idea as ExerciseFavorite, per-user since activities
+// are a shared library too.
+model ActivityFavorite {
+  id         String   @id @default(cuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  activity   Activity @relation(fields: [activityId], references: [id])
+  activityId String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, activityId])
+}
+
+model ActivityLog {
+  id            String          @id @default(cuid())
+  user          User            @relation(fields: [userId], references: [id])
+  userId        String
+  activity      Activity        @relation(fields: [activityId], references: [id])
+  activityId    String
+  session       WorkoutSession? @relation(fields: [sessionId], references: [id])
+  sessionId     String?         // set when logged as part of a lift workout, e.g. cycling after the gym
+  name          String?   // user override of activity.name, mirrors WorkoutSession.name
+  date          DateTime        @default(now())
+  status        String    @default("in_progress") // "in_progress" | "completed"
+  durationSec   Int?
+  targetDurationSec Int?  // optional goal time set when starting the activity
+  distance      Float?    // in the user's distanceUnit at the time of logging
+  distanceUnit  String?   // snapshot of User.distanceUnit so past logs don't reinterpret if the setting changes later
+  notes         String?
+  finishedAt    DateTime?
+  media         String?   // JSON array of {url, type} — this log's own finish photos/videos, separate from the linked Activity's library image
+  deletedAt     DateTime? // soft-delete — kept for 30 days so Trash can restore it, see lib/trash.ts
+  likes         Like[]
+  comments      Comment[]
+  notifications Notification[]
+
+  @@index([userId, date])
+}
+
+// ---------- Social (likes, comments, notifications on feed posts) ----------
+// A "post" is either a WorkoutSession or a standalone ActivityLog — exactly
+// one of sessionId/activityLogId is set per row, mirroring how ActivityLog
+// itself already optionally links to a session. Liking/commenting requires
+// the same canView() visibility the feed itself already enforces (self,
+// public, or accepted follow) — checked in routes/social.ts, not here.
+model Like {
+  id            String          @id @default(cuid())
+  user          User            @relation(fields: [userId], references: [id])
+  userId        String
+  session       WorkoutSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId     String?
+  activityLog   ActivityLog?    @relation(fields: [activityLogId], references: [id], onDelete: Cascade)
+  activityLogId String?
+  createdAt     DateTime        @default(now())
+
+  // One like per user per post — enforced separately per target column since
+  // a nullable-column unique constraint only de-dupes rows where BOTH sides
+  // are non-null-equal; every activity-log like has sessionId = null, so
+  // those rows need their own constraint to actually be unique per user.
+  @@unique([userId, sessionId])
+  @@unique([userId, activityLogId])
+  @@index([sessionId])
+  @@index([activityLogId])
+}
+
+model Comment {
+  id            String          @id @default(cuid())
+  user          User            @relation(fields: [userId], references: [id])
+  userId        String
+  session       WorkoutSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId     String?
+  activityLog   ActivityLog?    @relation(fields: [activityLogId], references: [id], onDelete: Cascade)
+  activityLogId String?
+  text          String
+  createdAt     DateTime        @default(now())
+
+  @@index([sessionId])
+  @@index([activityLogId])
+}
+
+// One row per like/comment aimed at a post the recipient owns (never created
+// for your own posts — see routes/social.ts). `read` drives the bell badge/
+// Notifications list the same way the existing follow-request/followers
+// cards already work, just server-persisted instead of derived from a local
+// "last seen" timestamp, since likes/comments have no other natural list to
+// derive unread-ness from.
+model Notification {
+  id            String          @id @default(cuid())
+  recipient     User            @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  recipientId   String
+  actor         User            @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  actorId       String
+  type          String          // "like" | "comment"
+  session       WorkoutSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId     String?
+  activityLog   ActivityLog?    @relation(fields: [activityLogId], references: [id], onDelete: Cascade)
+  activityLogId String?
+  commentText   String?         // snapshot at creation time — survives the comment itself later being deleted
+  read          Boolean         @default(false)
+  createdAt     DateTime        @default(now())
+
+  @@index([recipientId, read])
+}
+
+// ---------- 4-Day Powerlifting Split (packages/shared/src/powerSplit) ----------
+//
+// "Store inputs, derive outputs" — every set of every week is a pure
+// function of these columns (see powerSplit/engine.ts), so weeks are NEVER
+// stored here. `lockedWeekNumbers` is the only thing that freezes a week's
+// content: once a week number is in that list, the engine still recomputes
+// it the same way, but routes must refuse any edit/plate-change/extension
+// that would touch it (engineering principle 5).
+model PowerSplitBlock {
+  id             String  @id @default(cuid())
+  user           User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  blockNumber    Int
+  schemaVersion  Int     @default(1)
+  ruleSetVersion Int     @default(1) // pins which engine rules generated this block — bumping the engine's rules later never rewrites an old block
+  plates         String // JSON PlateSettings
+  maxes          String // JSON Maxes
+  bumps          String // JSON BumpSettings
+  extensionWeeksTaken Int @default(0)
+  overrides      String  @default("[]") // JSON Override[]
+  lockedWeekNumbers String @default("[]") // JSON number[]
+  heldAccessories String @default("[]") // JSON string[] — accessory exercise names opted out of extension-week weight increments
+  version        Int     @default(1) // optimistic concurrency — every write increments this; stale writes (client sent an old `version`) are rejected
+  startedAt      DateTime @default(now())
+  closedAt       DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  audits  PowerSplitAudit[]
+  history PowerSplitBlockHistory?
+
+  @@index([userId, blockNumber])
+}
+
+// Every edit/add-week/removal/plate-change/block-close as one row — what,
+// old value, new value, scope, timestamp — so undo/redo and "what changed"
+// have a real source of truth instead of diffing snapshots.
+model PowerSplitAudit {
+  id        String          @id @default(cuid())
+  block     PowerSplitBlock @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  blockId   String
+  action    String // "generate" | "addWeek" | "removeWeek" | "edit" | "plateChange" | "closeBlock" | "undo" | "redo"
+  payload   String // JSON — shape depends on `action`, always includes old/new values and scope
+  undone    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([blockId, createdAt])
+}
+
+// One row per closed block, for the follow-up/history view — kept even
+// though PowerSplitBlock itself persists (closedAt), because a block's
+// "result" (e1RM, decision, next max) is a point-in-time judgment call the
+// lifter made at close time, not something that should silently change if
+// e.g. bump settings are edited later.
+model PowerSplitBlockHistory {
+  id          String   @id @default(cuid())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  block       PowerSplitBlock @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  blockId     String   @unique
+  blockNumber Int
+  liftSummaries String // JSON — per lift: { startMax, endMax, extensionWeeks, finalTopSet: {weight,reps,rir}, e1rm, decision, nextWeek1Start }
+  closedAt    DateTime @default(now())
+
+  @@index([userId, blockNumber])
+}
