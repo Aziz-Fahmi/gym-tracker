@@ -9,8 +9,12 @@ import { cardColorStyle } from "./cardColors";
 import { BadgeCrest } from "./BadgeCrest";
 import { useT } from "../i18n/I18nContext";
 
-const AVATAR_EXPANDED = 140;
-const AVATAR_COLLAPSED = 104;
+const AVATAR_EXPANDED = 116;
+const AVATAR_COLLAPSED = 86;
+// Scaled down from the original 52px/140px frame ratio, so the fallback
+// initial letter stays proportioned to the smaller circle instead of looking
+// oversized relative to it.
+const INITIAL_FONT_SIZE = Math.round(52 * (AVATAR_EXPANDED / 140));
 
 export interface BestLift {
   exerciseId: string;
@@ -140,7 +144,7 @@ export const UserCard = memo(function UserCard({
               <div
                 className="rounded-full flex items-center justify-center font-bold overflow-hidden shrink-0 w-full h-full"
                 style={{
-                  fontSize: 52,
+                  fontSize: INITIAL_FONT_SIZE,
                   border: "3px solid var(--neon)",
                   background: "var(--color-neutral-900)",
                   boxShadow: "0 0 0 5px color-mix(in oklab, var(--neon) 16%, transparent)",

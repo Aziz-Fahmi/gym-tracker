@@ -11,6 +11,8 @@ export function Collapsible({
   lazyMount = false,
   instant = false,
   unmountOnClose = false,
+  onOpen,
+  onClose,
   children,
 }: {
   title: React.ReactNode;
@@ -62,6 +64,15 @@ export function Collapsible({
   // every close instead of leaving them mounted, so that cost only exists
   // while the section is actually open and visible.
   unmountOnClose?: boolean;
+  // Fired every time this section goes from collapsed to expanded (tapping
+  // the header or the peek) — not on mount even if `defaultOpen`. Lets a
+  // caller scroll the section into view without this component needing to
+  // know anything about scrolling itself.
+  onOpen?: () => void;
+  // Fired on the reverse transition (tapping the header while open) — for a
+  // caller that needs to know the section is no longer visible, e.g. to hide
+  // a floating action tied to its content.
+  onClose?: () => void;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -102,6 +113,7 @@ export function Collapsible({
   // lets that initial layout settle first, so the actual open animation
   // starts from a stable, already-measured height like every other section.
   function handleOpen() {
+    onOpen?.();
     if (lazyMount && !hasOpened) {
       if (instant) {
         // No transition to desync from — mount and open in the same tick.
@@ -118,7 +130,14 @@ export function Collapsible({
   return (
     <div className="mb-6">
       <button
-        onClick={() => (open ? setOpen(false) : handleOpen())}
+        onClick={() => {
+          if (open) {
+            setOpen(false);
+            onClose?.();
+          } else {
+            handleOpen();
+          }
+        }}
         className="w-full flex items-center justify-between text-[15px] font-semibold mb-2"
         style={{ color: "var(--color-text)" }}
       >

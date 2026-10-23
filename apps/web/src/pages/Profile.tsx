@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { CaretRight, Barbell, Bed, Bookmark, Copy, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Trophy, Images } from "@phosphor-icons/react";
 import {
@@ -33,6 +34,7 @@ import { Nav } from "../components/Nav";
 import { SettingsButton } from "../components/SettingsButton";
 import { formatDateEU } from "../lib/dateFormat";
 import { Collapsible } from "../components/Collapsible";
+import { useExpandScroll } from "../lib/useExpandScroll";
 import { useConfirm } from "../components/ConfirmDialog";
 import { usePrompt } from "../components/PromptDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
@@ -95,6 +97,14 @@ export default function Profile() {
   const [error, setError] = useState<string | null>(null);
   const [rangeStart, setRangeStart] = useState<number | null>(null);
   const [rangeEnd, setRangeEnd] = useState<number | null>(null);
+  // Tracked only so the floating Apply bar below knows whether the Calendar
+  // section is actually open right now — Collapsible owns its own
+  // open/closed state otherwise, this just mirrors it via onOpen/onClose.
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const calendarScroll = useExpandScroll();
+  const galleryScroll = useExpandScroll();
+  const bodyweightScroll = useExpandScroll();
+  const prTableScroll = useExpandScroll();
   const [addingToRoutineSession, setAddingToRoutineSession] = useState<SessionDto | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -449,13 +459,18 @@ export default function Profile() {
         <MuscleRecovery sessions={sessions} />
       </div>
 
-      <div className="mx-4">
+      <div className="mx-4" ref={calendarScroll.ref}>
         <Collapsible
           title={t("profile.calendar")}
           icon={<CalendarBlank size={16} weight="fill" color="var(--color-accent)" />}
           peek={<CurrentWeekStrip dates={calendarDates} />}
           lazyMount
           instant
+          onOpen={() => {
+            setCalendarOpen(true);
+            calendarScroll.scrollIntoView();
+          }}
+          onClose={() => setCalendarOpen(false)}
         >
           <div className="flex gap-2.5 mb-3">
             <div className="flex-1 flex items-center gap-2 px-3.5 py-2.5 rounded-2xl" style={{ background: "var(--color-surface)" }}>
@@ -505,18 +520,25 @@ export default function Profile() {
               setDraftRangeEnd(e);
             }}
           />
-          <button
-            onClick={() => handleRangeChange(draftRangeStart, draftRangeEnd)}
-            disabled={!draftRangeChanged}
-            className="w-full h-11 mt-2 rounded-2xl text-sm font-semibold disabled:opacity-40"
-            style={{ background: "var(--neon)", color: "#0a0a0a" }}
-          >
-            {t("common.apply")}
-          </button>
         </Collapsible>
       </div>
 
-      <div className="mx-4">
+      {calendarOpen &&
+        draftRangeChanged &&
+        createPortal(
+          <div className="fixed bottom-[86px] inset-x-3 z-[25] max-w-lg mx-auto animate-gt-rise">
+            <button
+              onClick={() => handleRangeChange(draftRangeStart, draftRangeEnd)}
+              className="w-full h-11 rounded-2xl text-sm font-semibold"
+              style={{ background: "var(--neon)", color: "#0a0a0a", boxShadow: "var(--shadow-md)" }}
+            >
+              {t("common.apply")}
+            </button>
+          </div>,
+          document.body
+        )}
+
+      <div className="mx-4" ref={galleryScroll.ref}>
         <Collapsible
           title={t("profile.gallery")}
           icon={<Images size={16} weight="fill" color="var(--color-accent)" />}
@@ -524,6 +546,7 @@ export default function Profile() {
           lazyMount
           instant
           unmountOnClose
+          onOpen={galleryScroll.scrollIntoView}
         >
           {/* Defaults to this week's photos only — opening the section used
               to decode every photo/video you've ever logged in one go, which
@@ -549,11 +572,12 @@ export default function Profile() {
         </Collapsible>
       </div>
 
-      <div className="mx-4">
+      <div className="mx-4" ref={bodyweightScroll.ref}>
         <Collapsible
           title={t("profile.bodyweight")}
           icon={<Scales size={16} weight="fill" color="var(--color-accent)" />}
           peek={<LastBodyweightPeek logs={visibleLogs} unit={weightUnit} />}
+          onOpen={bodyweightScroll.scrollIntoView}
         >
           <WeightChart logs={visibleLogs} unit={weightUnit} onChanged={refreshMetrics} extraComparePhotos={workoutComparePhotos} />
         </Collapsible>
@@ -579,8 +603,13 @@ export default function Profile() {
       </div>
 
       {user && (
-        <div className="mx-4">
-          <Collapsible title={t("profile.personalRecords")} icon={<Trophy size={16} weight="fill" color="var(--color-accent)" />} defaultOpen>
+        <div className="mx-4" ref={prTableScroll.ref}>
+          <Collapsible
+            title={t("profile.personalRecords")}
+            icon={<Trophy size={16} weight="fill" color="var(--color-accent)" />}
+            defaultOpen
+            onOpen={prTableScroll.scrollIntoView}
+          >
             <PRTable unit={weightUnit} savedExerciseIds={user.prTableExerciseIds} onSave={handleSavePrTable} />
           </Collapsible>
         </div>

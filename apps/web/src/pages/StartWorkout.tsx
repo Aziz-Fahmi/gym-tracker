@@ -30,6 +30,11 @@ export default function StartWorkout() {
   const [startingDay, setStartingDay] = useState<PsDayId | null>(null);
   const [selectedSplitDay, setSelectedSplitDay] = useState<PsDayId | null>(null);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const sessionsCardRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  function scrollSoon(ref: React.RefObject<HTMLDivElement>) {
+    setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+  }
 
   useEffect(() => {
     listPowerSplitBlocks()
@@ -105,7 +110,11 @@ export default function StartWorkout() {
   }, [selectedSplitDay, exercises.length]);
 
   function selectSplitDay(dayId: PsDayId) {
-    setSelectedSplitDay((prev) => (prev === dayId ? null : dayId));
+    setSelectedSplitDay((prev) => {
+      const next = prev === dayId ? null : dayId;
+      if (next) scrollSoon(previewRef);
+      return next;
+    });
   }
 
   async function startSplitDay(dayId: PsDayId) {
@@ -177,7 +186,7 @@ export default function StartWorkout() {
               description="Your currently open 4-Day Powerlifting Split block. Tapping a day starts a real logging session pre-loaded with every prescribed weight, rep and warm-up for that day's exercises. A green check means that day's already done for the current week."
             />
           </span>
-          <div className="mx-4 rounded-[20px] overflow-hidden" style={{ background: "var(--color-surface)" }}>
+          <div className="mx-4 rounded-[20px] overflow-hidden" style={{ background: "var(--color-surface)" }} ref={sessionsCardRef}>
             <button
               onClick={() => navigate(`/workout/power-split/${splitBlock.id}`)}
               className="w-full flex items-center gap-2.5 pt-2.5 pb-3 pl-4 pr-3 text-left"
@@ -203,7 +212,13 @@ export default function StartWorkout() {
             </button>
             <div className="px-3.5 pb-3">
               <button
-                onClick={() => setSessionsOpen((v) => !v)}
+                onClick={() =>
+                  setSessionsOpen((v) => {
+                    const next = !v;
+                    if (next) scrollSoon(sessionsCardRef);
+                    return next;
+                  })
+                }
                 className="w-full h-9 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5"
                 style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
               >
@@ -238,7 +253,7 @@ export default function StartWorkout() {
                   })}
                 </div>
                 <Collapse open={!!selectedSplitDay && previewExercises.length > 0}>
-                  <div className="rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }}>
+                  <div className="rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }} ref={previewRef}>
                     <SwipeBlocks
                       items={previewExercises}
                       blockSize={3}

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CalendarBlank, CaretDown, X } from "@phosphor-icons/react";
 import { dayKey, formatRangeLabel, RangeCalendar } from "./RangeCalendar";
 import { useT } from "../i18n/I18nContext";
@@ -48,8 +49,20 @@ export function DateRangeFilterCard({
   }, [expanded, start, end]);
   const draftChanged = draftStart !== start || draftEnd !== end;
 
+  // Scrolls this card to the middle of the screen once it expands, same as
+  // every other expandable section in the app — self-contained here (rather
+  // than each of the three pages that render this card wiring it up
+  // separately) since expand/collapse already fully round-trips through the
+  // `expanded` prop.
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    const id = setTimeout(() => containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+    return () => clearTimeout(id);
+  }, [expanded]);
+
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" ref={containerRef}>
       <div className="flex items-center gap-2">
         <button
           onClick={onToggleExpanded}
@@ -86,19 +99,25 @@ export function DateRangeFilterCard({
       {expanded && (
         <div className="flex flex-col gap-2">
           <RangeCalendar workoutDates={workoutDates} start={draftStart} end={draftEnd} onChange={(s, e) => { setDraftStart(s); setDraftEnd(e); }} />
-          <button
-            onClick={() => {
-              onChange(draftStart, draftEnd);
-              onToggleExpanded();
-            }}
-            disabled={!draftChanged}
-            className="h-11 rounded-2xl text-sm font-semibold disabled:opacity-40"
-            style={{ background: "var(--neon)", color: "#0a0a0a" }}
-          >
-            {t("common.apply")}
-          </button>
         </div>
       )}
+      {expanded &&
+        draftChanged &&
+        createPortal(
+          <div className="fixed bottom-[86px] inset-x-3 z-[25] max-w-lg mx-auto animate-gt-rise">
+            <button
+              onClick={() => {
+                onChange(draftStart, draftEnd);
+                onToggleExpanded();
+              }}
+              className="w-full h-11 rounded-2xl text-sm font-semibold"
+              style={{ background: "var(--neon)", color: "#0a0a0a", boxShadow: "var(--shadow-md)" }}
+            >
+              {t("common.apply")}
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

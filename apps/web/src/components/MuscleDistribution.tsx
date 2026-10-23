@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CaretDown, ChartPieSlice } from "@phosphor-icons/react";
 import type { SessionDto } from "../api";
 import { ChartInfoButton } from "./ChartInfo";
@@ -21,6 +21,14 @@ const SHADES = [
 export function MuscleDistribution({ sessions }: { sessions: SessionDto[] }) {
   const { t, tRaw } = useT();
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  function toggleOpen() {
+    setOpen((v) => {
+      const next = !v;
+      if (next) setTimeout(() => containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+      return next;
+    });
+  }
 
   // Exercises without a tagged muscle group (common for custom/imported
   // exercises) go into an explicit "Unassigned" bucket instead of being
@@ -46,12 +54,12 @@ export function MuscleDistribution({ sessions }: { sessions: SessionDto[] }) {
     }));
 
   return (
-    <div className="mx-4 rounded-[20px] p-3.5 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
+    <div className="mx-4 rounded-[20px] p-3.5 flex flex-col gap-3" style={{ background: "var(--color-surface)" }} ref={containerRef}>
       <div
         role="button"
         tabIndex={0}
-        onClick={() => setOpen((v) => !v)}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setOpen((v) => !v)}
+        onClick={toggleOpen}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && toggleOpen()}
         className="flex items-center gap-2 text-left cursor-pointer"
       >
         <span className="flex items-center gap-1.5 flex-1">
