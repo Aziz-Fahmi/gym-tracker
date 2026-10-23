@@ -45,3 +45,17 @@ notificationsRouter.post(
     res.status(204).send();
   })
 );
+
+// DELETE /api/notifications/:id — swipe-to-delete on the Notifications page.
+// Scoped to the recipient so one user can't delete another's notification by
+// guessing an id; deleting someone else's or a nonexistent one 404s instead
+// of silently succeeding.
+notificationsRouter.delete(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const result = await prisma.notification.deleteMany({ where: { id: req.params.id, recipientId: user.id } });
+    if (result.count === 0) return res.status(404).json({ error: "Notification not found" });
+    res.status(204).send();
+  })
+);

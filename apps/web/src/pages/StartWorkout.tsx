@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, CaretDown, CaretRight, CaretUp, CheckCircle, Compass, Info, ListChecks } from "@phosphor-icons/react";
+import { Barbell, CaretDown, CaretRight, CaretUp, CheckCircle, Info, ListChecks, Lock } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
@@ -159,12 +159,15 @@ export default function StartWorkout() {
           >
             <ListChecks size={15} /> {t("workout.createRoutine")}
           </button>
+          {/* Locked on hold pending a rework (2026-10-23) — page still works
+              end to end, but the entry point needs another pass before it's
+              exposed again. Remove `disabled`/this comment once that's done. */}
           <button
-            onClick={() => navigate("/workout/explore")}
-            className="h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5"
-            style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-text)" }}
+            disabled
+            className="h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5 opacity-50 cursor-not-allowed"
+            style={{ border: "1px solid var(--color-neutral-800)", color: "var(--color-neutral-500)" }}
           >
-            <Compass size={15} /> {t("explore.title")}
+            <Lock size={15} /> {t("explore.title")}
           </button>
         </div>
       </div>

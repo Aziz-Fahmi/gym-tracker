@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, ChatCircle, ThumbsUp, UserCircleCheck, UserCircleMinus, UserPlus } from "@phosphor-icons/react";
 import {
   acceptFollowRequest,
+  deleteNotification,
   FollowerEntry,
   FollowRequest,
   getFollowers,
@@ -14,6 +15,7 @@ import {
 } from "../api";
 import { BackButton } from "../components/BackButton";
 import { EmptyState } from "../components/FeedSection";
+import { SwipeToDelete } from "../components/SwipeToDelete";
 import { formatDateEU } from "../lib/dateFormat";
 import { markFollowersSeen } from "../lib/notifications";
 import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
@@ -46,6 +48,12 @@ export default function Notifications() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const scrollRestoredRef = useRef(false);
+
+  function handleDeleteNotification(id: string) {
+    const prev = notifications;
+    setNotifications((list) => list.filter((n) => n.id !== id));
+    deleteNotification(id).catch(() => setNotifications(prev));
+  }
 
   useEffect(() => {
     Promise.all([getFollowRequests(), getFollowers(), getNotifications()])
@@ -166,30 +174,34 @@ export default function Notifications() {
             const postPath = n.sessionId ? `/session/${n.sessionId}?readonly=1` : `/activity/${n.activityLogId}?readonly=1`;
             const who = n.actor.name || (n.actor.handle ? `@${n.actor.handle}` : "Someone");
             return (
-              <button
+              <SwipeToDelete
                 key={n.id}
+                onDelete={() => handleDeleteNotification(n.id)}
                 onClick={() => {
                   saveReturnScroll();
                   navigate(postPath);
                 }}
-                className="flex items-center gap-3 px-3.5 py-2.5 rounded-[18px] text-left"
-                style={{ background: n.read ? "var(--color-surface)" : "color-mix(in oklab, var(--neon) 8%, var(--color-surface))" }}
               >
-                <NotifAvatar pictureUrl={n.actor.pictureUrl} name={n.actor.name} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[15px] leading-snug">
-                    <span className="font-medium">{who}</span> {n.type === "like" ? "liked your workout" : "commented on your workout"}
-                  </div>
-                  {n.type === "comment" && n.commentText && (
-                    <div className="text-xs truncate" style={{ color: "var(--color-neutral-500)" }}>
-                      "{n.commentText}"
+                <div
+                  className="flex items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer"
+                  style={{ background: n.read ? "var(--color-surface)" : "color-mix(in oklab, var(--neon) 8%, var(--color-surface))" }}
+                >
+                  <NotifAvatar pictureUrl={n.actor.pictureUrl} name={n.actor.name} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[15px] leading-snug">
+                      <span className="font-medium">{who}</span> {n.type === "like" ? "liked your workout" : "commented on your workout"}
                     </div>
-                  )}
-                  <div className="text-xs flex items-center gap-1 mt-0.5" style={{ color: "var(--color-neutral-500)" }}>
-                    {n.type === "like" ? <ThumbsUp size={11} weight="bold" /> : <ChatCircle size={11} weight="bold" />} {formatDateEU(n.createdAt)}
+                    {n.type === "comment" && n.commentText && (
+                      <div className="text-xs truncate" style={{ color: "var(--color-neutral-500)" }}>
+                        "{n.commentText}"
+                      </div>
+                    )}
+                    <div className="text-xs flex items-center gap-1 mt-0.5" style={{ color: "var(--color-neutral-500)" }}>
+                      {n.type === "like" ? <ThumbsUp size={11} weight="bold" /> : <ChatCircle size={11} weight="bold" />} {formatDateEU(n.createdAt)}
+                    </div>
                   </div>
                 </div>
-              </button>
+              </SwipeToDelete>
             );
           })}
         </div>

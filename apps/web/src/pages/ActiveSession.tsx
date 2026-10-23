@@ -1155,13 +1155,21 @@ export default function ActiveSession() {
     }
   }, [id, focusedEntryId]);
 
-  // Called from the "Finished — next exercise" button: collapses the current
-  // exercise and expands whichever one comes right after it.
+  // Called from the "Finished — next exercise" button, and automatically
+  // once an exercise's last set is checked off: collapses the current
+  // exercise and expands the next one that still has work left. Skips past
+  // any already-fully-done entry instead of landing on it — with a
+  // superset or a reordered list it's easy for the literal next-in-order
+  // entry to already be finished, which previously meant auto-advance
+  // dumped the user right onto a done exercise instead of continuing to
+  // one they actually still need to do (or, if that done entry happened to
+  // be last, straight to the "finish workout" state despite real sets
+  // still remaining earlier in the list).
   function focusNextEntry(currentEntryId: string) {
     if (!session) return;
     const sorted = session.entries.slice().sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
     const currentIndex = sorted.findIndex((e) => e.id === currentEntryId);
-    const next = sorted[currentIndex + 1];
+    const next = sorted.slice(currentIndex + 1).find((e) => e.sets.some((s) => !s.isDone));
     setFocusDir(1);
     setFocusedEntryId(next ? next.id : null);
   }

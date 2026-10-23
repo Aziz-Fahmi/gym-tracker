@@ -333,7 +333,7 @@ export const MuscleRecovery = memo(function MuscleRecovery({ sessions }: { sessi
             );
           })}
         </g>
-        {calls.map((c) => {
+        {calls.filter((c) => selectedTag == null || c.tag === selectedTag).map((c) => {
           const isSelected = selectedTag === c.tag;
           const dimmed = selectedTag != null && !isSelected;
           return (

@@ -1179,6 +1179,7 @@ export interface NotificationDto {
 export const getNotifications = () => request<NotificationDto[]>("/notifications");
 export const getUnreadNotificationCount = () => request<{ count: number }>("/notifications/unread-count");
 export const markNotificationsRead = () => request<void>("/notifications/read", { method: "POST" });
+export const deleteNotification = (id: string) => request<void>(`/notifications/${id}`, { method: "DELETE" });
 
 // ---- Find friends ----
 export interface UserSearchResult {
