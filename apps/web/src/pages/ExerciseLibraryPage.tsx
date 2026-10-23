@@ -373,32 +373,24 @@ export default function ExerciseLibraryPage() {
   return (
     <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-4 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
-      <div className="sticky top-0 z-20 flex items-center gap-3 px-4 pt-3 pb-2" style={{ background: "var(--color-bg)" }}>
-        <BackButton variant="plain" />
-        <div className="flex-1 min-w-0 text-[28px] font-semibold truncate" style={{ fontFamily: "var(--font-display)" }}>
-          {t("library.title")}
+      {/* Title row + search/filter/favorites row now stick together as one
+          unit — two separate `sticky top-0` siblings would both pin to the
+          same spot and overlap once both are "stuck", instead of stacking. */}
+      <div className="sticky top-0 z-20 flex flex-col gap-3 px-4 pt-3 pb-2" style={{ background: "var(--color-bg)" }}>
+        <div className="flex items-center gap-3">
+          <BackButton variant="plain" />
+          <div className="flex-1 min-w-0 text-[28px] font-semibold truncate" style={{ fontFamily: "var(--font-display)" }}>
+            {t("library.title")}
+          </div>
+          <button
+            onClick={() => (form ? setForm(null) : setForm(emptyForm))}
+            aria-label={t("library.addExercise")}
+            className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center"
+            style={{ border: "1px solid var(--color-neutral-700)" }}
+          >
+            {form ? <X size={16} /> : <Plus size={16} />}
+          </button>
         </div>
-        <button
-          onClick={() => (form ? setForm(null) : setForm(emptyForm))}
-          aria-label={t("library.addExercise")}
-          className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center"
-          style={{ border: "1px solid var(--color-neutral-700)" }}
-        >
-          {form ? <X size={16} /> : <Plus size={16} />}
-        </button>
-      </div>
-
-      {error && (
-        <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
-          {error}
-        </p>
-      )}
-
-      {form && form.id === null && (
-        <ExerciseFormCard form={form} setForm={setForm} saving={saving} onSave={handleSave} onCancel={() => setForm(null)} onPhotoChange={handlePhotoChange} />
-      )}
-
-      <div className="px-4 flex flex-col gap-3">
         <div className="flex gap-2">
           <div className="relative flex-1 min-w-0">
             <MagnifyingGlass size={16} style={{ position: "absolute", left: 16, top: 15, color: "var(--color-neutral-500)" }} />
@@ -429,7 +421,19 @@ export default function ExerciseLibraryPage() {
             <Star size={19} weight={favoritesOnly ? "fill" : "bold"} />
           </button>
         </div>
+      </div>
 
+      {error && (
+        <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      )}
+
+      {form && form.id === null && (
+        <ExerciseFormCard form={form} setForm={setForm} saving={saving} onSave={handleSave} onCancel={() => setForm(null)} onPhotoChange={handlePhotoChange} />
+      )}
+
+      <div className="px-4 flex flex-col gap-3">
         {equipmentSheetOpen && (
           <EquipmentFilterSheet
             exercises={exercises}

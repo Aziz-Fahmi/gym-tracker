@@ -44,6 +44,25 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
   const [showAll, setShowAll] = useState(!!highlightId);
   const [infoOpenId, setInfoOpenId] = useState<string | null>(null);
   const highlightRef = useRef<HTMLDivElement | null>(null);
+  // Per-card refs (only one program is ever open at a time, but several
+  // cards are rendered) so "Show sessions" can scroll the specific card that
+  // was tapped into view, same treatment as every other expandable section
+  // in the app. The day-exercise preview only ever shows inside whichever
+  // one card is currently open, so one shared ref covers it.
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  function scrollSoon(el: HTMLDivElement | null) {
+    if (!el) return;
+    setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+  }
+  function toggleProgram(id: string, isOpen: boolean) {
+    setSelectedProgramId(isOpen ? null : id);
+    if (!isOpen) scrollSoon(cardRefs.current[id]);
+  }
+  function toggleDay(dayId: string, on: boolean) {
+    setSelectedDayId(on ? null : dayId);
+    if (!on) scrollSoon(previewRef.current);
+  }
 
   useEffect(() => {
     refresh();
@@ -134,7 +153,10 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
         return (
           <div
             key={p.id}
-            ref={isHighlighted ? highlightRef : undefined}
+            ref={(el) => {
+              cardRefs.current[p.id] = el;
+              if (isHighlighted) highlightRef.current = el;
+            }}
             className={`mx-4 rounded-[20px] overflow-hidden ${isHighlighted ? "animate-gt-pulse-glow" : ""}`}
             style={{ background: "var(--color-surface)" }}
           >
@@ -147,7 +169,7 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
               </span>
               <div className="flex-1 min-w-0 flex flex-col gap-0.5">
                 <div className="flex items-center justify-between gap-1.5">
-                  <button onClick={() => setSelectedProgramId(isOpen ? null : p.id)} className="flex-1 min-w-0 flex flex-col gap-0.5 text-left">
+                  <button onClick={() => toggleProgram(p.id, isOpen)} className="flex-1 min-w-0 flex flex-col gap-0.5 text-left">
                     <span className="flex items-center gap-2 text-[16px] font-semibold">
                       {p.name}
                       <NewBadge createdAt={p.createdAt} />
@@ -179,7 +201,7 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                   </div>
                 </div>
                 {p.description ? (
-                  <button onClick={() => setSelectedProgramId(isOpen ? null : p.id)} className="text-left">
+                  <button onClick={() => toggleProgram(p.id, isOpen)} className="text-left">
                     <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>{p.description}</span>
                   </button>
                 ) : (
@@ -210,7 +232,7 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
             </div>
             <div className="px-3.5 pb-3">
               <button
-                onClick={() => setSelectedProgramId(isOpen ? null : p.id)}
+                onClick={() => toggleProgram(p.id, isOpen)}
                 className="w-full h-9 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5"
                 style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
               >
@@ -253,7 +275,7 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                         return (
                           <button
                             key={day.id}
-                            onClick={() => setSelectedDayId(on ? null : day.id)}
+                            onClick={() => toggleDay(day.id, on)}
                             className="h-[54px] rounded-[14px] px-3 flex items-center gap-2 text-left"
                             style={{ background: on ? "var(--neon)" : "var(--color-neutral-900)", color: on ? "#0a0a0a" : "var(--color-text)" }}
                           >
@@ -273,7 +295,7 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                     const slots = day?.exerciseSlots ?? [];
                     if (slots.length === 0) return null;
                     return (
-                      <div className="rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }}>
+                      <div className="rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }} ref={previewRef}>
                         {/* Swiped in blocks of 3, same mechanic as Progress's
                             Recent PRs list (SwipeBlocks) — previewing a day
                             with 6-8 exercises used to dump the whole list on

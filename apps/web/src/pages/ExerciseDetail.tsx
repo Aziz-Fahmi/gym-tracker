@@ -13,8 +13,20 @@ import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
 import { useT } from "../i18n/I18nContext";
 
 const WIDTH = 360;
-const HEIGHT = 140;
-const PAD = { top: 16, right: 10, bottom: 10, left: 10 };
+const HEIGHT = 150;
+// Left/bottom padding widened from the original 10px to make room for
+// y-axis weight labels and x-axis date labels — the chart used to be just a
+// floating line with no scale, which read as "a bunch of dots" with no way
+// to tell what any of them meant.
+const PAD = { top: 16, right: 10, bottom: 20, left: 30 };
+
+function buildChartYTicks(lo: number, hi: number): number[] {
+  const range = hi - lo;
+  const step = Math.max(1, Math.round(range / 3));
+  const ticks: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  return ticks;
+}
 
 // Tapping an exercise in the Library used to do nothing (a documented known
 // gap) — this is that page: heaviest weight / est. 1RM / best set volume /
@@ -31,6 +43,8 @@ export default function ExerciseDetail() {
   const [history, setHistory] = useState<ExerciseHistoryRow[] | null>(null);
   const [repMax, setRepMax] = useState<RepMaxRow | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [chartHoverIndex, setChartHoverIndex] = useState<number | null>(null);
+  const chartSvgRef = useRef<SVGSVGElement | null>(null);
   const scrollRestoredRef = useRef(false);
 
   useEffect(() => {
@@ -81,9 +95,33 @@ export default function ExerciseDetail() {
   const xAt = (i: number) => (chartRows.length > 1 ? PAD.left + (i / (chartRows.length - 1)) * innerW : PAD.left + innerW / 2);
   const yAt = (v: number) => PAD.top + innerH - ((v - lo) / (hi - lo || 1)) * innerH;
   const linePath = chartRows.map((r, i) => `${i === 0 ? "M" : "L"} ${xAt(i)} ${yAt(r.best)}`).join(" ");
+  const chartYTicks = buildChartYTicks(lo, hi);
+  // Same "every Nth, always show the last" thinning as WeightChart's x-axis
+  // dates — showing every point's date on a 16-point chart overlapped badly.
+  function shouldShowChartDate(index: number, total: number): boolean {
+    if (total <= 5) return true;
+    const step = Math.max(1, Math.ceil(total / 5));
+    return index % step === 0 || index === total - 1;
+  }
 
   function formatDate(iso: string): string {
     return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  function handleChartPointerMove(e: React.PointerEvent<SVGSVGElement>) {
+    if (!chartSvgRef.current || chartRows.length === 0) return;
+    const rect = chartSvgRef.current.getBoundingClientRect();
+    const xInSvg = ((e.clientX - rect.left) / rect.width) * WIDTH;
+    let nearest = 0;
+    let nearestDist = Infinity;
+    chartRows.forEach((_, i) => {
+      const d = Math.abs(xAt(i) - xInSvg);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearest = i;
+      }
+    });
+    setChartHoverIndex(nearest);
   }
 
   if (error) {
@@ -252,7 +290,26 @@ export default function ExerciseDetail() {
                   description="One point per workout where you did this exercise. Each point is that session's best projected 1-rep max: every non-warmup set is run through a formula (weight × (1 + reps/30)) and the highest result is kept, so a set of 5 or 8 can count just as much as a single. Filled dots mark a personal record: a session that beat every one before it."
                 />
               </div>
-              <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label="Estimated 1RM over time">
+              <svg
+                ref={chartSvgRef}
+                viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+                className="w-full touch-pan-y"
+                onPointerMove={handleChartPointerMove}
+                onPointerLeave={() => setChartHoverIndex(null)}
+                role="img"
+                aria-label="Estimated 1RM over time"
+              >
+                {chartYTicks.map((v) => {
+                  const y = yAt(v);
+                  return (
+                    <g key={v}>
+                      <line x1={PAD.left} x2={WIDTH - PAD.right} y1={y} y2={y} stroke="var(--color-neutral-800)" strokeWidth={1} />
+                      <text x={PAD.left - 6} y={y + 3} textAnchor="end" fontSize={9} fill="var(--color-neutral-500)">
+                        {toDisplayWeight(v, weightUnit)}
+                      </text>
+                    </g>
+                  );
+                })}
                 <path d={linePath} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
                 {chartRows.map((r, i) => (
                   <circle
@@ -265,7 +322,37 @@ export default function ExerciseDetail() {
                     strokeWidth={r.isPR ? 0 : 1.5}
                   />
                 ))}
+                {chartRows.map((r, i) =>
+                  shouldShowChartDate(i, chartRows.length) ? (
+                    <text key={`date-${r.sessionId}`} x={xAt(i)} y={HEIGHT - PAD.bottom + 14} textAnchor="middle" fontSize={9} fill="var(--color-neutral-500)">
+                      {formatDate(r.date)}
+                    </text>
+                  ) : null
+                )}
+                {chartHoverIndex !== null && (
+                  <>
+                    <line
+                      x1={xAt(chartHoverIndex)}
+                      x2={xAt(chartHoverIndex)}
+                      y1={PAD.top}
+                      y2={HEIGHT - PAD.bottom}
+                      stroke="var(--color-neutral-500)"
+                      strokeWidth={1}
+                      strokeDasharray="2,2"
+                    />
+                    <circle cx={xAt(chartHoverIndex)} cy={yAt(chartRows[chartHoverIndex].best)} r={5} fill="var(--color-accent)" stroke="var(--color-surface)" strokeWidth={2} />
+                  </>
+                )}
               </svg>
+              {chartHoverIndex !== null && (
+                <div className="mt-2 text-xs rounded-lg px-2 py-1.5 inline-flex items-center gap-2" style={{ background: "var(--color-neutral-900)" }}>
+                  <span style={{ color: "var(--color-neutral-400)" }}>{formatDate(chartRows[chartHoverIndex].date)}</span>
+                  <span className="font-semibold tabular-nums">
+                    {toDisplayWeight(chartRows[chartHoverIndex].best, weightUnit)} {weightUnit}
+                  </span>
+                  {chartRows[chartHoverIndex].isPR && <span style={{ color: "var(--color-accent)" }}>PR</span>}
+                </div>
+              )}
             </div>
           )}
 
