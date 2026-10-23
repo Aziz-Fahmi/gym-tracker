@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CaretRight, Barbell, Bed, Bookmark, Copy, Flame, ListPlus, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Trophy, Images } from "@phosphor-icons/react";
+import { CaretRight, Barbell, Bed, Bookmark, Copy, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Trophy, Images } from "@phosphor-icons/react";
 import {
   ActivityLogDto,
   deleteActivityLog,
@@ -20,8 +20,6 @@ import {
   UserDto,
 } from "../api";
 import { WeightChart } from "../components/WeightChart";
-import { MeasurementsCard } from "../components/MeasurementsCard";
-import { PremiumBadge } from "../components/PremiumBadge";
 import { PRTable } from "../components/PRTable";
 import { BestLift, UserCard, UserCardSkeleton } from "../components/UserCard";
 import { RankCard } from "../components/RankCard";
@@ -41,8 +39,7 @@ import { DropdownMenu } from "../components/DropdownMenu";
 import { AddToRoutineModal } from "../components/AddToRoutineModal";
 import { Toast } from "../components/Toast";
 import { addSessionAsDayToRoutines, duplicateSession, getWorkoutName, saveSessionAsRoutine } from "../lib/workoutActions";
-import { LengthUnit, toDisplayDistance, toDisplayLength, toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
-import { MEASUREMENT_FIELDS } from "../lib/measurements";
+import { toDisplayDistance, toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
 import { useT } from "../i18n/I18nContext";
 
 type HistoryItem = { kind: "session"; date: string; data: SessionDto } | { kind: "activity"; date: string; data: ActivityLogDto };
@@ -85,7 +82,7 @@ export default function Profile() {
   const monthShort = (m: number) => tRaw(`calendar.monthsShort_${m + 1}`);
   const { confirm, dialog } = useConfirm();
   const { prompt, dialog: promptDialog } = usePrompt();
-  const { weightUnit, distanceUnit, lengthUnit } = useUserUnits();
+  const { weightUnit, distanceUnit } = useUserUnits();
   // Reserve extra bottom space when FloatingWorkoutBar is showing, so its
   // fixed pill doesn't land on top of this page's own bottom buttons
   // (e.g. the workouts-history "Show all" toggle).
@@ -562,21 +559,24 @@ export default function Profile() {
         </Collapsible>
       </div>
 
-      {user?.isPremium && (
-        <div className="mx-4">
-          <Collapsible
-            title={
-              <span className="flex items-center gap-1.5">
-                Body measurements <PremiumBadge compact />
-              </span>
-            }
-            icon={<Ruler size={16} weight="fill" color="var(--color-accent)" />}
-            peek={<LastMeasurementPeek logs={visibleLogs} unit={lengthUnit} />}
-          >
-            <MeasurementsCard logs={visibleLogs} unit={lengthUnit} onChanged={refreshMetrics} />
-          </Collapsible>
+      {/* Locked on hold pending a rework (2026-10-23) — same treatment as
+          Full Block in WorkoutHub.tsx: feature works, but shown disabled
+          rather than exposed half-reworked. Was previously gated behind
+          user?.isPremium instead; now shown to everyone, just locked. */}
+      <div className="mx-4">
+        <div className="flex items-center gap-3 p-3.5 rounded-[20px] opacity-50" style={{ background: "var(--color-surface)" }}>
+          <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-500)" }}>
+            <Ruler size={18} weight="fill" />
+          </span>
+          <span className="flex-1 flex flex-col gap-0.5">
+            <span className="text-[15px] font-semibold">Body measurements</span>
+            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              Coming soon — being reworked
+            </span>
+          </span>
+          <Lock size={14} color="var(--color-neutral-600)" />
         </div>
-      )}
+      </div>
 
       {user && (
         <div className="mx-4">
@@ -805,42 +805,6 @@ function LastBodyweightPeek({ logs, unit }: { logs: BodyMetricLogDto[]; unit: We
   );
 }
 
-// Collapsed-state preview for the measurements section — one representative
-// tracked field (whichever was logged most recently across all of them),
-// same "big number + date" shape as LastBodyweightPeek just above.
-function LastMeasurementPeek({ logs, unit }: { logs: BodyMetricLogDto[]; unit: LengthUnit }) {
-  let best: { key: string; value: number; date: string } | null = null;
-  for (const log of logs) {
-    if (!log.measurements) continue;
-    for (const [key, value] of Object.entries(log.measurements)) {
-      if (!best || new Date(log.date).getTime() > new Date(best.date).getTime()) best = { key, value, date: log.date };
-    }
-  }
-
-  if (!best) {
-    return (
-      <div className="flex items-baseline gap-2.5">
-        <span className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
-          No measurements logged yet
-        </span>
-      </div>
-    );
-  }
-
-  const label = MEASUREMENT_FIELDS.find((f) => f.key === best!.key)?.label ?? best.key;
-
-  return (
-    <div className="flex items-baseline gap-2.5">
-      <span className="text-[30px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
-        {toDisplayLength(best.value, unit)}
-        {unit}
-      </span>
-      <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-        {label} · {new Date(best.date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
-      </span>
-    </div>
-  );
-}
 
 function formatDuration(startIso: string, endIso: string): string {
   const minutes = Math.max(0, Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 60000));

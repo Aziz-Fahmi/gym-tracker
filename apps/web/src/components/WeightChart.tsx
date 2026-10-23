@@ -1,4 +1,5 @@
 import { memo, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { addBodyMetric, BodyMetricLogDto, deleteBodyMetric, updateBodyMetric } from "../api";
 import { toDisplayWeight, toStoredWeight, WeightUnit } from "../lib/units";
 import { formatDateEU } from "../lib/dateFormat";
@@ -7,7 +8,7 @@ import { WeightPicker } from "./WeightPicker";
 import { ProgressPhotoCompare } from "./ProgressPhotoCompare";
 import { ImageCropper } from "./ImageCropper";
 import { BodyweightEntriesSheet } from "./BodyweightEntriesSheet";
-import { Camera, Images, Plus } from "@phosphor-icons/react";
+import { ArrowLeft, Camera, Images, Plus } from "@phosphor-icons/react";
 import { ChartInfoButton } from "./ChartInfo";
 
 interface Point {
@@ -64,11 +65,23 @@ export const WeightChart = memo(function WeightChart({
   const { confirm, dialog } = useConfirm();
   const [rangeDays, setRangeDays] = useState(90);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const [showPicker, setShowPicker] = useState(false);
+  // Adding a new entry is a two-step flow: pick the weight (addStep
+  // "weight"), then decide whether to attach a progress photo before the
+  // entry is actually saved (addStep "photo") — not a prompt shown after the
+  // fact, so there's one clear "did I save this right" moment instead of two.
+  const [addStep, setAddStep] = useState<"closed" | "weight" | "photo">("closed");
+  const [pendingWeight, setPendingWeight] = useState<number | null>(null);
+  const [stagedPhoto, setStagedPhoto] = useState<string | null>(null);
+  // The parent's `logs` prop only reflects the new entry once its own
+  // onChanged()-triggered refetch resolves — previously that left a visible
+  // gap where the just-saved weight didn't appear until something else
+  // re-rendered the page. Stashing it here too means it shows immediately;
+  // once the real `logs` catches up (same id) the dedupe below drops the
+  // optimistic copy with no visible change.
+  const [optimisticLogs, setOptimisticLogs] = useState<BodyMetricLogDto[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [promptPhotoForId, setPromptPhotoForId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cropJob, setCropJob] = useState<{ src: string; isObjectUrl: boolean; onDone: (dataUrl: string) => void } | null>(null);
@@ -99,12 +112,7 @@ export const WeightChart = memo(function WeightChart({
 
   function attachPhoto(id: string, file: File) {
     startCrop(file, (dataUrl) => {
-      updateBodyMetric(id, { imageUrl: dataUrl })
-        .then(() => {
-          setPromptPhotoForId(null);
-          onChanged();
-        })
-        .catch((e) => setError((e as Error).message));
+      updateBodyMetric(id, { imageUrl: dataUrl }).then(onChanged).catch((e) => setError((e as Error).message));
     });
   }
 
@@ -122,12 +130,18 @@ export const WeightChart = memo(function WeightChart({
   // `logs` are always stored in canonical kg — convert once here so every
   // downstream calculation (chart geometry, ticks, tooltip, list rows) just
   // works in the user's current display unit without further conversion.
+  const effectiveLogs = useMemo(() => {
+    const ids = new Set(logs.map((l) => l.id));
+    return [...logs, ...optimisticLogs.filter((l) => !ids.has(l.id))];
+  }, [logs, optimisticLogs]);
+
   const allPoints: Point[] = useMemo(
     () =>
-      logs
+      effectiveLogs
         .filter((l) => l.weight != null)
-        .map((l) => ({ id: l.id, date: l.date, weight: toDisplayWeight(l.weight as number, unit), imageUrl: l.imageUrl })),
-    [logs, unit]
+        .map((l) => ({ id: l.id, date: l.date, weight: toDisplayWeight(l.weight as number, unit), imageUrl: l.imageUrl }))
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()),
+    [effectiveLogs, unit]
   );
 
   const photosWithImages = useMemo(
@@ -150,6 +164,7 @@ export const WeightChart = memo(function WeightChart({
   }, [allPoints, rangeDays]);
 
   const { path, coords, minY, maxY } = useMemo(() => buildPath(points), [points]);
+  const avgPath = useMemo(() => buildWeeklyAveragePath(points, coords, minY, maxY), [points, coords, minY, maxY]);
   const yTicks = buildYTicks(minY, maxY);
   const latest = points[points.length - 1];
   const hovered = hoverIndex !== null && coords[hoverIndex] ? { point: points[hoverIndex], coord: coords[hoverIndex] } : null;
@@ -170,17 +185,15 @@ export const WeightChart = memo(function WeightChart({
     setHoverIndex(nearest);
   }
 
-  async function handleQuickAdd(value: number) {
+  async function handleFinishAdd(value: number, imageUrl: string | null) {
     setBusy(true);
     setError(null);
     try {
-      const created = await addBodyMetric({ weight: toStoredWeight(value, unit), date: new Date().toISOString(), imageUrl: null });
-      setShowPicker(false);
-      // The ruler picker itself is a generic weight/height input reused
-      // everywhere (per the design), so it has no photo field — prompting for
-      // one right after saving is how a new entry ever gets attached to a
-      // progress photo, which "Compare progress photos" needs at least two of.
-      setPromptPhotoForId(created.id);
+      const created = await addBodyMetric({ weight: toStoredWeight(value, unit), date: new Date().toISOString(), imageUrl });
+      setOptimisticLogs((o) => [...o, created]);
+      setAddStep("closed");
+      setPendingWeight(null);
+      setStagedPhoto(null);
       onChanged();
     } catch (e) {
       setError((e as Error).message);
@@ -243,10 +256,20 @@ export const WeightChart = memo(function WeightChart({
             </button>
           ))}
         </div>
-        <ChartInfoButton
-          title="Bodyweight"
-          description="Your logged bodyweight over time, filtered to the selected range. Tap or drag across the line to see the exact weight and date at any point; the shaded area just fills the space under the line for readability, it has no separate meaning."
-        />
+        <div className="flex items-center gap-2">
+          {avgPath && (
+            <span className="flex items-center gap-1 text-[10px]" style={{ color: "var(--color-neutral-500)" }}>
+              <svg width="12" height="4" aria-hidden>
+                <line x1={0} y1={2} x2={12} y2={2} stroke="var(--color-neutral-300)" strokeWidth={1.5} strokeDasharray="3,2" />
+              </svg>
+              Weekly avg
+            </span>
+          )}
+          <ChartInfoButton
+            title="Bodyweight"
+            description="Your logged bodyweight over time, filtered to the selected range. The solid line is each logged entry; the dashed line is a trailing 7-day average, smoothing out day-to-day noise (water weight, meal timing) so the real trend is easier to see. Tap or drag across the line to see the exact weight and date at any point; the shaded area just fills the space under the line for readability, it has no separate meaning."
+          />
+        </div>
       </div>
 
       {points.length === 0 ? (
@@ -296,6 +319,10 @@ export const WeightChart = memo(function WeightChart({
               fill="var(--color-accent-900)"
               className="animate-gt-fade"
             />
+          )}
+
+          {avgPath && (
+            <path d={avgPath} fill="none" stroke="var(--color-neutral-300)" strokeWidth={1.25} strokeDasharray="4,3" strokeLinecap="round" />
           )}
 
           <path
@@ -404,42 +431,92 @@ export const WeightChart = memo(function WeightChart({
           entries pair below it — Compare and Edit entries are a matched
           secondary pair (or Edit entries alone, centered, when there aren't
           2+ photos to compare). */}
-      <button onClick={() => setShowPicker(true)} className="btn-primary w-full h-11 text-sm flex items-center justify-center gap-1.5 mt-3">
+      <button onClick={() => setAddStep("weight")} className="btn-primary w-full h-11 text-sm flex items-center justify-center gap-1.5 mt-3">
         <Plus size={15} weight="bold" /> Add weight
       </button>
 
-      {showPicker && (
+      {addStep === "weight" && (
         <WeightPicker
           unit={unit}
           initialValue={latest ? latest.weight : unit === "kg" ? 75 : 165}
           subtitle="Logged weights default to today. Use Edit entries below to backdate one."
-          onDone={handleQuickAdd}
-          onCancel={() => setShowPicker(false)}
+          doneLabel="Next"
+          onDone={(value) => {
+            setPendingWeight(value);
+            setAddStep("photo");
+          }}
+          onCancel={() => setAddStep("closed")}
         />
       )}
 
-      {promptPhotoForId && (
-        <div className="flex items-center gap-2 mt-2">
-          <label
-            className="flex-1 h-[46px] rounded-[14px] flex items-center justify-center gap-1.5 text-sm cursor-pointer"
-            style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
-          >
-            <Camera size={16} /> Add a progress photo
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) attachPhoto(promptPhotoForId, file);
-              }}
-            />
-          </label>
-          <button onClick={() => setPromptPhotoForId(null)} className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
-            Skip
-          </button>
-        </div>
-      )}
+      {addStep === "photo" &&
+        pendingWeight != null &&
+        createPortal(
+          <div className="fixed inset-0 z-50" style={{ background: "var(--color-bg)" }}>
+            <div className="h-full flex flex-col p-5 animate-gt-page" style={{ color: "var(--color-text)" }}>
+              <button
+                onClick={() => {
+                  setAddStep("closed");
+                  setPendingWeight(null);
+                  setStagedPhoto(null);
+                }}
+                aria-label="Back"
+                className="w-11 h-11 rounded-full flex items-center justify-center"
+                style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+              >
+                <ArrowLeft size={18} />
+              </button>
+
+              <div className="flex flex-col items-center gap-2 text-center mt-4">
+                <div className="text-[28px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
+                  Add a progress photo?
+                </div>
+                <div className="text-sm leading-snug max-w-[290px] text-balance" style={{ color: "var(--color-neutral-400)" }}>
+                  Logged {pendingWeight} {unit} for today. Attach a photo now, or skip — you can always add one later from Edit entries.
+                </div>
+              </div>
+
+              <div className="flex-1 flex flex-col items-center justify-center gap-4">
+                {stagedPhoto ? (
+                  <img src={stagedPhoto} alt="" className="w-40 h-52 object-cover rounded-2xl" />
+                ) : (
+                  <label
+                    className="w-40 h-52 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer"
+                    style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-400)" }}
+                  >
+                    <Camera size={28} />
+                    <span className="text-sm">Choose a photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) startCrop(file, (dataUrl) => setStagedPhoto(dataUrl));
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+
+              {stagedPhoto ? (
+                <button disabled={busy} onClick={() => handleFinishAdd(pendingWeight, stagedPhoto)} className="btn-primary h-[60px] text-base">
+                  Save
+                </button>
+              ) : (
+                <button
+                  disabled={busy}
+                  onClick={() => handleFinishAdd(pendingWeight, null)}
+                  className="h-[60px] text-base rounded-2xl"
+                  style={{ background: "var(--color-surface)", color: "var(--color-neutral-300)" }}
+                >
+                  Skip
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {editingId && (() => {
         const p = allPoints.find((pt) => pt.id === editingId);
@@ -528,6 +605,24 @@ function buildPath(points: Point[]) {
   const path = coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ");
 
   return { path, coords, minY, maxY };
+}
+
+// A second line, drawn at each daily point's x position but at the height of
+// the trailing 7-day average weight as of that date — same x-domain as the
+// daily line so the two overlay cleanly, just smoothed on the y-axis.
+function buildWeeklyAveragePath(points: Point[], coords: { x: number; y: number }[], minY: number, maxY: number): string {
+  if (points.length < 2) return "";
+  const avgCoords = points.map((p, i) => {
+    const cutoff = new Date(p.date).getTime() - 6 * 86400000;
+    let sum = 0;
+    let count = 0;
+    for (let j = i; j >= 0 && new Date(points[j].date).getTime() >= cutoff; j--) {
+      sum += points[j].weight;
+      count++;
+    }
+    return { x: coords[i].x, y: yToPx(sum / count, minY, maxY) };
+  });
+  return avgCoords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ");
 }
 
 function xToPx(i: number, minX: number, maxX: number) {

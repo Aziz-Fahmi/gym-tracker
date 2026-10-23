@@ -19,6 +19,7 @@ export function WeightPicker({
   initialValue,
   title = "Log your weight",
   subtitle,
+  doneLabel,
   onDone,
   onCancel,
 }: {
@@ -26,6 +27,7 @@ export function WeightPicker({
   initialValue: number;
   title?: string;
   subtitle?: string;
+  doneLabel?: string;
   onDone: (value: number) => void;
   onCancel: () => void;
 }) {
@@ -41,6 +43,7 @@ export function WeightPicker({
       unitLabel={unit}
       title={title}
       subtitle={subtitle}
+      doneLabel={doneLabel}
       onDone={onDone}
       onCancel={onCancel}
     />

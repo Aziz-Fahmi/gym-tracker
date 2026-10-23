@@ -27,6 +27,7 @@ export function NumberWheelPicker({
   subtitle,
   format,
   tickGap = 12,
+  doneLabel = "Save",
   onDone,
   onCancel,
 }: {
@@ -44,6 +45,9 @@ export function NumberWheelPicker({
   // (faster to reach a far value like 100kg), larger gives finer per-tick
   // control. Defaults to WeightPicker's bodyweight-ruler spacing.
   tickGap?: number;
+  // "Save" by default — WeightChart's add-weight flow uses "Next" since
+  // tapping it doesn't persist anything yet, just moves to the photo step.
+  doneLabel?: string;
   onDone: (value: number) => void;
   onCancel: () => void;
 }) {
@@ -166,7 +170,7 @@ export function NumberWheelPicker({
         </div>
 
         <button onClick={() => onDone(value)} className="btn-primary h-[60px] text-base">
-          Save
+          {doneLabel}
         </button>
       </div>
     </div>,
