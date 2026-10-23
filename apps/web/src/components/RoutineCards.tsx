@@ -51,17 +51,23 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
   // one card is currently open, so one shared ref covers it.
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const previewRef = useRef<HTMLDivElement | null>(null);
-  function scrollSoon(el: HTMLDivElement | null) {
-    if (!el) return;
-    setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+  // Takes a getter, not the element itself — the preview div only mounts
+  // once a day with slots is actually selected, so reading `.current`
+  // eagerly (at the same time setSelectedDayId is called, before React has
+  // re-rendered) read null on the very first tap every time; it only
+  // "worked" on a second tap because by then the div from the first tap was
+  // already sitting in the DOM. Reading it lazily inside the timeout, after
+  // the state update has had a chance to render, fixes that.
+  function scrollSoon(getEl: () => HTMLDivElement | null) {
+    setTimeout(() => getEl()?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
   }
   function toggleProgram(id: string, isOpen: boolean) {
     setSelectedProgramId(isOpen ? null : id);
-    if (!isOpen) scrollSoon(cardRefs.current[id]);
+    if (!isOpen) scrollSoon(() => cardRefs.current[id]);
   }
   function toggleDay(dayId: string, on: boolean) {
     setSelectedDayId(on ? null : dayId);
-    if (!on) scrollSoon(previewRef.current);
+    if (!on) scrollSoon(() => previewRef.current);
   }
 
   useEffect(() => {
