@@ -635,10 +635,10 @@ function ActivityInfoModal({
                   setEditingName(true);
                 }}
                 aria-label="Edit activity name"
-                className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
-                style={{ background: "var(--color-neutral-900)" }}
+                className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center"
+                style={{ background: "var(--color-accent-900)" }}
               >
-                <PencilSimple size={14} color="var(--color-neutral-400)" />
+                <PencilSimple size={16} weight="bold" color="var(--color-accent)" />
               </button>
             )}
           </div>
@@ -648,10 +648,10 @@ function ActivityInfoModal({
           onClick={!readOnly ? onEditDate : undefined}
           disabled={readOnly}
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium"
-          style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
+          style={!readOnly ? { background: "var(--color-accent-900)", color: "var(--color-accent)" } : { background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
         >
           Started {formatDateTime(startDate)}
-          {!readOnly && <PencilSimple size={11} color="var(--color-neutral-500)" />}
+          {!readOnly && <PencilSimple size={13} weight="bold" color="var(--color-accent)" />}
         </button>
 
         <button onClick={onClose} className="w-full h-11 rounded-full text-sm flex items-center justify-center gap-1.5" style={{ border: "1px solid var(--color-divider)" }}>
