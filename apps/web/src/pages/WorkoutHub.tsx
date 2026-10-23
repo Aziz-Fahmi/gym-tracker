@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
-import { Barbell, Books, Play, PersonSimpleRun, MagicWand, CaretRight, Lightning, Target } from "@phosphor-icons/react";
+import { Barbell, Books, Play, PersonSimpleRun, MagicWand, CaretRight, Lightning, Target, Lock } from "@phosphor-icons/react";
 import { getActivities, getExercises } from "../api";
 import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
@@ -131,17 +131,20 @@ function PlanChoiceSheet({
           </span>
           <CaretRight size={14} color="var(--color-neutral-600)" />
         </button>
-        <button onClick={onFullBlock} className="flex items-center gap-3 p-3.5 rounded-2xl text-left" style={{ background: "var(--color-neutral-900)" }}>
-          <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}>
+        {/* Locked on hold pending a rework (2026-10-23) — flow still works end
+            to end, but the UX/copy needs another pass before it's exposed
+            again. Remove `disabled`/this comment once that's done. */}
+        <button disabled className="flex items-center gap-3 p-3.5 rounded-2xl text-left opacity-50 cursor-not-allowed" style={{ background: "var(--color-neutral-900)" }}>
+          <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-500)" }}>
             <Lightning size={18} weight="duotone" />
           </span>
           <span className="flex-1 flex flex-col gap-0.5">
             <span className="text-sm font-semibold">Full Block</span>
             <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-              Several weeks of periodized %-of-max training, in one go
+              Coming soon — being reworked
             </span>
           </span>
-          <CaretRight size={14} color="var(--color-neutral-600)" />
+          <Lock size={14} color="var(--color-neutral-600)" />
         </button>
         <button onClick={onPowerSplit} className="flex items-center gap-3 p-3.5 rounded-2xl text-left" style={{ background: "var(--color-neutral-900)" }}>
           <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}>
