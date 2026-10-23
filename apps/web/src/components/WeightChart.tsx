@@ -8,8 +8,9 @@ import { WeightPicker } from "./WeightPicker";
 import { ProgressPhotoCompare } from "./ProgressPhotoCompare";
 import { ImageCropper } from "./ImageCropper";
 import { BodyweightEntriesSheet } from "./BodyweightEntriesSheet";
-import { ArrowLeft, Camera, Images, Plus } from "@phosphor-icons/react";
+import { ArrowLeft, Camera, Images, Plus, Scales } from "@phosphor-icons/react";
 import { ChartInfoButton } from "./ChartInfo";
+import { EmptyState } from "./FeedSection";
 
 interface Point {
   id: string;
@@ -344,9 +345,16 @@ export const WeightChart = memo(function WeightChart({
       </div>
 
       {points.length === 0 ? (
-        <p className="text-sm py-4" style={{ color: "var(--color-neutral-500)" }}>
-          No entries in this range.
-        </p>
+        allPoints.length === 0 ? (
+          <EmptyState
+            icon={Scales}
+            title="No bodyweight logged"
+            message="Log your weight to start tracking it over time."
+            action={{ label: "Log weight", onClick: () => setAddStep("weight") }}
+          />
+        ) : (
+          <EmptyState icon={Scales} title="No entries in this range" message="Try a wider time range to see your logged weight." />
+        )
       ) : (
         <svg
           ref={svgRef}

@@ -7,6 +7,7 @@ import { toDisplayWeight, WeightUnit } from "../lib/units";
 import { ExercisePicker } from "./ExercisePicker";
 import { EntityImage } from "./EntityImage";
 import { SwipeToDelete } from "./SwipeToDelete";
+import { EmptyState } from "./FeedSection";
 
 const COLLAPSED_COUNT = 3;
 const GRID_COLS = "1fr 46px 46px 46px";
@@ -280,12 +281,12 @@ export const PRTable = memo(function PRTable({
             );
           })}
           {order.length === 0 && (
-            <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center">
-              <Trophy size={22} style={{ color: "var(--color-neutral-600)" }} />
-              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                Add a lift to start tracking your PRs.
-              </span>
-            </div>
+            <EmptyState
+              icon={Trophy}
+              title="No lifts tracked"
+              message="Add a lift to start tracking your PRs."
+              action={{ label: "Add a lift", onClick: () => setAdding(true) }}
+            />
           )}
         </div>
         {hiddenCount > 0 && (
