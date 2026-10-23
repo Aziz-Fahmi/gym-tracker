@@ -1,19 +1,29 @@
-import { dateKey } from "./WorkoutCalendar";
-
 const WEEKDAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"];
+
+// A *local* calendar-day key — deliberately not `dateKey()` from
+// WorkoutCalendar (which slices a UTC ISO string). This strip builds its
+// week grid out of local-midnight Date objects; round-tripping those through
+// `.toISOString()` shifts them into the previous UTC day for any positive
+// UTC offset (e.g. Germany, UTC+2), which was landing "today" one cell too
+// far forward — the 24th highlighted as today when it was still the 23rd.
+function localDayKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 // Compact Monday-Sunday view of the current week — used as the Calendar
 // section's collapsed peek, so there's something useful to glance at instead
 // of nothing, without paying for the full month grid every time.
 export function CurrentWeekStrip({ dates }: { dates: string[] }) {
-  const workoutDates = new Set(dates.map((d) => dateKey(d)));
+  const workoutDates = new Set(dates.map((d) => localDayKey(new Date(d))));
   const today = new Date();
+  const todayKey = localDayKey(today);
   const mondayOffset = (today.getDay() + 6) % 7;
   const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - mondayOffset);
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
-    return { day: d.getDate(), key: dateKey(d.toISOString()), isToday: dateKey(d.toISOString()) === dateKey(today.toISOString()) };
+    const key = localDayKey(d);
+    return { day: d.getDate(), key, isToday: key === todayKey };
   });
 
   return (
