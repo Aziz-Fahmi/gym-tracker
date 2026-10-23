@@ -511,27 +511,32 @@ export const MuscleRecovery = memo(function MuscleRecovery({ sessions }: { sessi
 // A compact bar floating just above the bottom nav (same position as
 // FloatingWorkoutBar) instead of a full bottom-sheet menu — tapping a muscle
 // now only has one real question to ask ("browse its exercises?"), so a
-// sheet covering a third of the screen for that is more than it needs.
+// sheet covering a third of the screen for that is more than it needs. No
+// Cancel button — the invisible backdrop below the bar dismisses it on any
+// tap outside instead.
 function MuscleBrowsePrompt({ tag, onClose, onBrowse }: { tag: Tag; onClose: () => void; onBrowse: () => void }) {
   const { t, tRaw } = useT();
   const muscleName = tRaw(`muscles.${tag}`);
   return createPortal(
-    <div className="fixed bottom-[86px] inset-x-3 z-[25] max-w-lg mx-auto animate-gt-rise">
-      <div
-        className="flex items-center gap-3 py-2.5 pl-4 pr-2 rounded-[20px]"
-        style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
-      >
-        <span className="flex-1 text-sm font-medium">
-          {t("recovery.justBrowse")} {muscleName} {t("recovery.exercisesWord")}?
-        </span>
-        <button onClick={onClose} className="shrink-0 h-9 px-3 rounded-full text-sm" style={{ color: "var(--color-neutral-400)" }}>
-          {t("common.cancel")}
-        </button>
-        <button onClick={onBrowse} className="btn-primary shrink-0 h-9 px-4 text-sm">
-          {t("recovery.browse")}
-        </button>
+    <>
+      <div className="fixed inset-0 z-[24]" onClick={onClose} />
+      <div className="fixed bottom-[86px] inset-x-3 z-[25] max-w-lg mx-auto animate-gt-rise">
+        <div
+          className="flex items-center gap-3 py-2.5 pl-4 pr-2 rounded-[20px]"
+          style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
+        >
+          <div className="flex-1 flex flex-col gap-0.5">
+            <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+              {t("recovery.groupSelected")}
+            </span>
+            <span className="text-sm font-semibold">{muscleName}</span>
+          </div>
+          <button onClick={onBrowse} className="btn-primary shrink-0 h-9 px-4 text-sm">
+            {t("recovery.browseExercises")}
+          </button>
+        </div>
       </div>
-    </div>,
+    </>,
     document.body
   );
 }

@@ -67,9 +67,12 @@ export const WeightChart = memo(function WeightChart({
   const { confirm, dialog } = useConfirm();
   const [rangeDays, setRangeDays] = useState(90);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  // Default on, remembered per device — toggled from inside the chart's
-  // info popup rather than a separate button on the chart itself, since it's
-  // a "how is this drawn" setting, not a primary action.
+  // Default on, remembered per device — toggled from inside the chart's info
+  // popup rather than a separate button on the chart itself, since it's a
+  // "how is this drawn" setting, not a primary action. Flipping the switch
+  // only moves `pendingWeeklyAvg`; the chart itself (and localStorage) only
+  // picks it up once Save is tapped, which only appears once the two values
+  // actually differ.
   const [showWeeklyAvg, setShowWeeklyAvg] = useState(() => {
     try {
       return localStorage.getItem(WEEKLY_AVG_KEY) !== "0";
@@ -77,16 +80,14 @@ export const WeightChart = memo(function WeightChart({
       return true;
     }
   });
-  function toggleWeeklyAvg() {
-    setShowWeeklyAvg((v) => {
-      const next = !v;
-      try {
-        localStorage.setItem(WEEKLY_AVG_KEY, next ? "1" : "0");
-      } catch {
-        // ignore — worst case the preference just doesn't persist
-      }
-      return next;
-    });
+  const [pendingWeeklyAvg, setPendingWeeklyAvg] = useState(showWeeklyAvg);
+  function saveWeeklyAvgPref() {
+    setShowWeeklyAvg(pendingWeeklyAvg);
+    try {
+      localStorage.setItem(WEEKLY_AVG_KEY, pendingWeeklyAvg ? "1" : "0");
+    } catch {
+      // ignore — worst case the preference just doesn't persist
+    }
   }
   // Adding a new entry is a two-step flow: pick the weight (addStep
   // "weight"), then decide whether to attach a progress photo before the
@@ -311,20 +312,33 @@ export const WeightChart = memo(function WeightChart({
           title="Bodyweight"
           description="Your logged bodyweight over time, filtered to the selected range. Tap or drag across the line to see the exact weight and date at any point; the shaded area just fills the space under the line for readability, it has no separate meaning. The thin vertical lines mark week boundaries, with that week's average weight shown above it (only for weeks you actually logged something in)."
           extra={
-            <button onClick={toggleWeeklyAvg} className="flex items-center justify-between gap-3 mt-1">
-              <span className="text-[13px]" style={{ color: "var(--color-neutral-300)" }}>
-                Show weekly average
-              </span>
-              <span
-                className="relative shrink-0 w-9 h-5 rounded-full transition-colors"
-                style={{ background: showWeeklyAvg ? "var(--neon)" : "var(--color-neutral-700)" }}
+            <div className="flex flex-col gap-2 mt-1">
+              <button
+                onClick={() => setPendingWeeklyAvg((v) => !v)}
+                className="flex items-center justify-between gap-3"
               >
+                <span className="text-[13px]" style={{ color: "var(--color-neutral-300)" }}>
+                  Show weekly average
+                </span>
+                {/* Padded flex box with the knob as a normal flex child (not
+                    absolute+transform) — the knob can never render outside
+                    the pill since the box model itself constrains it. */}
                 <span
-                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform"
-                  style={{ transform: showWeeklyAvg ? "translateX(18px)" : "translateX(2px)" }}
-                />
-              </span>
-            </button>
+                  className="shrink-0 w-9 h-5 rounded-full p-0.5 flex transition-colors"
+                  style={{ background: pendingWeeklyAvg ? "var(--neon)" : "var(--color-neutral-700)" }}
+                >
+                  <span
+                    className="w-4 h-4 rounded-full bg-white transition-[margin]"
+                    style={{ marginLeft: pendingWeeklyAvg ? "auto" : 0 }}
+                  />
+                </span>
+              </button>
+              {pendingWeeklyAvg !== showWeeklyAvg && (
+                <button onClick={saveWeeklyAvgPref} className="btn-primary h-8 text-sm">
+                  Save
+                </button>
+              )}
+            </div>
           }
         />
       </div>
