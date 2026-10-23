@@ -7,7 +7,18 @@ import { Info, X } from "@phosphor-icons/react";
 // every chart in the app (WeightChart, WorkoutFrequencyChart, MuscleRecovery,
 // ExerciseDetail's 1RM trend) so the tap target and popup styling stay
 // identical everywhere instead of each chart rolling its own.
-export function ChartInfoButton({ title, description }: { title: string; description: string }) {
+export function ChartInfoButton({
+  title,
+  description,
+  extra,
+}: {
+  title: string;
+  description: string;
+  // Rendered below the description — a per-chart setting (e.g. WeightChart's
+  // weekly-average toggle) that belongs next to the explanation of what it
+  // does, rather than as its own separate button cluttering the chart itself.
+  extra?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -45,6 +56,7 @@ export function ChartInfoButton({ title, description }: { title: string; descrip
               <p className="text-[13px] leading-snug" style={{ color: "var(--color-neutral-300)" }}>
                 {description}
               </p>
+              {extra}
             </div>
           </div>,
           document.body

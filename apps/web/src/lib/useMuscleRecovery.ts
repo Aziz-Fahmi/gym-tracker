@@ -91,9 +91,8 @@ export function computeMuscleInfo(sessions: SessionDto[]): Record<MuscleTag, Tag
   return out;
 }
 
-// Used by routed pages (`WorkoutBuilderPage`, `MuscleNewWorkoutPage`,
-// `MuscleAppendPage`) that mount independently of `MuscleRecovery` and so
-// can't receive `sessions` as a prop.
+// Used by routed pages (`WorkoutBuilderPage`) that mount independently of
+// `MuscleRecovery` and so can't receive `sessions` as a prop.
 export function useMuscleRecoveryInfo() {
   const [info, setInfo] = useState<Record<MuscleTag, TagInfo> | null>(null);
   const [error, setError] = useState<string | null>(null);

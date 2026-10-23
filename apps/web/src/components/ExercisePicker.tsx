@@ -10,6 +10,7 @@ import { EquipmentFilterSheet } from "./EquipmentFilterSheet";
 import { saveReturnScroll } from "../lib/returnScroll";
 import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
 import { ClearButton } from "./ClearButton";
+import { SwipeBlocks } from "./SwipeBlocks";
 import { useT } from "../i18n/I18nContext";
 
 // Multi-select mode keys its in-progress checklist off the host page's path —
@@ -27,6 +28,7 @@ export function ExercisePicker({
   onCancel,
   single = false,
   recentExerciseIds,
+  swipeLayout = false,
 }: {
   onAdd: (exercises: Exercise[]) => void;
   onCancel: () => void;
@@ -38,6 +40,14 @@ export function ExercisePicker({
   // so "recent exercises" is a real ordering, not just whatever the library
   // happens to return.
   recentExerciseIds?: string[];
+  // PR table's add-exercise flow only (per the user's explicit scope
+  // decision — other callers, e.g. the full-library "Add exercises" picker
+  // or mid-workout swap, keep the scrollable list since swiping through
+  // 1000+ exercises 3-at-a-time with no scrollbar would be painful there).
+  // Pages the (already search/filtered) results 3-at-a-time via SwipeBlocks,
+  // same gesture as StartWorkout's split-day preview, instead of a scroll
+  // list.
+  swipeLayout?: boolean;
 }) {
   const navigate = useNavigate();
   const { t, tRaw } = useT();
@@ -137,6 +147,48 @@ export function ExercisePicker({
       })()
     : filteredExercises;
 
+  function renderRow(ex: Exercise) {
+    const isSelected = !single && selectedIds.includes(ex.id);
+    const primaryMuscle = ex.muscleGroups[0];
+    return (
+      <div
+        key={ex.id}
+        onClick={() => toggleSelected(ex.id)}
+        className="flex items-center gap-3 p-2 rounded-2xl cursor-pointer active:scale-[0.98] transition-transform duration-150"
+        style={{ background: isSelected ? "color-mix(in oklab, var(--neon) 14%, transparent)" : "transparent" }}
+      >
+        <span className="relative w-16 h-16 rounded-xl shrink-0 overflow-hidden">
+          <EntityImage name={ex.name} imageUrl={ex.imageUrl} thumbPath={ex.thumbPath} demoImageUrl={ex.demoImageUrl} />
+          {isSelected && (
+            <span className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center" style={{ background: "var(--neon)" }}>
+              <Check size={12} weight="bold" color="#0a0a0a" />
+            </span>
+          )}
+        </span>
+        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+          <span className="text-[15px] font-medium leading-snug">{ex.name}</span>
+          {primaryMuscle && (
+            <span className="text-xs capitalize" style={{ color: "var(--color-neutral-500)" }}>
+              {tRaw(`muscles.${primaryMuscle}`)}
+            </span>
+          )}
+        </div>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            goViewInLibrary(ex.id);
+          }}
+          aria-label={t("library.viewInLibrary")}
+          title={t("library.viewInLibrary")}
+          className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
+          style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
+        >
+          <Info size={16} />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-[18px] p-3.5" style={{ background: "var(--color-surface)" }}>
       {error && (
@@ -192,57 +244,17 @@ export function ExercisePicker({
         </button>
       </div>
 
-      <div className="flex flex-col gap-1.5 max-h-[65vh] overflow-y-auto mb-2.5">
-        {orderedExercises.map((ex) => {
-          const isSelected = !single && selectedIds.includes(ex.id);
-          const primaryMuscle = ex.muscleGroups[0];
-          return (
-            <div
-              key={ex.id}
-              onClick={() => toggleSelected(ex.id)}
-              className="flex items-center gap-3 p-2 rounded-2xl cursor-pointer active:scale-[0.98] transition-transform duration-150"
-              style={{ background: isSelected ? "color-mix(in oklab, var(--neon) 14%, transparent)" : "transparent" }}
-            >
-              <span className="relative w-16 h-16 rounded-xl shrink-0 overflow-hidden">
-                <EntityImage name={ex.name} imageUrl={ex.imageUrl} thumbPath={ex.thumbPath} demoImageUrl={ex.demoImageUrl} />
-                {isSelected && (
-                  <span
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center"
-                    style={{ background: "var(--neon)" }}
-                  >
-                    <Check size={12} weight="bold" color="#0a0a0a" />
-                  </span>
-                )}
-              </span>
-              <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                <span className="text-[15px] font-medium leading-snug">{ex.name}</span>
-                {primaryMuscle && (
-                  <span className="text-xs capitalize" style={{ color: "var(--color-neutral-500)" }}>
-                    {tRaw(`muscles.${primaryMuscle}`)}
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  goViewInLibrary(ex.id);
-                }}
-                aria-label={t("library.viewInLibrary")}
-                title={t("library.viewInLibrary")}
-                className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
-                style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
-              >
-                <Info size={16} />
-              </button>
-            </div>
-          );
-        })}
-        {orderedExercises.length === 0 && (
-          <p className="text-sm px-2.5 py-2" style={{ color: "var(--color-neutral-500)" }}>
-            {t("library.noExercisesFoundShort")}
-          </p>
-        )}
-      </div>
+      {orderedExercises.length === 0 ? (
+        <p className="text-sm px-2.5 py-2 mb-2.5" style={{ color: "var(--color-neutral-500)" }}>
+          {t("library.noExercisesFoundShort")}
+        </p>
+      ) : swipeLayout ? (
+        <div className="mb-2.5">
+          <SwipeBlocks items={orderedExercises} blockSize={3} renderItem={(ex) => renderRow(ex)} />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5 max-h-[65vh] overflow-y-auto mb-2.5">{orderedExercises.map((ex) => renderRow(ex))}</div>
+      )}
 
       <div className="flex gap-2">
         <button onClick={handleCancel} className="flex-1 h-10 rounded-full text-sm" style={{ border: "1px solid var(--color-divider)" }}>

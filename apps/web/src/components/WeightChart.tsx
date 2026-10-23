@@ -39,6 +39,8 @@ function shouldShowPointLabel(index: number, total: number): boolean {
   return index % step === 0 || index === total - 1;
 }
 
+const WEEKLY_AVG_KEY = "gym-tracker-weight-weekly-avg";
+
 const RANGE_OPTIONS: Array<{ label: string; days: number }> = [
   { label: "1M", days: 30 },
   { label: "3M", days: 90 },
@@ -65,6 +67,27 @@ export const WeightChart = memo(function WeightChart({
   const { confirm, dialog } = useConfirm();
   const [rangeDays, setRangeDays] = useState(90);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  // Default on, remembered per device — toggled from inside the chart's
+  // info popup rather than a separate button on the chart itself, since it's
+  // a "how is this drawn" setting, not a primary action.
+  const [showWeeklyAvg, setShowWeeklyAvg] = useState(() => {
+    try {
+      return localStorage.getItem(WEEKLY_AVG_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  function toggleWeeklyAvg() {
+    setShowWeeklyAvg((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem(WEEKLY_AVG_KEY, next ? "1" : "0");
+      } catch {
+        // ignore — worst case the preference just doesn't persist
+      }
+      return next;
+    });
+  }
   // Adding a new entry is a two-step flow: pick the weight (addStep
   // "weight"), then decide whether to attach a progress photo before the
   // entry is actually saved (addStep "photo") — not a prompt shown after the
@@ -164,8 +187,36 @@ export const WeightChart = memo(function WeightChart({
   }, [allPoints, rangeDays]);
 
   const { path, coords, minY, maxY } = useMemo(() => buildPath(points), [points]);
-  const avgPath = useMemo(() => buildWeeklyAveragePath(points, coords, minY, maxY), [points, coords, minY, maxY]);
   const yTicks = buildYTicks(minY, maxY);
+  // One group per calendar week (Monday-start) that actually has an entry —
+  // a week with nothing logged just doesn't produce a group, so no
+  // separator/label appears for it, per the user's explicit "if there is no
+  // entries in that week nothing will show."
+  const weekGroups = useMemo(() => {
+    const order: string[] = [];
+    const byKey = new Map<string, number[]>();
+    points.forEach((p, i) => {
+      const key = mondayWeekKey(p.date);
+      if (!byKey.has(key)) {
+        byKey.set(key, []);
+        order.push(key);
+      }
+      byKey.get(key)!.push(i);
+    });
+    return order.map((key) => {
+      const idxs = byKey.get(key)!;
+      return { firstIdx: idxs[0], lastIdx: idxs[idxs.length - 1], avg: idxs.reduce((s, i) => s + points[i].weight, 0) / idxs.length };
+    });
+  }, [points]);
+  const weekMarkers = useMemo(() => {
+    if (!showWeeklyAvg || coords.length === 0) return { separators: [] as number[], labels: [] as { x: number; avg: number }[] };
+    const separators: number[] = [];
+    const labels = weekGroups.map((g, gi) => {
+      if (gi > 0) separators.push((coords[weekGroups[gi - 1].lastIdx].x + coords[g.firstIdx].x) / 2);
+      return { x: (coords[g.firstIdx].x + coords[g.lastIdx].x) / 2, avg: g.avg };
+    });
+    return { separators, labels };
+  }, [weekGroups, coords, showWeeklyAvg]);
   const latest = points[points.length - 1];
   const hovered = hoverIndex !== null && coords[hoverIndex] ? { point: points[hoverIndex], coord: coords[hoverIndex] } : null;
 
@@ -256,20 +307,26 @@ export const WeightChart = memo(function WeightChart({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
-          {avgPath && (
-            <span className="flex items-center gap-1 text-[10px]" style={{ color: "var(--color-neutral-500)" }}>
-              <svg width="12" height="4" aria-hidden>
-                <line x1={0} y1={2} x2={12} y2={2} stroke="var(--color-neutral-300)" strokeWidth={1.5} strokeDasharray="3,2" />
-              </svg>
-              Weekly avg
-            </span>
-          )}
-          <ChartInfoButton
-            title="Bodyweight"
-            description="Your logged bodyweight over time, filtered to the selected range. The solid line is each logged entry; the dashed line is a trailing 7-day average, smoothing out day-to-day noise (water weight, meal timing) so the real trend is easier to see. Tap or drag across the line to see the exact weight and date at any point; the shaded area just fills the space under the line for readability, it has no separate meaning."
-          />
-        </div>
+        <ChartInfoButton
+          title="Bodyweight"
+          description="Your logged bodyweight over time, filtered to the selected range. Tap or drag across the line to see the exact weight and date at any point; the shaded area just fills the space under the line for readability, it has no separate meaning. The thin vertical lines mark week boundaries, with that week's average weight shown above it (only for weeks you actually logged something in)."
+          extra={
+            <button onClick={toggleWeeklyAvg} className="flex items-center justify-between gap-3 mt-1">
+              <span className="text-[13px]" style={{ color: "var(--color-neutral-300)" }}>
+                Show weekly average
+              </span>
+              <span
+                className="relative shrink-0 w-9 h-5 rounded-full transition-colors"
+                style={{ background: showWeeklyAvg ? "var(--neon)" : "var(--color-neutral-700)" }}
+              >
+                <span
+                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform"
+                  style={{ transform: showWeeklyAvg ? "translateX(18px)" : "translateX(2px)" }}
+                />
+              </span>
+            </button>
+          }
+        />
       </div>
 
       {points.length === 0 ? (
@@ -321,9 +378,9 @@ export const WeightChart = memo(function WeightChart({
             />
           )}
 
-          {avgPath && (
-            <path d={avgPath} fill="none" stroke="var(--color-neutral-300)" strokeWidth={1.25} strokeDasharray="4,3" strokeLinecap="round" />
-          )}
+          {weekMarkers.separators.map((x, i) => (
+            <line key={i} x1={x} x2={x} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="var(--color-neutral-800)" strokeWidth={1} strokeDasharray="2,2" />
+          ))}
 
           <path
             d={path}
@@ -391,6 +448,23 @@ export const WeightChart = memo(function WeightChart({
               </text>
             ) : null
           )}
+
+          {weekMarkers.labels.map((l, i) => (
+            <text
+              key={i}
+              x={l.x}
+              y={14}
+              textAnchor="middle"
+              fontSize={9}
+              fontWeight={600}
+              fill="var(--color-neutral-400)"
+              stroke="var(--color-surface)"
+              strokeWidth={3}
+              paintOrder="stroke"
+            >
+              {Math.round(l.avg * 10) / 10}
+            </text>
+          ))}
 
           {hovered && (
             <>
@@ -607,22 +681,17 @@ function buildPath(points: Point[]) {
   return { path, coords, minY, maxY };
 }
 
-// A second line, drawn at each daily point's x position but at the height of
-// the trailing 7-day average weight as of that date — same x-domain as the
-// daily line so the two overlay cleanly, just smoothed on the y-axis.
-function buildWeeklyAveragePath(points: Point[], coords: { x: number; y: number }[], minY: number, maxY: number): string {
-  if (points.length < 2) return "";
-  const avgCoords = points.map((p, i) => {
-    const cutoff = new Date(p.date).getTime() - 6 * 86400000;
-    let sum = 0;
-    let count = 0;
-    for (let j = i; j >= 0 && new Date(points[j].date).getTime() >= cutoff; j--) {
-      sum += points[j].weight;
-      count++;
-    }
-    return { x: coords[i].x, y: yToPx(sum / count, minY, maxY) };
-  });
-  return avgCoords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ");
+// Monday-start week bucket key for a date, e.g. "2026-10-19" — the Monday of
+// that date's week. Not shown to the user, just a grouping id so every entry
+// logged within the same calendar week lands in the same bucket regardless
+// of which day of the week it was logged on.
+function mondayWeekKey(iso: string): string {
+  const d = new Date(iso);
+  const dayIndex = (d.getDay() + 6) % 7; // 0 = Monday
+  const monday = new Date(d);
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(d.getDate() - dayIndex);
+  return monday.toISOString().slice(0, 10);
 }
 
 function xToPx(i: number, minX: number, maxX: number) {

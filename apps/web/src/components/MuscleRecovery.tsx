@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Books, ListPlus, MagicWand, Minus, Plus, PlusCircle, SlidersHorizontal, Pulse } from "@phosphor-icons/react";
+import { createPortal } from "react-dom";
+import { MagicWand, Minus, Plus, SlidersHorizontal, Pulse } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { getExercises, SessionDto } from "../api";
 import { ChartInfoButton } from "./ChartInfo";
@@ -20,12 +21,10 @@ import { useT } from "../i18n/I18nContext";
 // per granular muscle natively (strictly more accurate, same idea the
 // previous version of this file already established).
 //
-// "Build a new workout" / "append" / exercise-picking destinations are real
-// routes (`/workout/muscle/:tag/start`, `/workout/muscle/:tag/append`,
-// `/workout/builder`) rather than overlay components rendered in-place —
-// per the user's explicit, twice-repeated "told u it needs to be separate
-// page" correction: a pixel-perfect full-screen div still leaves Profile
-// mounted behind it, which is exactly what they kept seeing.
+// Tapping a muscle just offers to browse that muscle's exercises (a real
+// route, `/workout/library?muscle=:tag`) — the earlier "add to new workout" /
+// "append to existing" menu options were removed (2026-10-23) along with
+// their now-orphaned destination pages, per the user's explicit request.
 
 // ---- Body-shape geometry, ported verbatim (coordinates, not something to
 // reinterpret) from the design's `BASE`/`RG`/`CL` + mirror helper. ----
@@ -492,19 +491,9 @@ export const MuscleRecovery = memo(function MuscleRecovery({ sessions }: { sessi
       </button>
 
       {menuTag && (
-        <MuscleMenu
+        <MuscleBrowsePrompt
           tag={menuTag}
           onClose={() => {
-            setMenuTag(null);
-            setSelectedTag(null);
-          }}
-          onNewWorkout={() => {
-            navigate(`/workout/muscle/${menuTag}/start`);
-            setMenuTag(null);
-            setSelectedTag(null);
-          }}
-          onAppend={() => {
-            navigate(`/workout/muscle/${menuTag}/append`);
             setMenuTag(null);
             setSelectedTag(null);
           }}
@@ -519,46 +508,30 @@ export const MuscleRecovery = memo(function MuscleRecovery({ sessions }: { sessi
   );
 });
 
-// Tapping a muscle opens the design's 3-option bottom sheet (ported from the
-// handoff's `go = tag => () => this.menu(...)`). This stays a lightweight
-// bottom sheet (not a route) — it's a tiny menu, not a "workout building"
-// screen, same category as every other `DropdownMenu` in the app. Its three
-// destinations are real routes, though (see `onNewWorkout`/`onAppend`/
-// `onBrowse` above).
-function MuscleMenu({
-  tag,
-  onClose,
-  onNewWorkout,
-  onAppend,
-  onBrowse,
-}: {
-  tag: Tag;
-  onClose: () => void;
-  onNewWorkout: () => void;
-  onAppend: () => void;
-  onBrowse: () => void;
-}) {
+// A compact bar floating just above the bottom nav (same position as
+// FloatingWorkoutBar) instead of a full bottom-sheet menu — tapping a muscle
+// now only has one real question to ask ("browse its exercises?"), so a
+// sheet covering a third of the screen for that is more than it needs.
+function MuscleBrowsePrompt({ tag, onClose, onBrowse }: { tag: Tag; onClose: () => void; onBrowse: () => void }) {
   const { t, tRaw } = useT();
   const muscleName = tRaw(`muscles.${tag}`);
-  const items = [
-    { icon: PlusCircle, label: t("recovery.addToNewWorkout"), onSelect: onNewWorkout },
-    { icon: ListPlus, label: t("recovery.appendToExisting"), onSelect: onAppend },
-    { icon: Books, label: `${t("recovery.justBrowse")} ${muscleName} ${t("recovery.exercisesWord")}`, onSelect: onBrowse },
-  ];
-  return (
-    <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg mx-auto flex flex-col gap-1.5 p-4 pb-5 animate-gt-sheet" style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}>
-        <div className="w-9 h-1 rounded-full mx-auto mb-1.5" style={{ background: "var(--color-neutral-700)" }} />
-        <div className="text-lg font-semibold px-1 mb-1">{muscleName}</div>
-        {items.map(({ icon: Icon, label, onSelect }) => (
-          <button key={label} onClick={onSelect} className="flex items-center gap-3 p-3 rounded-2xl text-left" style={{ background: "var(--color-neutral-900)" }}>
-            <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-surface)" }}>
-              <Icon size={19} color="var(--color-accent)" />
-            </span>
-            <span className="text-sm font-medium">{label}</span>
-          </button>
-        ))}
+  return createPortal(
+    <div className="fixed bottom-[86px] inset-x-3 z-[25] max-w-lg mx-auto animate-gt-rise">
+      <div
+        className="flex items-center gap-3 py-2.5 pl-4 pr-2 rounded-[20px]"
+        style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
+      >
+        <span className="flex-1 text-sm font-medium">
+          {t("recovery.justBrowse")} {muscleName} {t("recovery.exercisesWord")}?
+        </span>
+        <button onClick={onClose} className="shrink-0 h-9 px-3 rounded-full text-sm" style={{ color: "var(--color-neutral-400)" }}>
+          {t("common.cancel")}
+        </button>
+        <button onClick={onBrowse} className="btn-primary shrink-0 h-9 px-4 text-sm">
+          {t("recovery.browse")}
+        </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

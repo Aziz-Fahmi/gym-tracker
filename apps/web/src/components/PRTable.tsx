@@ -311,7 +311,7 @@ export const PRTable = memo(function PRTable({
       </div>
 
       {adding ? (
-        <ExercisePicker single onAdd={([ex]) => addExercise(ex)} onCancel={() => setAdding(false)} />
+        <ExercisePicker single swipeLayout onAdd={([ex]) => addExercise(ex)} onCancel={() => setAdding(false)} />
       ) : (
         <button
           onClick={() => setAdding(true)}

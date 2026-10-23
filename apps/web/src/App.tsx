@@ -36,8 +36,6 @@ const BlockBuilder = lazy(() => import("./pages/BlockBuilder"));
 const PowerSplitHub = lazy(() => import("./pages/PowerSplitHub"));
 const PowerSplitBlockPage = lazy(() => import("./pages/PowerSplitBlock"));
 const WorkoutBuilderPage = lazy(() => import("./pages/WorkoutBuilderPage"));
-const MuscleNewWorkoutPage = lazy(() => import("./pages/MuscleNewWorkoutPage"));
-const MuscleAppendPage = lazy(() => import("./pages/MuscleAppendPage"));
 const Profile = lazy(() => import("./pages/Profile"));
 const Progress = lazy(() => import("./pages/Progress"));
 const PublicProfile = lazy(() => import("./pages/PublicProfile"));
@@ -141,8 +139,6 @@ export default function App() {
         <Route path="/workout/library/pick" element={<ExercisePickerPage />} />
         <Route path="/activities/pick" element={<AddActivityPickerPage />} />
         <Route path="/workout/builder" element={<WorkoutBuilderPage />} />
-        <Route path="/workout/muscle/:tag/start" element={<MuscleNewWorkoutPage />} />
-        <Route path="/workout/muscle/:tag/append" element={<MuscleAppendPage />} />
         <Route path="/exercise/:exerciseId" element={<ExerciseDetail />} />
         <Route path="/progress" element={<Progress />} />
         <Route path="/profile" element={<Profile />} />

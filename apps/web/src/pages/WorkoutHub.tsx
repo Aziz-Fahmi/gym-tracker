@@ -15,6 +15,14 @@ import { useT } from "../i18n/I18nContext";
 // Workout's "From a split" section now, not as its own card here.
 const HUB_CARD_HEIGHT = 116;
 
+// An exact "1345 exercises" reads as overwhelming on first open — rounding
+// down to the nearest thousand (with a "+") keeps the number reassuring
+// ("there's plenty") instead of intimidating, without lying about scale.
+function formatLibraryCount(n: number): string {
+  if (n < 1000) return String(n);
+  return `${Math.floor(n / 1000) * 1000}+`;
+}
+
 // The new Workout tab landing screen — big nav cards instead of the old
 // single scrolling page with everything inline. Ported from the design
 // handoff's `rt.workout` (Gym Tracker App.dc.html ~L88-109).
@@ -78,8 +86,9 @@ export default function WorkoutHub() {
           icon={<Books size={20} color="var(--color-accent)" />}
           circle={<Barbell size={30} weight="duotone" color="var(--color-accent)" />}
           title={t("workout.library")}
-          sub={`${counts.library} ${t("workout.libraryExercises")}`}
+          sub={`${formatLibraryCount(counts.library)} ${t("workout.libraryExercises")}`}
           count={counts.library}
+          countLabel={formatLibraryCount(counts.library)}
           delay="0.16s"
         />
       </div>
@@ -178,6 +187,7 @@ function NavCard({
   title,
   sub,
   count,
+  countLabel,
   delay,
   variant = "surface",
 }: {
@@ -187,6 +197,11 @@ function NavCard({
   title: React.ReactNode;
   sub: string;
   count?: number;
+  // Overrides what's shown in the badge (still gated on count/countLabel
+  // being present) — the library's real exercise count (1000+) reads as
+  // scary in a plain numeric badge; this shows a rounded "1000+" instead
+  // while `sub` below can still say the precise count in words.
+  countLabel?: string;
   delay: string;
   variant?: "surface" | "neon";
 }) {
@@ -222,12 +237,12 @@ function NavCard({
           }}
         >
           {circle}
-          {count != null && (
+          {(count != null || countLabel) && (
             <span
               className="absolute top-0 -right-1 min-w-[24px] h-[24px] px-1.5 rounded-full text-xs font-bold flex items-center justify-center"
               style={{ background: "var(--neon)", color: "#0a0a0a", boxShadow: "0 0 0 4px var(--color-surface)" }}
             >
-              {count}
+              {countLabel ?? count}
             </span>
           )}
         </span>
