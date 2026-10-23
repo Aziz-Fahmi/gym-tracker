@@ -17,7 +17,7 @@ import { BackButton } from "../components/BackButton";
 import { EmptyState } from "../components/FeedSection";
 import { SwipeToDelete } from "../components/SwipeToDelete";
 import { formatDateEU } from "../lib/dateFormat";
-import { markFollowersSeen } from "../lib/notifications";
+import { dismissFollowerEntry, getDismissedFollowerIds, markFollowersSeen } from "../lib/notifications";
 import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
 import { useT } from "../i18n/I18nContext";
 
@@ -55,11 +55,17 @@ export default function Notifications() {
     deleteNotification(id).catch(() => setNotifications(prev));
   }
 
+  function handleDismissFollower(id: string) {
+    dismissFollowerEntry(id);
+    setFollowers((list) => list.filter((f) => f.id !== id));
+  }
+
   useEffect(() => {
     Promise.all([getFollowRequests(), getFollowers(), getNotifications()])
       .then(([r, f, n]) => {
+        const dismissed = getDismissedFollowerIds();
         setRequests(r);
-        setFollowers(f);
+        setFollowers(f.filter((entry) => !dismissed.has(entry.id)));
         setNotifications(n);
       })
       .catch((e) => setError(e.message))
@@ -215,24 +221,25 @@ export default function Notifications() {
           <EmptyState icon={Bell} title={t("notifications.emptyTitle")} message={t("notifications.emptyDesc")} />
         )}
         {followers.map((f) => (
-          <button
+          <SwipeToDelete
             key={f.id}
+            onDelete={() => handleDismissFollower(f.id)}
             onClick={() => {
               if (!f.follower.handle) return;
               saveReturnScroll();
               navigate(`/u/${f.follower.handle}`);
             }}
-            className="flex items-center gap-3 px-3.5 py-2.5 rounded-[18px] text-left"
-            style={{ background: "var(--color-surface)" }}
           >
-            <NotifAvatar pictureUrl={f.follower.pictureUrl} name={f.follower.name} />
-            <div className="flex-1 min-w-0">
-              <div className="text-[15px] font-medium truncate">{f.follower.name || `@${f.follower.handle}`}</div>
-              <div className="text-xs flex items-center gap-1" style={{ color: "var(--color-neutral-500)" }}>
-                <UserPlus size={11} weight="bold" /> {t("notifications.startedFollowing")} · {formatDateEU(f.createdAt)}
+            <div className="flex items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer" style={{ background: "var(--color-surface)" }}>
+              <NotifAvatar pictureUrl={f.follower.pictureUrl} name={f.follower.name} />
+              <div className="flex-1 min-w-0">
+                <div className="text-[15px] font-medium truncate">{f.follower.name || `@${f.follower.handle}`}</div>
+                <div className="text-xs flex items-center gap-1" style={{ color: "var(--color-neutral-500)" }}>
+                  <UserPlus size={11} weight="bold" /> {t("notifications.startedFollowing")} · {formatDateEU(f.createdAt)}
+                </div>
               </div>
             </div>
-          </button>
+          </SwipeToDelete>
         ))}
       </div>
     </div>

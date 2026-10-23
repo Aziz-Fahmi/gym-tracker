@@ -2230,6 +2230,7 @@ export default function ActiveSession() {
               <span className="flex-1 min-w-0 truncate text-xl font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
                 {getWorkoutName(session)}
               </span>
+              {!readOnly && <PencilSimple size={12} weight="bold" color="var(--color-accent)" className="shrink-0" />}
               <CaretRight size={13} color="var(--color-accent)" className="shrink-0" />
             </button>
           </div>

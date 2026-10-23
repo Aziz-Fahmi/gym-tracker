@@ -310,6 +310,7 @@ export default function ActiveActivity() {
         <button onClick={() => setShowInfoModal(true)} className="flex-1 min-w-0 flex items-center gap-2 text-2xl font-semibold text-left" style={{ fontFamily: "var(--font-display)" }}>
           <Icon color="var(--color-accent)" />
           <span className="min-w-0 truncate">{getActivityName(log)}</span>
+          {!readOnly && <PencilSimple size={12} weight="bold" color="var(--color-accent)" className="shrink-0" />}
           <CaretRight size={13} color="var(--color-accent)" className="shrink-0" />
         </button>
         {isInProgress && !readOnly ? (

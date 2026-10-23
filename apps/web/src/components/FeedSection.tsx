@@ -144,14 +144,27 @@ export function EmptyState({
 }) {
   return (
     <div
-      className="flex flex-col items-center text-center gap-2.5 py-7 px-5 rounded-[24px] animate-gt-rise"
+      className="flex flex-col items-center text-center gap-2.5 py-8 px-5 rounded-[24px] animate-gt-rise"
       style={{ border: "1px dashed var(--color-neutral-800)" }}
     >
-      <span
-        className="relative w-[76px] h-[76px] rounded-full flex items-center justify-center animate-gt-pop"
-        style={{ background: "color-mix(in oklab, var(--neon) 10%, var(--color-neutral-900))" }}
-      >
-        <Icon size={36} weight="duotone" color="var(--color-accent)" />
+      {/* A small "spot illustration" scene — an organic blob plus a few
+          scattered accent shapes behind the icon — rather than a flat
+          icon-in-a-circle, so empty states read as friendlier/designed
+          without pulling in external illustration assets. */}
+      <span className="relative w-[108px] h-[108px] flex items-center justify-center animate-gt-pop">
+        <span
+          className="absolute w-[92px] h-[92px]"
+          style={{ background: "color-mix(in oklab, var(--neon) 12%, var(--color-neutral-900))", borderRadius: "42% 58% 54% 46% / 48% 42% 58% 52%" }}
+        />
+        <span className="absolute top-1 right-2 w-3 h-3 rounded-full" style={{ background: "color-mix(in oklab, var(--neon) 40%, var(--color-neutral-900))" }} />
+        <span className="absolute bottom-2 left-1 w-2.5 h-2.5 rounded-full" style={{ background: "var(--color-neutral-700)" }} />
+        <span className="absolute bottom-4 right-1 w-2 h-2 rotate-45 rounded-[3px]" style={{ background: "color-mix(in oklab, var(--neon) 26%, var(--color-neutral-900))" }} />
+        <span
+          className="relative w-16 h-16 rounded-full flex items-center justify-center"
+          style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
+        >
+          <Icon size={32} weight="duotone" color="var(--color-accent)" />
+        </span>
       </span>
       <span className="text-base font-semibold">{title}</span>
       <span className="text-[13px] leading-snug max-w-[260px] text-balance" style={{ color: "var(--color-neutral-400)" }}>
