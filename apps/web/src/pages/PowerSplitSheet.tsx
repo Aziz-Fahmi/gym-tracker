@@ -118,7 +118,7 @@ const ROLE_EXPLANATIONS: { role: SplitRole; text: string }[] = [
   { role: "Top", text: "A lighter top single/ramp later in the week." },
   { role: "PracticeBench", text: "Other bench variations using the same training max without being the main or top set: Paused Bench (Day 2), Close-Grip Bench (Day 4)." },
   { role: "Accessory", text: "Tied to a lift without driving its training max: Leg Extension for squat; Incline Bench Press, DB Bench Press, Weighted Tricep Dips and Lever Chest Press for bench; DB One-Arm Row for back." },
-  { role: "Bodybuilding", text: "Everything else — isolation and conditioning work not tied to any lift's training max." },
+  { role: "Bodybuilding", text: "Everything else: isolation and conditioning work not tied to any lift's training max." },
 ];
 
 // Equipment words that eat the most horizontal space in a narrow name
@@ -136,6 +136,17 @@ const NAME_ABBREVIATIONS: [RegExp, string][] = [
 ];
 function abbreviateExerciseName(name: string): string {
   return NAME_ABBREVIATIONS.reduce((acc, [pattern, short]) => acc.replace(pattern, short), name);
+}
+
+// The one visual treatment for an actual math formula on the sheet (dark
+// pill, light tabular-nums text) — used for every formula shown anywhere,
+// in and out of popups, so a formula always reads the same way.
+function FormulaPill({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="self-start text-[12px] font-semibold px-2.5 py-1 rounded-full tabular-nums" style={{ background: "var(--color-surface)", color: "var(--color-text)" }}>
+      {children}
+    </span>
+  );
 }
 
 const REFERENCE_COLLAPSED_KEY = "gym-tracker-power-split-sheet-reference-collapsed";
@@ -199,6 +210,14 @@ export default function PowerSplitSheet() {
   const nonDeloadWeeks = block.weeks.slice(0, -1);
   const unitLabel = weightUnit === "lbs" ? "LB" : "KG";
 
+  const TRAINING_MAX_ROWS = [
+    { label: "Bench", half: block.maxes.benchHalf, color: "#5b9bf7" },
+    { label: "Squat", half: block.maxes.squatHalf, color: "var(--neon)" },
+    { label: "Deadlift", half: block.maxes.deadliftHalf, color: "#e8b84b" },
+    { label: "OHP", half: block.maxes.ohpHalf, color: "#a78bfa" },
+  ];
+  const trueMaxDisplay = (half: number) => toDisplayWeight(Number(formatKg(half)) / 0.9, weightUnit);
+
   // Accessory/Bodybuilding exercises don't get their own named chip in the
   // split overview below (there can be several per day and they'd crowd
   // it out) — a count bubble per day is how they stay visible there.
@@ -255,7 +274,19 @@ export default function PowerSplitSheet() {
                 Training maxes
                 <ChartInfoButton
                   title="Training maxes"
-                  description="Your training max, not your true 1-rep max — typically ~90% of a true 1RM. Every percentage prescribed anywhere in this sheet works off these four numbers."
+                  description="Set below your true 1-rep max so there's always room to add weight over the block. Every percentage prescribed anywhere in this sheet works off these four numbers."
+                  extra={
+                    <div className="flex flex-col gap-1.5 mt-1">
+                      {TRAINING_MAX_ROWS.map((r) => (
+                        <div key={r.label} className="flex items-center gap-2">
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
+                          <span className="text-[12px]" style={{ color: "var(--color-neutral-300)" }}>
+                            {r.label}: <span className="font-semibold" style={{ color: "var(--color-text)" }}>{toDisplayWeight(Number(formatKg(r.half)), weightUnit)}{unitLabel}</span> training max, about {trueMaxDisplay(r.half)}{unitLabel} true 1RM.
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  }
                 />
               </span>
               <table className="text-[12px]" style={{ borderCollapse: "collapse", width: "100%" }}>
@@ -266,14 +297,12 @@ export default function PowerSplitSheet() {
                   </tr>
                 </thead>
                 <tbody>
-                  {[
-                    { label: "Bench", half: block.maxes.benchHalf },
-                    { label: "Squat", half: block.maxes.squatHalf },
-                    { label: "Deadlift", half: block.maxes.deadliftHalf },
-                    { label: "OHP", half: block.maxes.ohpHalf },
-                  ].map((lift) => (
+                  {TRAINING_MAX_ROWS.map((lift) => (
                     <tr key={lift.label} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
-                      <td className="py-1 font-medium">{lift.label}</td>
+                      <td className="py-1 font-medium">
+                        <span className="inline-block w-1.5 h-1.5 rounded-full mr-1.5" style={{ background: lift.color }} />
+                        {lift.label}
+                      </td>
                       <td className="py-1 text-right tabular-nums">{toDisplayWeight(Number(formatKg(lift.half)), weightUnit)}</td>
                     </tr>
                   ))}
@@ -287,12 +316,18 @@ export default function PowerSplitSheet() {
                 Estimated 1RM formula
                 <ChartInfoButton
                   title="Estimated 1RM"
-                  description="A true 1-rep max is rarely tested every week, so any set gets converted to one comparable number via the Epley formula: weight x (1 + reps / 30)."
+                  description="A true 1-rep max is rarely tested every week, so any set gets converted to one comparable number via the Epley formula."
+                  extra={
+                    <div className="flex flex-col gap-2 mt-1">
+                      <FormulaPill>e1RM = weight × (1 + reps ÷ 30)</FormulaPill>
+                      <span className="text-[12px]" style={{ color: "var(--color-neutral-300)" }}>
+                        Example: <span className="font-semibold" style={{ color: "var(--color-accent)" }}>70kg × 5 reps ≈ 82kg e1RM</span>
+                      </span>
+                    </div>
+                  }
                 />
               </span>
-              <span className="self-start text-[12px] font-semibold px-2.5 py-1 rounded-full tabular-nums" style={{ background: "var(--color-surface)", color: "var(--color-text)" }}>
-                e1RM = weight × (1 + reps ÷ 30)
-              </span>
+              <FormulaPill>e1RM = weight × (1 + reps ÷ 30)</FormulaPill>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -301,7 +336,24 @@ export default function PowerSplitSheet() {
                 RPE Rating
                 <ChartInfoButton
                   title="RPE Rating"
-                  description="RPE (Rate of Perceived Exertion) is how hard a set felt, 6-10. This sheet prescribes RIR (Reps In Reserve) instead, which is just RPE flipped: RIR = 10 - RPE. Use this table to translate between the two."
+                  description="RPE (Rate of Perceived Exertion) is how hard a set felt, 6 to 10. The sheet now shows RPE directly, converted from the RIR (Reps In Reserve) each set is actually prescribed at."
+                  extra={
+                    <div className="flex flex-col gap-2 mt-1">
+                      <FormulaPill>RPE = 10 − RIR</FormulaPill>
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: RIR_COLOR.green }} />
+                        <span className="text-[12px]" style={{ color: "var(--color-neutral-300)" }}>
+                          2 reps left (RIR 2) is RPE <span className="font-semibold">8</span>, still comfortable.
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: RIR_COLOR.red }} />
+                        <span className="text-[12px]" style={{ color: "var(--color-neutral-300)" }}>
+                          Nothing left (RIR 0) is RPE <span className="font-semibold">10</span>, an all-out set.
+                        </span>
+                      </div>
+                    </div>
+                  }
                 />
               </span>
               <table className="text-[11px]" style={{ borderCollapse: "collapse", width: "100%" }}>
@@ -326,7 +378,23 @@ export default function PowerSplitSheet() {
                 %1RM → approx rep max
                 <ChartInfoButton
                   title="%1RM → rep max"
-                  description="A standard strength-training reference: roughly how many reps most lifters can get at a given percentage of their true 1-rep max. A general guide, not a guarantee — it varies by lift and by lifter."
+                  description="A standard strength-training reference: roughly how many reps most lifters can get at a given percentage of their true 1-rep max. A general guide, not a guarantee, since it varies by lift and by lifter."
+                  extra={
+                    <div className="flex flex-col gap-1.5 mt-1">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: RIR_COLOR.red }} />
+                        <span className="text-[12px]" style={{ color: "var(--color-neutral-300)" }}>
+                          90%+ is near-max work, only a rep or two.
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: RIR_COLOR.green }} />
+                        <span className="text-[12px]" style={{ color: "var(--color-neutral-300)" }}>
+                          65 to 75% is lighter volume work, more reps per set.
+                        </span>
+                      </div>
+                    </div>
+                  }
                 />
               </span>
               <div className="grid grid-cols-4 gap-1">
@@ -347,7 +415,7 @@ export default function PowerSplitSheet() {
                 Current split
                 <ChartInfoButton
                   title="Current split"
-                  description="What each colored role means — the day tables below are tinted with these same five colors."
+                  description="What each colored role means. The day tables below are tinted with these same five colors."
                   extra={
                     <div className="flex flex-col gap-2 mt-1">
                       {ROLE_EXPLANATIONS.map((r) => {
@@ -355,8 +423,8 @@ export default function PowerSplitSheet() {
                         return (
                           <div key={r.role} className="flex items-start gap-2">
                             <span
-                              className="shrink-0 text-[10px] font-semibold px-2 py-1 rounded-full whitespace-nowrap"
-                              style={{ background: style.background, color: style.color }}
+                              className="shrink-0 text-[10px] font-semibold px-2 py-1 rounded-full text-center"
+                              style={{ background: style.background, color: style.color, minWidth: 92 }}
                             >
                               {ROLE_LEGEND.find((l) => l.role === r.role)?.label}
                             </span>
@@ -558,7 +626,25 @@ function DayTable({
         </span>
         <ChartInfoButton
           title="Table columns"
-          description={`Sets x Reps is how many times to repeat that weight, in ${unit}. % is how much of your training max that weight is (a dash for accessory/bodybuilding exercises, which have no training max). RIR is Reps In Reserve the set is programmed for; the number in parentheses is an estimated RIR recalculated from how far the actual, plate-rounded weight sits from your max, which can read slightly different from the plain prescribed number before it.`}
+          description={`What Sets, Reps, Wt, %TM and RPE mean for each row, in ${unit}.`}
+          extra={
+            <div className="flex flex-col gap-2 mt-1">
+              <FormulaPill>%TM = weight ÷ max × 100</FormulaPill>
+              <FormulaPill>RPE = 10 − RIR</FormulaPill>
+              <span className="text-[12px] leading-snug" style={{ color: "var(--color-neutral-300)" }}>
+                %TM has no training max to measure against for accessory/bodybuilding work, shown as a dash. The number in parentheses after RPE is an{" "}
+                <span className="font-semibold" style={{ color: "var(--color-accent)" }}>estimated</span> RPE, recalculated from how far the actual, plate-rounded weight sits from your max.
+              </span>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {ROLE_LEGEND.map((r) => (
+                  <span key={r.role} className="flex items-center gap-1 text-[9px]" style={{ color: "var(--color-neutral-400)" }}>
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: SPLIT_ROLE_STYLE[r.role].background }} />
+                    {r.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          }
         />
       </div>
       <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
@@ -576,8 +662,8 @@ function DayTable({
               <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Sets</th>
               <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Reps</th>
               <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Wt ({unit})</th>
-              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">%</th>
-              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">RIR</th>
+              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">%TM</th>
+              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">RPE</th>
             </tr>
           </thead>
           <tbody>
@@ -619,7 +705,9 @@ function DayTable({
                           {row.pct != null ? `${Math.round(row.pct)}%` : "—"}
                         </td>
                         <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
-                          {row.rir ? `${row.rir.prescribed}${row.rir.estimated != null ? ` (${row.rir.estimated})` : ""}` : "—"}
+                          {row.rir
+                            ? `${10 - row.rir.prescribed}${row.rir.estimated != null ? ` (${10 - row.rir.estimated})` : ""}`
+                            : "—"}
                         </td>
                       </tr>
                     );
