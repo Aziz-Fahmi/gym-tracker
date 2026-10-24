@@ -353,10 +353,13 @@ function SetupForm({
     return out;
   }
 
-  // Looks up each lift's best-ever Epley-estimated 1RM from the user's own
-  // logged history (same number PRTable falls back to) and prefills a
-  // training max as ~90% of it — the same convention explained in the info
-  // button above. Lifts with no logged history at all are left untouched.
+  // Looks up each lift's heaviest logged single from the user's own history
+  // and inserts it directly, unmodified — no 90% knockdown. A real tested
+  // 1RM is inserted as-is; only when no true single has ever been logged
+  // does this fall back to the Epley estimate (also inserted as-is). The
+  // user is expected to dial these down to an actual training max
+  // themselves if they want one — guessing a percentage on their behalf is
+  // exactly what produced "wrong numbers" before.
   async function handleDetectMaxes() {
     setDetecting(true);
     setDetectedCount(null);
@@ -375,15 +378,9 @@ function SetupForm({
         for (const l of MAIN_LIFTS) {
           const id = ids[l.key];
           const row = id ? byId.get(id) : null;
-          // Prefer the literal heaviest single ever lifted over the Epley
-          // estimate - Epley reliably overshoots on a higher-rep backoff
-          // set (a 7-rep set can "estimate" well above a tested single),
-          // which is exactly the kind of inflated number this is meant to
-          // avoid. Only falls back to the estimate when no true single has
-          // ever been logged for that lift.
           const oneRM = row?.oneRMActual ?? row?.oneRM ?? null;
           if (oneRM == null) continue;
-          next[l.key] = Math.min(MAX_REALISTIC_TM_KG, Math.round((oneRM * 0.9) / 2.5) * 2.5);
+          next[l.key] = Math.min(MAX_REALISTIC_TM_KG, Math.round(oneRM / 2.5) * 2.5);
           found++;
         }
         return next;
@@ -485,7 +482,7 @@ function SetupForm({
         </div>
         {detectedCount != null && (
           <p className="text-xs" style={{ color: detectedCount > 0 ? "var(--neon)" : "var(--color-neutral-500)" }}>
-            {detectedCount > 0 ? `Filled ${detectedCount} of 4 from your logged lifts (~90% of your best single, or an estimate if you've never tested one).` : "No logged history found for these lifts yet — enter them manually."}
+            {detectedCount > 0 ? `Filled ${detectedCount} of 4 from your logged lifts (your best tested single, or an estimate if you've never tested one) — adjust down for your training max if you want one.` : "No logged history found for these lifts yet — enter them manually."}
           </p>
         )}
         <div className="grid grid-cols-2 gap-2">

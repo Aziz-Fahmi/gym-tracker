@@ -1456,6 +1456,7 @@ export const editPowerSplitSet = (
     lineId: PsLineId | null;
     setGroup: PsSetGroupKey | "all groups";
     fromWeek: number;
+    currentWeightHalf: number;
     editedWeightHalf: number;
     scope: "week" | "week-and-following" | "whole-block";
     includeDeload?: boolean;

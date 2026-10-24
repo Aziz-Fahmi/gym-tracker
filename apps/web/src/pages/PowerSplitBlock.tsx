@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CaretRight, CheckCircle, Flag, FileText, Lock, Moon, Plus, Minus, Sliders, Trash, TrendUp, Trophy, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CaretRight, CheckCircle, Flag, FileText, Lock, Moon, PencilSimple, Plus, Minus, Sliders, Trash, TrendUp, Trophy, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
@@ -618,7 +618,10 @@ function ExerciseCard({
               <span className="text-xs w-14 shrink-0 whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
                 {repsLabel}
               </span>
-              <span className="flex-1 text-sm font-semibold whitespace-nowrap">{formatKg(g.weightHalf)} kg</span>
+              <span className="flex-1 text-sm font-semibold whitespace-nowrap flex items-center gap-1.5">
+                {formatKg(g.weightHalf)} kg
+                {editable && <PencilSimple size={11} style={{ color: "var(--color-neutral-500)" }} />}
+              </span>
               {!hideTM && (
                 <span className="text-xs w-10 text-right whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
                   {g.actualPercent != null ? `${g.actualPercent}%` : "—"}
@@ -644,7 +647,7 @@ function EditSheet({
 }: {
   target: EditTarget;
   onClose: () => void;
-  onSave: (body: { exerciseName: string; lineId: PsExerciseBlock["lineId"]; setGroup: PsSetGroup["key"]; fromWeek: number; editedWeightHalf: number; scope: "week" | "week-and-following" | "whole-block"; includeDeload?: boolean }) => Promise<void>;
+  onSave: (body: { exerciseName: string; lineId: PsExerciseBlock["lineId"]; setGroup: PsSetGroup["key"]; fromWeek: number; currentWeightHalf: number; editedWeightHalf: number; scope: "week" | "week-and-following" | "whole-block"; includeDeload?: boolean }) => Promise<void>;
 }) {
   const [weightKg, setWeightKg] = useState(halfToKg(target.group.weightHalf));
   const [scope, setScope] = useState<"week" | "week-and-following" | "whole-block">("week");
@@ -661,6 +664,7 @@ function EditSheet({
         lineId: target.ex.lineId,
         setGroup: target.group.key,
         fromWeek: target.weekNumber,
+        currentWeightHalf: target.group.weightHalf,
         editedWeightHalf: kgToHalf(weightKg),
         scope,
         includeDeload,

@@ -12,7 +12,7 @@ import {
   PlateSettings,
   removeLastExtensionWeek,
 } from "@gym-tracker/shared";
-import { materializeWeeks, parseLockedWeeks, parseMaxes, parseOverrides, parsePlates, PowerSplitBlockRow, toClientBlock } from "../lib/powerSplit";
+import { parseLockedWeeks, parseMaxes, parseOverrides, parsePlates, PowerSplitBlockRow, toClientBlock } from "../lib/powerSplit";
 
 export const powerSplitRouter = Router();
 
@@ -211,6 +211,7 @@ powerSplitRouter.post(
       lineId: string | null;
       setGroup: string;
       fromWeek: number;
+      currentWeightHalf: number;
       editedWeightHalf: number;
       scope: "week" | "week-and-following" | "whole-block";
       includeDeload?: boolean;
@@ -231,19 +232,20 @@ powerSplitRouter.post(
       return res.status(400).json({ error: "Weight cannot be below the empty bar" });
     }
 
-    const weeksBefore = materializeWeeks(row);
-    const currentWeek = weeksBefore.find((w) => w.weekNumber === body.fromWeek);
-    const ex = currentWeek?.days[1]?.concat(currentWeek.days[2], currentWeek.days[3], currentWeek.days[4]).find((e) => e.exerciseName === body.exerciseName && e.lineId === body.lineId);
-    const currentGroup = ex?.groups.find((g) => g.key === body.setGroup || body.setGroup === "all groups");
-    const currentFinalWeightHalf = currentGroup?.weightHalf ?? 0;
-
+    // Delta is computed off `currentWeightHalf`, the exact value the client
+    // just rendered the edit sheet from — not re-derived by matching this
+    // week's weeks-before-edit against (exerciseName, lineId) ourselves.
+    // That re-derivation used to grab the wrong occurrence for exercises
+    // whose base weight differs from what the sheet actually opened with,
+    // silently computing the delta off a different baseline than what the
+    // user saw (e.g. editing "65 -> 70" landing on 105).
     const override: Override = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       exerciseName: body.exerciseName,
       lineId: body.lineId as Override["lineId"],
       setGroup: body.setGroup as Override["setGroup"],
       fromWeek: body.fromWeek,
-      deltaHalf: computeOverrideDelta(body.editedWeightHalf, currentFinalWeightHalf),
+      deltaHalf: computeOverrideDelta(body.editedWeightHalf, body.currentWeightHalf),
       scope: body.scope,
       includeDeload: body.includeDeload,
       createdAt: new Date().toISOString(),
@@ -256,7 +258,7 @@ powerSplitRouter.post(
       where: { id: row.id, version: row.version },
       data: { overrides: JSON.stringify(overrides), version: { increment: 1 } },
     });
-    await audit(row.id, "edit", { override, oldWeightHalf: currentFinalWeightHalf, newWeightHalf: body.editedWeightHalf });
+    await audit(row.id, "edit", { override, oldWeightHalf: body.currentWeightHalf, newWeightHalf: body.editedWeightHalf });
     res.json(toClientBlock(updated as PowerSplitBlockRow));
   })
 );
