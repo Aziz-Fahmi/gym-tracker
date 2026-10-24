@@ -391,8 +391,7 @@ const en = {
     vsStart: "vs. start of period",
     notEnoughData: "No comparison yet. This needs lift history from both before and during the selected date range. Try picking a range that starts further back.",
     topMovers: "Top Movers",
-    topMoversDesc:
-      "Exercises ranked by estimated-1RM gain over the selected period, compared against your best before it started. Swipe for more.",
+    topMoversDesc: "Exercises ranked by estimated-1RM gain over the selected period, compared against your best before it started.",
     topMoversEmpty: "No exercises have both a before and a during reading in this date range yet. Try a range that starts further back.",
     noExerciseHistory: "Log the same exercise before and during this period to see its growth here.",
     volumeTrend: "Training Volume",
