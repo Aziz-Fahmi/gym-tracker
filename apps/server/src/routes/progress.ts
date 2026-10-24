@@ -182,7 +182,13 @@ progressRouter.get("/rep-maxes", asyncHandler(async (req, res) => {
 
   const result = exerciseIds.map((exerciseId) => {
     const list = byExercise.get(exerciseId) ?? [];
-    const oneRM = list.length ? Math.max(...list.map((s) => estimate1RM(s.weight, s.reps))) : null;
+    // A logged `reps: 0` row (e.g. a mis-tapped AMRAP, or a set edited down
+    // to nothing) feeds Epley's formula as if it were a true single — the
+    // reps term just drops out, so the raw weight comes back as the
+    // "estimate" unchanged, happily sitting above sets that were real
+    // attempts. Exclude anything below 1 rep from ever being a candidate.
+    const epleyCandidates = list.filter((s) => s.reps >= 1);
+    const oneRM = epleyCandidates.length ? Math.max(...epleyCandidates.map((s) => estimate1RM(s.weight, s.reps))) : null;
     const oneRMActualCandidates = list.filter((s) => s.reps === 1);
     const threeRMCandidates = list.filter((s) => s.reps >= 3);
     const fiveRMCandidates = list.filter((s) => s.reps >= 5);

@@ -253,6 +253,7 @@ export default function PowerSplitHub() {
 
       {showSetup && (
         <SetupForm
+          nextBlockNumber={(blocks?.length ?? 0) + 1}
           prefill={prefill}
           prefillOverrides={prefillOverrides}
           onCancel={() => setShowSetup(false)}
@@ -314,11 +315,13 @@ function OnboardingSheet({ onClose }: { onClose: () => void }) {
 }
 
 function SetupForm({
+  nextBlockNumber,
   prefill,
   prefillOverrides,
   onCancel,
   onCreated,
 }: {
+  nextBlockNumber: number;
   prefill: PrefillMaxes | null;
   prefillOverrides: PsOverride[] | null;
   onCancel: () => void;
@@ -371,7 +374,14 @@ function SetupForm({
         const next = { ...prev };
         for (const l of MAIN_LIFTS) {
           const id = ids[l.key];
-          const oneRM = id ? byId.get(id)?.oneRM ?? null : null;
+          const row = id ? byId.get(id) : null;
+          // Prefer the literal heaviest single ever lifted over the Epley
+          // estimate - Epley reliably overshoots on a higher-rep backoff
+          // set (a 7-rep set can "estimate" well above a tested single),
+          // which is exactly the kind of inflated number this is meant to
+          // avoid. Only falls back to the estimate when no true single has
+          // ever been logged for that lift.
+          const oneRM = row?.oneRMActual ?? row?.oneRM ?? null;
           if (oneRM == null) continue;
           next[l.key] = Math.min(MAX_REALISTIC_TM_KG, Math.round((oneRM * 0.9) / 2.5) * 2.5);
           found++;
@@ -475,7 +485,7 @@ function SetupForm({
         </div>
         {detectedCount != null && (
           <p className="text-xs" style={{ color: detectedCount > 0 ? "var(--neon)" : "var(--color-neutral-500)" }}>
-            {detectedCount > 0 ? `Filled ${detectedCount} of 4 from your logged lifts (~90% of your best estimated 1RM).` : "No logged history found for these lifts yet — enter them manually."}
+            {detectedCount > 0 ? `Filled ${detectedCount} of 4 from your logged lifts (~90% of your best single, or an estimate if you've never tested one).` : "No logged history found for these lifts yet — enter them manually."}
           </p>
         )}
         <div className="grid grid-cols-2 gap-2">
@@ -519,7 +529,7 @@ function SetupForm({
         </button>
         <button onClick={handleGenerate} disabled={generating || !allFilled} className="btn-primary flex-1 h-12 text-[15px] flex items-center justify-center gap-2 disabled:opacity-40">
           <Barbell size={18} weight="bold" />
-          {generating ? "Building your split..." : "Generate Day 1 – Day 4"}
+          {generating ? "Building your split..." : `Generate Block #${nextBlockNumber}`}
         </button>
       </div>
     </div>

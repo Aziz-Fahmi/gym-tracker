@@ -1,16 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, FileText, Lock, Moon, Plus, Minus, Sliders, Trash, TrendUp, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CaretRight, CheckCircle, Flag, FileText, Lock, Moon, Plus, Minus, Sliders, Trash, TrendUp, Trophy, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
+import { CelebrationOverlay } from "../components/PRCelebration";
 import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
-import { DISPLAY_TOGGLE_KEYS, getPersistedWeek, RIR_COLOR, roleForExercise, round1, setPersistedWeek, SPLIT_ROLE_STYLE, usePersistedToggle } from "../lib/powerSplitDisplay";
+import {
+  DISPLAY_TOGGLE_KEYS,
+  getPersistedWeek,
+  hasCelebratedWeek,
+  markWeekCelebrated,
+  RIR_COLOR,
+  roleForExercise,
+  round1,
+  setPersistedWeek,
+  SPLIT_ROLE_STYLE,
+  usePersistedToggle,
+} from "../lib/powerSplitDisplay";
 import {
   addPowerSplitWeek,
   closePowerSplitBlock,
@@ -56,6 +68,7 @@ export default function PowerSplitBlockPage() {
   const [dayId, setDayId] = useState<PsDayId>(1);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [closing, setClosing] = useState(false);
+  const [blockCelebration, setBlockCelebration] = useState<{ summaries: PsLiftSummary[]; accessoryOverrides: PsOverride[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
   const [exercises, setExercises] = useState<Exercise[]>([]);
@@ -134,16 +147,28 @@ export default function PowerSplitBlockPage() {
     }
   }, [doneDays]);
 
+  // Fires once per block+week, the moment the 4th day gets logged — see
+  // the celebration sheet rendered near the bottom of this component.
+  const [weekCelebration, setWeekCelebration] = useState<{ weekNumber: number; nextWeekNumber: number | null } | null>(null);
+  useEffect(() => {
+    if (!block || !id || weekNumber == null || doneDays.size !== 4) return;
+    if (hasCelebratedWeek(id, weekNumber)) return;
+    markWeekCelebrated(id, weekNumber);
+    const idx = block.weeks.findIndex((w) => w.weekNumber === weekNumber);
+    const next = idx >= 0 ? block.weeks[idx + 1] ?? null : null;
+    setWeekCelebration({ weekNumber, nextWeekNumber: next?.weekNumber ?? null });
+  }, [doneDays, block, id, weekNumber]);
+
   // Any of this page's bottom sheets being open shouldn't let the page
   // behind it keep scrolling on a touch drag — same idea as MuscleRecovery's
   // pinch-zoom lock, just gated on "is any sheet open" instead of "is zoomed".
   useEffect(() => {
-    const anySheetOpen = !!editTarget || closing;
+    const anySheetOpen = !!editTarget || closing || !!blockCelebration;
     document.body.style.overflow = anySheetOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
-  }, [editTarget, closing]);
+  }, [editTarget, closing, blockCelebration]);
 
   const week = useMemo(() => block?.weeks.find((w) => w.weekNumber === weekNumber) ?? null, [block, weekNumber]);
 
@@ -199,6 +224,18 @@ export default function PowerSplitBlockPage() {
   }
   async function handleRedo() {
     await refresh(() => redoPowerSplit(blockId));
+  }
+
+  function proceedToNextBlock() {
+    if (!blockCelebration) return;
+    const { summaries, accessoryOverrides } = blockCelebration;
+    const suggestedMaxes = {
+      bench: halfToKg(summaries.find((s) => s.lift === "bench")!.newMaxHalf),
+      squat: halfToKg(summaries.find((s) => s.lift === "squat")!.newMaxHalf),
+      deadlift: halfToKg(summaries.find((s) => s.lift === "deadlift")!.newMaxHalf),
+      ohp: halfToKg(summaries.find((s) => s.lift === "ohp")!.newMaxHalf),
+    };
+    navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides } });
   }
 
   async function handleDeleteBlock() {
@@ -454,15 +491,49 @@ export default function PowerSplitBlockPage() {
           onConfirm={async (summaries, accessoryOverrides) => {
             await refresh(() => closePowerSplitBlock(blockId, summaries));
             setClosing(false);
-            const suggestedMaxes = {
-              bench: halfToKg(summaries.find((s) => s.lift === "bench")!.newMaxHalf),
-              squat: halfToKg(summaries.find((s) => s.lift === "squat")!.newMaxHalf),
-              deadlift: halfToKg(summaries.find((s) => s.lift === "deadlift")!.newMaxHalf),
-              ohp: halfToKg(summaries.find((s) => s.lift === "ohp")!.newMaxHalf),
-            };
-            navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides } });
+            setBlockCelebration({ summaries, accessoryOverrides });
           }}
         />
+      )}
+
+      {weekCelebration && (
+        <CelebrationOverlay
+          icon={<Flag size={28} weight="fill" color="#0a0a0a" />}
+          title={`Week ${weekCelebration.weekNumber} complete!`}
+          subtitle={weekCelebration.nextWeekNumber != null ? `All 4 days logged — on to week ${weekCelebration.nextWeekNumber}.` : "All 4 days logged — close the block when you're ready."}
+          onDone={() => {
+            if (weekCelebration.nextWeekNumber != null) setWeekNumber(weekCelebration.nextWeekNumber);
+            setWeekCelebration(null);
+          }}
+        />
+      )}
+
+      {blockCelebration && (
+        <CelebrationOverlay
+          icon={<Trophy size={28} weight="fill" color="#0a0a0a" />}
+          title={`Block #${block.blockNumber} complete!`}
+          autoDismissMs={null}
+          onDone={proceedToNextBlock}
+        >
+          <div className="flex flex-col gap-1.5 w-full pt-1">
+            {LIFTS.map((lift) => {
+              const s = blockCelebration.summaries.find((x) => x.lift === lift.key)!;
+              const deltaKg = halfToKg(s.newMaxHalf) - halfToKg(s.oldMaxHalf);
+              return (
+                <div key={lift.key} className="flex items-center justify-between text-[13px] px-1">
+                  <span className="font-medium">{lift.label}</span>
+                  <span className="flex items-center gap-1" style={{ color: deltaKg > 0 ? "var(--neon)" : "var(--color-neutral-400)" }}>
+                    {formatKg(s.oldMaxHalf)} <CaretRight size={10} /> {formatKg(s.newMaxHalf)} kg
+                    {deltaKg > 0 && ` (+${formatKg(kgToHalf(deltaKg))})`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <button onClick={proceedToNextBlock} className="btn-primary h-11 text-sm w-full mt-2">
+            Start next block
+          </button>
+        </CelebrationOverlay>
       )}
 
       {dialog}

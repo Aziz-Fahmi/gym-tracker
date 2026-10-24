@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { ReactNode, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Trophy, X } from "@phosphor-icons/react";
 
@@ -13,13 +13,31 @@ function badgeLabel(badges: number[]): string {
   return sorted.map((n) => `${n}RM`).join(" & ");
 }
 
-// Full-screen, momentary celebration — fires when a logged set beats the
-// user's prior best for a 1/3/5-rep max. Portaled to <body> like every other
-// full-screen overlay in this app (see WeightPicker/ImageCropper notes on why
-// Collapsible's overflow:hidden ancestor breaks `position: fixed` otherwise).
-export function PRCelebration({ badges, exerciseName, onDone }: { badges: number[]; exerciseName: string; onDone: () => void }) {
+// Full-screen, momentary celebration overlay — the confetti-burst + popping
+// badge card shared by every "you did a thing" moment in the app (a new PR,
+// finishing a Power Split week, closing a block). Portaled to <body> like
+// every other full-screen overlay here (see WeightPicker/ImageCropper notes
+// on why Collapsible's overflow:hidden ancestor breaks `position: fixed`
+// otherwise). `autoDismissMs: null` disables the timer for moments worth
+// lingering on (e.g. a block-close summary with numbers to actually read).
+export function CelebrationOverlay({
+  icon,
+  title,
+  subtitle,
+  children,
+  onDone,
+  autoDismissMs = AUTO_DISMISS_MS,
+}: {
+  icon: ReactNode;
+  title: string;
+  subtitle?: string;
+  children?: ReactNode;
+  onDone: () => void;
+  autoDismissMs?: number | null;
+}) {
   useEffect(() => {
-    const t = setTimeout(onDone, AUTO_DISMISS_MS);
+    if (autoDismissMs == null) return;
+    const t = setTimeout(onDone, autoDismissMs);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -42,8 +60,12 @@ export function PRCelebration({ badges, exerciseName, onDone }: { badges: number
   );
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center pointer-events-none">
-      <div className="relative flex items-center justify-center">
+    <div
+      className={`fixed inset-0 z-[60] flex items-center justify-center p-4 ${children ? "" : "pointer-events-none"}`}
+      style={{ background: children ? "rgba(0,0,0,.6)" : undefined }}
+      onClick={children ? onDone : undefined}
+    >
+      <div className="relative flex items-center justify-center" onClick={(e) => children && e.stopPropagation()}>
         {confetti.map((c) => (
           <span
             key={c.id}
@@ -60,7 +82,7 @@ export function PRCelebration({ badges, exerciseName, onDone }: { badges: number
           />
         ))}
         <div
-          className="relative animate-gt-celebrate-badge flex flex-col items-center gap-2 rounded-[28px] px-7 py-6 text-center pointer-events-auto"
+          className="relative animate-gt-celebrate-badge flex flex-col items-center gap-2 rounded-[28px] px-7 py-6 text-center pointer-events-auto max-w-sm"
           style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)", border: "1px solid var(--color-neutral-800)" }}
         >
           <button
@@ -72,17 +94,26 @@ export function PRCelebration({ badges, exerciseName, onDone }: { badges: number
             <X size={13} weight="bold" />
           </button>
           <span className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "var(--neon)" }}>
-            <Trophy size={28} weight="fill" color="#0a0a0a" />
+            {icon}
           </span>
           <span className="text-[20px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
-            New {badgeLabel(badges)} PR!
+            {title}
           </span>
-          <span className="text-[13px] leading-snug" style={{ color: "var(--color-neutral-400)" }}>
-            {exerciseName}
-          </span>
+          {subtitle && (
+            <span className="text-[13px] leading-snug" style={{ color: "var(--color-neutral-400)" }}>
+              {subtitle}
+            </span>
+          )}
+          {children}
         </div>
       </div>
     </div>,
     document.body
+  );
+}
+
+export function PRCelebration({ badges, exerciseName, onDone }: { badges: number[]; exerciseName: string; onDone: () => void }) {
+  return (
+    <CelebrationOverlay icon={<Trophy size={28} weight="fill" color="#0a0a0a" />} title={`New ${badgeLabel(badges)} PR!`} subtitle={exerciseName} onDone={onDone} />
   );
 }

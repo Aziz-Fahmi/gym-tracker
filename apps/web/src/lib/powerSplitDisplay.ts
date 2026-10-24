@@ -124,3 +124,16 @@ export function getPersistedWeek(blockId: string): number | null {
 export function setPersistedWeek(blockId: string, weekNumber: number): void {
   localStorage.setItem(currentWeekKey(blockId), String(weekNumber));
 }
+
+// Guards the week-complete celebration to once per block+week — without
+// this, revisiting a week you already finished (e.g. to check a past
+// number) would replay the confetti every time.
+function weekCelebratedKey(blockId: string, weekNumber: number): string {
+  return `gym-tracker-power-split-${blockId}-week-${weekNumber}-celebrated`;
+}
+export function hasCelebratedWeek(blockId: string, weekNumber: number): boolean {
+  return localStorage.getItem(weekCelebratedKey(blockId, weekNumber)) === "1";
+}
+export function markWeekCelebrated(blockId: string, weekNumber: number): void {
+  localStorage.setItem(weekCelebratedKey(blockId, weekNumber), "1");
+}
