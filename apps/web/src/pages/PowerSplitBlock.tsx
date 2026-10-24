@@ -114,7 +114,7 @@ export default function PowerSplitBlockPage() {
     return (
       <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
         <div className="flex items-center gap-3 pt-3">
-          <BackButton variant="plain" />
+          <BackButton variant="plain" to="/workout/power-split" />
         </div>
         <p className="text-sm" style={{ color: "var(--danger)" }}>
           {error}
@@ -200,7 +200,7 @@ export default function PowerSplitBlockPage() {
     <div className={`min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4${skipEntrance ? "" : " animate-gt-page"}`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="flex items-center gap-2 pt-3">
-        <BackButton variant="plain" />
+        <BackButton variant="plain" to="/workout/power-split" />
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Block #{block.blockNumber}
         </div>
