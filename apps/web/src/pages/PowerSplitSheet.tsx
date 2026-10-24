@@ -1,15 +1,28 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { useLocation, useParams } from "react-router-dom";
-import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, Gauge, ListChecks, Lock, Moon, Percent, Sliders, TrendUp } from "@phosphor-icons/react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, ListChecks, Lock, Moon, Percent, Sliders, TrendUp } from "@phosphor-icons/react";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
+import {
+  DISPLAY_TOGGLE_KEYS,
+  LINE_META,
+  RIR_COLOR,
+  ROLE_BADGE_LABEL,
+  ROLE_LEGEND,
+  SPLIT_ROLE_STYLE,
+  SplitRole,
+  DAY_LINE_ORDER,
+  roleForExercise,
+  round1,
+  usePersistedToggle,
+} from "../lib/powerSplitDisplay";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { Nav } from "../components/Nav";
-import { getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock, PsLineId } from "../api";
+import { ToggleRow } from "../components/ToggleRow";
+import { getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock } from "../api";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
-const RIR_COLOR = { green: "var(--neon)", amber: "#e8b84b", red: "var(--danger)" } as const;
 
 // Standard %1RM -> approx rep max reference, the kind printed on the back of
 // a coaching binder. Not computed from this block's own data (it's a fixed,
@@ -41,78 +54,6 @@ const RPE_TABLE: { rpe: number; def: string }[] = [
   { rpe: 6, def: "Definitely had 4 more reps left in the tank" },
 ];
 
-type SplitRole = "Main" | "Top" | "PracticeBench" | "Accessory" | "Bodybuilding";
-
-// Every barbell line the engine actually generates (see engine.ts's
-// `dayExercise` calls / the PsLineId union) mapped to its display role.
-// Bench shows up 4 different ways across the week — Day 1's main work set,
-// Day 1's incline bench, Day 2's paused bench, Day 3's top set, and Day 4's
-// close-grip bench — so role can't be derived from (lift, day) alone the
-// way squat/deadlift/OHP can; it has to come from the specific line.
-// Note: Incline Bench (d1_incline_bench) is intentionally absent here —
-// it's treated as an Accessory, not a line, so it falls through to the
-// NAMED_ACCESSORIES check below instead of getting its own chip.
-const LINE_META: Record<string, { label: string; role: SplitRole }> = {
-  d1_squat_work: { label: "Squat", role: "Main" },
-  d1_bench_work: { label: "Bench", role: "Main" },
-  d2_deadlift_work: { label: "Deadlift", role: "Main" },
-  d2_paused_bench: { label: "Paused Bench", role: "PracticeBench" },
-  d3_squat_top: { label: "Squat", role: "Top" },
-  d3_bench_top: { label: "Bench", role: "Top" },
-  d3_ohp: { label: "OHP", role: "Main" },
-  d4_deadlift_top: { label: "Deadlift", role: "Top" },
-  d4_close_grip_bench: { label: "Close-Grip Bench", role: "PracticeBench" },
-};
-const DAY_LINE_ORDER: Record<PsDayId, PsLineId[]> = {
-  1: ["d1_squat_work", "d1_bench_work"],
-  2: ["d2_deadlift_work", "d2_paused_bench"],
-  3: ["d3_squat_top", "d3_bench_top", "d3_ohp"],
-  4: ["d4_deadlift_top", "d4_close_grip_bench"],
-};
-
-// The engine's accessory exercises all carry `liftId: null` (see
-// accessories.ts) — it never records which main lift they support. These
-// are the ones that clearly do, by name, confirmed against this block's
-// fixed exercise list; everything else liftId-less falls to Bodybuilding.
-const NAMED_ACCESSORIES = new Set([
-  "Lever Leg Extension",
-  "Barbell Incline Bench Press",
-  "Dumbbell Bench Press",
-  "Weighted Tricep Dips",
-  "Lever Chest Press",
-  "Dumbbell One Arm Bent-Over Row",
-]);
-
-function roleForExercise(ex: PsExerciseBlock): SplitRole {
-  if (ex.lineId && LINE_META[ex.lineId]) return LINE_META[ex.lineId].role;
-  if (NAMED_ACCESSORIES.has(ex.exerciseName)) return "Accessory";
-  return "Bodybuilding";
-}
-
-// Reused for both the Recommended Split reference list and to tint each
-// exercise row in the day tables below it by the same role, so the color
-// means the same thing everywhere on the sheet.
-const SPLIT_ROLE_STYLE: Record<SplitRole, { background: string; color: string }> = {
-  Main: { background: "var(--neon)", color: "#0a0a0a" },
-  Top: { background: "#e8b84b", color: "#0a0a0a" },
-  PracticeBench: { background: "#5b9bf7", color: "#0a0a0a" },
-  Accessory: { background: "var(--color-neutral-700)", color: "var(--color-text)" },
-  Bodybuilding: { background: "#a78bfa", color: "#0a0a0a" },
-};
-const ROLE_BADGE_LABEL: Record<SplitRole, string> = {
-  Main: "Main",
-  Top: "Top",
-  PracticeBench: "Practice",
-  Accessory: "Access.",
-  Bodybuilding: "BB",
-};
-const ROLE_LEGEND: { role: SplitRole; label: string }[] = [
-  { role: "Main", label: "Main" },
-  { role: "Top", label: "Top" },
-  { role: "PracticeBench", label: "Practice Bench" },
-  { role: "Accessory", label: "Accessory" },
-  { role: "Bodybuilding", label: "Bodybuilding" },
-];
 const ROLE_EXPLANATIONS: { role: SplitRole; text: string }[] = [
   { role: "Main", text: "That lift's standard work for the week, at moderate weight for more reps." },
   { role: "Top", text: "A heavier top single/ramp later in the week, lower reps at a higher percentage than the main work day." },
@@ -138,13 +79,6 @@ function abbreviateExerciseName(name: string): string {
   return NAME_ABBREVIATIONS.reduce((acc, [pattern, short]) => acc.replace(pattern, short), name);
 }
 
-// RIR (and so the converted RPE) can carry more than one decimal place for
-// an estimate — round for display, never for the color status, which still
-// reads the raw RIR.
-function round1(n: number): number {
-  return Math.round(n * 10) / 10;
-}
-
 // The one visual treatment for an actual math formula on the sheet (dark
 // pill, light tabular-nums text) — used for every formula shown anywhere,
 // in and out of popups, so a formula always reads the same way.
@@ -157,20 +91,7 @@ function FormulaPill({ children }: { children: React.ReactNode }) {
 }
 
 const REFERENCE_COLLAPSED_KEY = "gym-tracker-power-split-sheet-reference-collapsed";
-
-// Every display toggle on this page (Reference collapse + the five hide
-// toggles) persists per-device, so the sheet always opens the way the user
-// last left it rather than resetting to "show everything" every visit.
-function usePersistedToggle(key: string, defaultValue: boolean): [boolean, (value: boolean | ((prev: boolean) => boolean)) => void] {
-  const [value, setValue] = useState(() => {
-    const stored = localStorage.getItem(key);
-    return stored != null ? stored === "1" : defaultValue;
-  });
-  useEffect(() => {
-    localStorage.setItem(key, value ? "1" : "0");
-  }, [key, value]);
-  return [value, setValue];
-}
+const DISPLAY_COLLAPSED_KEY = "gym-tracker-power-split-sheet-display-collapsed";
 
 // Full-page, read-only "program sheet" for one Power Split block - laid out
 // like a real coaching spreadsheet (training maxes, RPE/formula/%1RM
@@ -182,18 +103,24 @@ function usePersistedToggle(key: string, defaultValue: boolean): [boolean, (valu
 export default function PowerSplitSheet() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   const requestedWeek = (location.state as { weekNumber?: number } | null)?.weekNumber ?? null;
   const { weightUnit } = useUserUnits();
 
   const [block, setBlock] = useState<PsBlock | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [weekNumber, setWeekNumber] = useState<number | null>(requestedWeek);
-  const [referenceCollapsed, setReferenceCollapsed] = usePersistedToggle(REFERENCE_COLLAPSED_KEY, false);
-  const [hideWarmups, setHideWarmups] = usePersistedToggle("gym-tracker-power-split-sheet-hide-warmups", false);
-  const [hideAccessories, setHideAccessories] = usePersistedToggle("gym-tracker-power-split-sheet-hide-accessories", false);
-  const [hideBodybuilding, setHideBodybuilding] = usePersistedToggle("gym-tracker-power-split-sheet-hide-bodybuilding", false);
-  const [hideTM, setHideTM] = usePersistedToggle("gym-tracker-power-split-sheet-hide-tm", false);
-  const [hideRPE, setHideRPE] = usePersistedToggle("gym-tracker-power-split-sheet-hide-rpe", false);
+  // Both cards default to collapsed (header + chevron visible, content
+  // hidden) so a first-time visit isn't dominated by reference tables and
+  // toggles before the actual program sheet — the visible chevron is what
+  // signals there's more to expand.
+  const [referenceCollapsed, setReferenceCollapsed] = usePersistedToggle(REFERENCE_COLLAPSED_KEY, true);
+  const [displayCollapsed, setDisplayCollapsed] = usePersistedToggle(DISPLAY_COLLAPSED_KEY, true);
+  const [hideWarmups, setHideWarmups] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideWarmups, false);
+  const [hideAccessories, setHideAccessories] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideAccessories, false);
+  const [hideBodybuilding, setHideBodybuilding] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideBodybuilding, false);
+  const [hideTM, setHideTM] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideTM, false);
+  const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
 
   useEffect(() => {
     if (!id) return;
@@ -265,6 +192,25 @@ export default function PowerSplitSheet() {
             Block #{block.blockNumber}
           </span>
         </div>
+      </div>
+
+      {/* ---- Day view / Sheet view switcher ---- */}
+      <div className="flex items-center gap-1 p-1 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
+        <button
+          onClick={() => navigate(`/workout/power-split/${id}`, { state: { weekNumber } })}
+          className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
+          style={{ color: "var(--color-neutral-400)" }}
+        >
+          <Barbell size={14} weight="bold" />
+          Day view
+        </button>
+        <button
+          className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
+          style={{ background: "var(--neon)", color: "#0a0a0a" }}
+        >
+          <FileText size={14} weight="bold" />
+          Sheet view
+        </button>
       </div>
 
       {/* ---- Reference ---- */}
@@ -499,16 +445,33 @@ export default function PowerSplitSheet() {
 
       {/* ---- View controls ---- */}
       <div className="rounded-2xl p-3.5 flex flex-col gap-2 animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s" }}>
-        <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
-          <Sliders size={14} weight="bold" />
-          Display options
-        </span>
-        <div className="flex flex-col -mx-3.5">
-          <ControlToggle label="Hide warmup sets" on={hideWarmups} onClick={() => setHideWarmups((v) => !v)} />
-          <ControlToggle label="Hide accessory exercises" on={hideAccessories} onClick={() => setHideAccessories((v) => !v)} />
-          <ControlToggle label="Hide bodybuilding exercises" on={hideBodybuilding} onClick={() => setHideBodybuilding((v) => !v)} />
-          <ControlToggle label="Hide %TM column" on={hideTM} onClick={() => setHideTM((v) => !v)} />
-          <ControlToggle label="Hide RPE column" on={hideRPE} onClick={() => setHideRPE((v) => !v)} last />
+        <button onClick={() => setDisplayCollapsed((c) => !c)} className="flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
+            <Sliders size={14} weight="bold" />
+            Display options
+          </span>
+          <CaretDown
+            size={14}
+            weight="bold"
+            color="var(--color-neutral-500)"
+            style={{ transform: displayCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.25s ease" }}
+          />
+        </button>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateRows: displayCollapsed ? "0fr" : "1fr",
+            transition: "grid-template-rows 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)",
+            overflow: "hidden",
+          }}
+        >
+          <div className="flex flex-col -mx-3.5" style={{ minHeight: 0 }}>
+            <ToggleRow label="Hide warmup sets" on={hideWarmups} onClick={() => setHideWarmups((v) => !v)} />
+            <ToggleRow label="Hide accessory exercises" on={hideAccessories} onClick={() => setHideAccessories((v) => !v)} />
+            <ToggleRow label="Hide bodybuilding exercises" on={hideBodybuilding} onClick={() => setHideBodybuilding((v) => !v)} />
+            <ToggleRow label="Hide %TM column" on={hideTM} onClick={() => setHideTM((v) => !v)} />
+            <ToggleRow label="Hide RPE column" on={hideRPE} onClick={() => setHideRPE((v) => !v)} last />
+          </div>
         </div>
       </div>
 
@@ -540,19 +503,6 @@ export default function PowerSplitSheet() {
   );
 }
 
-function ControlToggle({ label, on, onClick, last }: { label: string; on: boolean; onClick: () => void; last?: boolean }) {
-  return (
-    <button
-      onClick={onClick}
-      className="flex items-center justify-between px-3.5 py-2.5 text-left"
-      style={{ borderBottom: last ? undefined : "1px solid var(--color-neutral-800)" }}
-    >
-      <span className="text-[13px] font-medium">{label}</span>
-      <ToggleSwitch on={on} />
-    </button>
-  );
-}
-
 function CountBubble({ role, count }: { role: SplitRole; count: number }) {
   const style = SPLIT_ROLE_STYLE[role];
   return (
@@ -562,14 +512,6 @@ function CountBubble({ role, count }: { role: SplitRole; count: number }) {
       title={`${count} ${ROLE_LEGEND.find((r) => r.role === role)?.label}`}
     >
       {count}
-    </span>
-  );
-}
-
-function ToggleSwitch({ on }: { on: boolean }) {
-  return (
-    <span className="shrink-0 w-10 h-6 rounded-full relative transition-colors" style={{ background: on ? "var(--neon)" : "var(--color-neutral-700)" }}>
-      <span className="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-transform" style={{ transform: on ? "translateX(18px)" : "translateX(2px)" }} />
     </span>
   );
 }

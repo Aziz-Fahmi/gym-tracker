@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CheckCircle, FileText, GearSix, Lock, Moon, Plus, Minus, Trash, TrendUp, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, FileText, GearSix, Lock, Moon, Plus, Minus, Sliders, Trash, TrendUp, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
@@ -9,6 +9,8 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
+import { ToggleRow } from "../components/ToggleRow";
+import { DISPLAY_TOGGLE_KEYS, RIR_COLOR, roleForExercise, round1, usePersistedToggle } from "../lib/powerSplitDisplay";
 import {
   addPowerSplitWeek,
   closePowerSplitBlock,
@@ -30,7 +32,7 @@ import {
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
-const RIR_COLOR = { green: "var(--neon)", amber: "#e8b84b", red: "var(--danger)" } as const;
+const DISPLAY_COLLAPSED_KEY = "gym-tracker-power-split-dayview-display-collapsed";
 
 interface EditTarget {
   weekNumber: number;
@@ -53,6 +55,16 @@ export default function PowerSplitBlockPage() {
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [deleting, setDeleting] = useState(false);
   const { confirm, dialog } = useConfirm();
+
+  // Same storage keys as the Sheet view, so a filter set in either view
+  // stays set in the other. Only whether the card itself is expanded is
+  // page-local — it defaults collapsed here too, same reasoning as Sheet.
+  const [displayCollapsed, setDisplayCollapsed] = usePersistedToggle(DISPLAY_COLLAPSED_KEY, true);
+  const [hideWarmups, setHideWarmups] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideWarmups, false);
+  const [hideAccessories, setHideAccessories] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideAccessories, false);
+  const [hideBodybuilding, setHideBodybuilding] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideBodybuilding, false);
+  const [hideTM, setHideTM] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideTM, false);
+  const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
 
   useEffect(() => {
     if (!id) return;
@@ -228,6 +240,38 @@ export default function PowerSplitBlockPage() {
         </button>
       </div>
 
+      {/* ---- Display options ---- */}
+      <div className="rounded-2xl p-3.5 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
+        <button onClick={() => setDisplayCollapsed((c) => !c)} className="flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
+            <Sliders size={14} weight="bold" />
+            Display options
+          </span>
+          <CaretDown
+            size={14}
+            weight="bold"
+            color="var(--color-neutral-500)"
+            style={{ transform: displayCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.25s ease" }}
+          />
+        </button>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateRows: displayCollapsed ? "0fr" : "1fr",
+            transition: "grid-template-rows 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)",
+            overflow: "hidden",
+          }}
+        >
+          <div className="flex flex-col -mx-3.5" style={{ minHeight: 0 }}>
+            <ToggleRow label="Hide warmup sets" on={hideWarmups} onClick={() => setHideWarmups((v) => !v)} />
+            <ToggleRow label="Hide accessory exercises" on={hideAccessories} onClick={() => setHideAccessories((v) => !v)} />
+            <ToggleRow label="Hide bodybuilding exercises" on={hideBodybuilding} onClick={() => setHideBodybuilding((v) => !v)} />
+            <ToggleRow label="Hide %TM column" on={hideTM} onClick={() => setHideTM((v) => !v)} />
+            <ToggleRow label="Hide RPE column" on={hideRPE} onClick={() => setHideRPE((v) => !v)} last />
+          </div>
+        </div>
+      </div>
+
       {isClosed && (
         <div className="rounded-2xl px-3.5 py-2.5 text-xs font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
           This block is closed — read-only.
@@ -307,13 +351,19 @@ export default function PowerSplitBlockPage() {
 
       {week && (
         <div className="flex flex-col gap-3">
-          {week.days[dayId].map((ex, i) => (
+          {week.days[dayId]
+            .filter((ex) => !(hideAccessories && roleForExercise(ex) === "Accessory"))
+            .filter((ex) => !(hideBodybuilding && roleForExercise(ex) === "Bodybuilding"))
+            .map((ex, i) => (
             <ExerciseCard
               key={`${ex.exerciseName}-${ex.lineId}-${i}`}
               ex={ex}
               image={exercises.find((e) => e.name === ex.exerciseName)}
               locked={week.locked || isClosed}
               onEditGroup={(group) => setEditTarget({ weekNumber: week.weekNumber, ex, group })}
+              hideWarmups={hideWarmups}
+              hideTM={hideTM}
+              hideRPE={hideRPE}
             />
           ))}
         </div>
@@ -389,14 +439,25 @@ function WeekChip({ label, deload, locked, active, onClick }: { label: string; d
   );
 }
 
-// RIR (and so the converted RPE) can carry more than one decimal place for
-// an estimate — round for display, never for the color status, which still
-// reads the raw RIR.
-function round1(n: number): number {
-  return Math.round(n * 10) / 10;
-}
-
-function ExerciseCard({ ex, image, locked, onEditGroup }: { ex: PsExerciseBlock; image?: Exercise; locked: boolean; onEditGroup: (group: PsSetGroup) => void }) {
+function ExerciseCard({
+  ex,
+  image,
+  locked,
+  onEditGroup,
+  hideWarmups,
+  hideTM,
+  hideRPE,
+}: {
+  ex: PsExerciseBlock;
+  image?: Exercise;
+  locked: boolean;
+  onEditGroup: (group: PsSetGroup) => void;
+  hideWarmups: boolean;
+  hideTM: boolean;
+  hideRPE: boolean;
+}) {
+  const groups = hideWarmups ? ex.groups.filter((g) => !g.isWarmup) : ex.groups;
+  if (groups.length === 0) return null;
   return (
     <div className="rounded-2xl p-3.5 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
       <div className="flex items-center gap-2.5">
@@ -408,16 +469,14 @@ function ExerciseCard({ ex, image, locked, onEditGroup }: { ex: PsExerciseBlock;
           {ex.note && <span className="ml-1.5 text-xs font-normal" style={{ color: "var(--color-neutral-500)" }}>({ex.note})</span>}
         </div>
       </div>
-      {ex.groups.length > 0 && (
-        <div className="flex items-center gap-2 px-2.5 text-[10px] font-semibold" style={{ color: "var(--color-neutral-600)" }}>
-          <span className="w-14 shrink-0">Reps</span>
-          <span className="flex-1">Weight</span>
-          <span className="w-10 text-right">%TM</span>
-          <span className="w-14 text-right">RPE</span>
-        </div>
-      )}
+      <div className="flex items-center gap-2 px-2.5 text-[10px] font-semibold" style={{ color: "var(--color-neutral-600)" }}>
+        <span className="w-14 shrink-0">Reps</span>
+        <span className="flex-1">Weight</span>
+        {!hideTM && <span className="w-10 text-right">%TM</span>}
+        {!hideRPE && <span className="w-14 text-right">RPE</span>}
+      </div>
       <div className="flex flex-col gap-1.5">
-        {ex.groups.map((g) => {
+        {groups.map((g) => {
           const editable = !locked && !g.isWarmup && g.targetPercent != null;
           const status = g.estimatedRir != null ? rirStatus(g.estimatedRir) : null;
           const repsLabel = `${g.sets}x${g.reps}${g.repRangeMax ? `-${g.repRangeMax}` : ""}${g.isAmrap ? "+" : ""}`;
@@ -434,12 +493,16 @@ function ExerciseCard({ ex, image, locked, onEditGroup }: { ex: PsExerciseBlock;
                 {repsLabel}
               </span>
               <span className="flex-1 text-sm font-semibold whitespace-nowrap">{formatKg(g.weightHalf)} kg</span>
-              <span className="text-xs w-10 text-right whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
-                {g.actualPercent != null ? `${g.actualPercent}%` : "—"}
-              </span>
-              <span className="text-xs w-14 text-right font-semibold whitespace-nowrap" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
-                {rpePrescribed != null ? `${rpePrescribed}${rpeEstimated != null ? ` (${rpeEstimated})` : ""}` : "—"}
-              </span>
+              {!hideTM && (
+                <span className="text-xs w-10 text-right whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
+                  {g.actualPercent != null ? `${g.actualPercent}%` : "—"}
+                </span>
+              )}
+              {!hideRPE && (
+                <span className="text-xs w-14 text-right font-semibold whitespace-nowrap" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
+                  {rpePrescribed != null ? `${rpePrescribed}${rpeEstimated != null ? ` (${rpeEstimated})` : ""}` : "—"}
+                </span>
+              )}
             </div>
           );
         })}
