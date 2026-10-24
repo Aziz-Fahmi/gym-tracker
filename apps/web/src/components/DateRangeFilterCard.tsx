@@ -94,13 +94,16 @@ export function DateRangeFilterCard({
               button, shown only once it's open (next to the calendar drill-
               down they're a shortcut for), not while collapsed. */}
           {expanded && presets && presets.length > 0 && (
-            <div className="flex items-center justify-center gap-1.5 px-3 pb-3 pt-0.5" style={{ borderTop: "1px solid color-mix(in oklab, currentColor 12%, transparent)" }}>
+            <div className="flex items-center justify-center gap-1.5 px-3 pb-3 pt-2.5 mt-1" style={{ borderTop: "1px solid color-mix(in oklab, currentColor 12%, transparent)" }}>
               {presets.map((p) => {
                 const active = start === p.start && end === p.end;
                 return (
                   <button
                     key={p.label}
-                    onClick={() => onChange(p.start, p.end)}
+                    onClick={() => {
+                      onChange(p.start, p.end);
+                      onToggleExpanded();
+                    }}
                     className="h-8 px-3 rounded-full text-xs font-semibold"
                     style={{
                       background: active ? "var(--neon)" : "var(--color-neutral-900)",

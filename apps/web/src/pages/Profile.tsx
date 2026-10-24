@@ -93,6 +93,21 @@ const HIDEABLE_SECTIONS: { id: string; label: string; icon: Icon }[] = [
 ];
 const HIDDEN_SECTIONS_KEY = "profile.hiddenSections";
 
+// Persisted the same way Progress persists its own date range — so
+// switching to another tab and back (e.g. Home -> Profile) doesn't lose
+// the picked range, same expectation the user has for Progress.
+const PROFILE_RANGE_KEY = "gt-profile-range";
+
+function loadProfileRange(): { rangeStart: number | null; rangeEnd: number | null } {
+  try {
+    const raw = sessionStorage.getItem(PROFILE_RANGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore — just start from defaults
+  }
+  return { rangeStart: null, rangeEnd: null };
+}
+
 export default function Profile() {
   const navigate = useNavigate();
   const { t } = useT();
@@ -109,8 +124,16 @@ export default function Profile() {
   const [activityLogs, setActivityLogs] = useState<ActivityLogDto[]>([]);
   const [logs, setLogs] = useState<BodyMetricLogDto[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [rangeStart, setRangeStart] = useState<number | null>(null);
-  const [rangeEnd, setRangeEnd] = useState<number | null>(null);
+  const restoredRange = useRef(loadProfileRange());
+  const [rangeStart, setRangeStart] = useState<number | null>(restoredRange.current.rangeStart);
+  const [rangeEnd, setRangeEnd] = useState<number | null>(restoredRange.current.rangeEnd);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(PROFILE_RANGE_KEY, JSON.stringify({ rangeStart, rangeEnd }));
+    } catch {
+      // ignore — worst case the range just doesn't survive a remount
+    }
+  }, [rangeStart, rangeEnd]);
   // Whether the Progress-style DateRangeFilterCard's own calendar drill-down
   // is open — distinct from the outer Collapsible's open/closed state.
   const [rangeCardExpanded, setRangeCardExpanded] = useState(false);

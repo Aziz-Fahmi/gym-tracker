@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
 
 interface PromptState {
@@ -23,6 +23,17 @@ export function usePrompt() {
     setState(null);
   }
 
+  // Keep the page behind this modal from scrolling while it's open — same
+  // treatment as every other full-screen overlay in the app.
+  useEffect(() => {
+    if (!state) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [state]);
+
   const dialog = state ? (
     <div className="fixed inset-0 z-50 flex items-center p-5 animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={() => respond(null)}>
       <div
@@ -33,6 +44,7 @@ export function usePrompt() {
         <p className="text-[15px] leading-relaxed text-balance m-0">{state.message}</p>
         <input
           autoFocus
+          autoComplete="off"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
@@ -42,16 +54,12 @@ export function usePrompt() {
           className="w-full h-12 px-4 rounded-2xl text-sm outline-none"
           style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
         />
-        <div className="flex gap-2 justify-end">
-          <button
-            onClick={() => respond(null)}
-            className="h-11 px-5 rounded-full text-sm"
-            style={{ border: "1px solid var(--color-divider)", color: "var(--color-text)" }}
-          >
-            Cancel
-          </button>
-          <button onClick={() => respond(value.trim() || null)} className="btn-primary h-11 px-5 text-sm">
+        <div className="flex flex-col items-center gap-2 pt-1">
+          <button onClick={() => respond(value.trim() || null)} className="btn-primary h-11 w-full max-w-[220px] text-sm">
             Save
+          </button>
+          <button onClick={() => respond(null)} className="h-10 px-5 text-sm" style={{ color: "var(--color-neutral-400)" }}>
+            Cancel
           </button>
         </div>
       </div>
@@ -93,6 +101,17 @@ export function usePromptPair() {
     setState(null);
   }
 
+  // Keep the page behind this modal from scrolling while it's open — same
+  // treatment as every other full-screen overlay in the app.
+  useEffect(() => {
+    if (!state) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [state]);
+
   const dialog = state ? (
     <div className="fixed inset-0 z-50 flex items-center p-5 animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={() => respond(null)}>
       <div
@@ -117,6 +136,7 @@ export function usePromptPair() {
                 </span>
                 <input
                   autoFocus={i === 0}
+                  autoComplete="off"
                   value={values[i]}
                   onChange={(e) => setValues((v) => (i === 0 ? [e.target.value, v[1]] : [v[0], e.target.value]))}
                   placeholder={f.label}
@@ -131,16 +151,12 @@ export function usePromptPair() {
             </div>
           );
         })}
-        <div className="flex gap-2 justify-end">
-          <button
-            onClick={() => respond(null)}
-            className="h-11 px-5 rounded-full text-sm"
-            style={{ border: "1px solid var(--color-divider)", color: "var(--color-text)" }}
-          >
-            Cancel
-          </button>
-          <button onClick={() => respond([values[0].trim(), values[1].trim()])} className="btn-primary h-11 px-5 text-sm">
+        <div className="flex flex-col items-center gap-2 pt-1">
+          <button onClick={() => respond([values[0].trim(), values[1].trim()])} className="btn-primary h-11 w-full max-w-[220px] text-sm">
             Save
+          </button>
+          <button onClick={() => respond(null)} className="h-10 px-5 text-sm" style={{ color: "var(--color-neutral-400)" }}>
+            Cancel
           </button>
         </div>
       </div>
