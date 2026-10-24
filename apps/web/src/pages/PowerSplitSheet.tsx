@@ -1,11 +1,10 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, ListChecks, Lock, Moon, Percent, Plus, Sliders, Trash, TrendUp } from "@phosphor-icons/react";
+import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, ListChecks, Percent, Sliders, Trash } from "@phosphor-icons/react";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import {
   DISPLAY_TOGGLE_KEYS,
-  getPersistedWeek,
   LINE_META,
   RIR_COLOR,
   ROLE_BADGE_LABEL,
@@ -24,7 +23,7 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
-import { addPowerSplitWeek, deletePowerSplitBlock, getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock } from "../api";
+import { deletePowerSplitBlock, getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock } from "../api";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 
@@ -105,10 +104,10 @@ const DISPLAY_COLLAPSED_KEY = "gym-tracker-power-split-sheet-display-collapsed";
 // the primary log/edit view - this is purely "read the whole program at a
 // glance."
 export default function PowerSplitSheet() {
-  const { id } = useParams<{ id: string }>();
+  const { id, weekNumber: weekNumberParam } = useParams<{ id: string; weekNumber: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const requestedWeek = (location.state as { weekNumber?: number } | null)?.weekNumber ?? null;
+  const weekNumber = weekNumberParam ? Number(weekNumberParam) : null;
   // Arriving here from Day view's switcher skips the page's own entrance
   // fade (it starts at opacity 0) — without this, every tap between Day
   // view and Sheet view replays a ~0.4s fade-from-blank that reads as a
@@ -118,7 +117,6 @@ export default function PowerSplitSheet() {
 
   const [block, setBlock] = useState<PsBlock | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [weekNumber, setWeekNumber] = useState<number | null>(requestedWeek);
   // Both cards default to collapsed (header + chevron visible, content
   // hidden) so a first-time visit isn't dominated by reference tables and
   // toggles before the actual program sheet — the visible chevron is what
@@ -131,22 +129,13 @@ export default function PowerSplitSheet() {
   const [hideTM, setHideTM] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideTM, false);
   const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
   const [deleting, setDeleting] = useState(false);
-  const [addingWeek, setAddingWeek] = useState(false);
   const { confirm, dialog } = useConfirm();
 
   useEffect(() => {
     if (!id) return;
     getPowerSplitBlock(id)
-      .then((b) => {
-        setBlock(b);
-        if (weekNumber == null) {
-          const persisted = getPersistedWeek(id);
-          const fallback = b.weeks.find((w) => !w.locked) ?? b.weeks[b.weeks.length - 1];
-          setWeekNumber(persisted != null && b.weeks.some((w) => w.weekNumber === persisted) ? persisted : fallback.weekNumber);
-        }
-      })
+      .then(setBlock)
       .catch((e) => setError((e as Error).message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   useEffect(() => {
@@ -184,20 +173,6 @@ export default function PowerSplitSheet() {
     }
   }
 
-  async function handleAddWeek() {
-    setAddingWeek(true);
-    try {
-      const updated = await addPowerSplitWeek(blockId, currentBlock.version);
-      setBlock(updated);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setAddingWeek(false);
-    }
-  }
-
-  const deloadWeek = block.weeks[block.weeks.length - 1];
-  const nonDeloadWeeks = block.weeks.slice(0, -1);
   const isClosed = !!block.closedAt;
   const unitLabel = weightUnit === "lbs" ? "LB" : "KG";
 
@@ -225,7 +200,7 @@ export default function PowerSplitSheet() {
     <div className={`min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5${skipEntrance ? "" : " animate-gt-page"}`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="flex items-center gap-2 pt-3">
-        <BackButton variant="plain" to="/workout/power-split" />
+        <BackButton variant="plain" to={`/workout/power-split/${id}`} />
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Block #{block.blockNumber}
         </div>
@@ -252,7 +227,7 @@ export default function PowerSplitSheet() {
       {/* ---- Day view / Sheet view switcher ---- */}
       <div className="flex items-center gap-1 p-1 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
         <button
-          onClick={() => navigate(`/workout/power-split/${id}`, { state: { weekNumber, fromSwitch: true } })}
+          onClick={() => navigate(`/workout/power-split/${id}/week/${weekNumber}`, { state: { fromSwitch: true } })}
           className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
           style={{ color: "var(--color-neutral-400)" }}
         >
@@ -530,26 +505,6 @@ export default function PowerSplitSheet() {
         </div>
       </div>
 
-      {/* ---- Week switcher ---- */}
-      <div className={`flex items-center gap-1.5 overflow-x-auto pb-1${skipEntrance ? "" : " animate-gt-rise"}`} style={{ scrollbarWidth: "none", animationDelay: "0.08s" }}>
-        {nonDeloadWeeks.map((w) => (
-          <WeekChip key={w.weekNumber} label={`W${w.weekNumber}`} locked={w.locked} active={w.weekNumber === weekNumber} onClick={() => setWeekNumber(w.weekNumber)} />
-        ))}
-        {!isClosed && (
-          <button
-            onClick={handleAddWeek}
-            disabled={addingWeek}
-            aria-label="Add another week before the deload"
-            className="shrink-0 h-8 px-3 rounded-full text-[13px] font-semibold flex items-center gap-1 whitespace-nowrap"
-            style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)", border: "1px dashed var(--color-neutral-700)" }}
-          >
-            <Plus size={13} weight="bold" />
-            Add week
-          </button>
-        )}
-        <WeekChip label="Deload" deload locked={deloadWeek.locked} active={deloadWeek.weekNumber === weekNumber} onClick={() => setWeekNumber(deloadWeek.weekNumber)} />
-      </div>
-
       {/* ---- Per-day spreadsheet tables for the selected week ---- */}
       <div key={weekNumber} className={`flex flex-col gap-5${skipEntrance ? "" : " animate-gt-rise"}`} style={{ animationDelay: "0.13s" }}>
         {([1, 2, 3, 4] as PsDayId[]).map((dayId) => (
@@ -584,24 +539,6 @@ function CountBubble({ role, count }: { role: SplitRole; count: number }) {
   );
 }
 
-function WeekChip({ label, deload, locked, active, onClick }: { label: string; deload?: boolean; locked: boolean; active: boolean; onClick: () => void }) {
-  const iconColor = active ? "#0a0a0a" : "var(--color-neutral-400)";
-  return (
-    <button
-      onClick={onClick}
-      className="shrink-0 h-8 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-1 whitespace-nowrap"
-      style={{
-        border: `1px solid ${active ? "var(--neon)" : "var(--color-neutral-700)"}`,
-        background: active ? "var(--neon)" : "transparent",
-        color: active ? "#0a0a0a" : "var(--color-text)",
-      }}
-    >
-      {deload ? <Moon size={11} weight="fill" color={iconColor} /> : <TrendUp size={11} weight="bold" color={iconColor} />}
-      {locked && <Lock size={10} weight="bold" />}
-      {label}
-    </button>
-  );
-}
 
 interface SheetSubRow {
   key: string;

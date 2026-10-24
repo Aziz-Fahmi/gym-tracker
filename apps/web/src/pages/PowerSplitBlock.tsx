@@ -1,33 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CaretRight, CheckCircle, Flag, FileText, Lock, Moon, PencilSimple, Plus, Minus, Sliders, Trash, TrendUp, Trophy, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, Flag, FileText, PencilSimple, Sliders, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
-import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
+import { formatKg, halfToKg, kgToHalf, rirStatus } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
 import { CelebrationOverlay } from "../components/PRCelebration";
-import { useConfirm } from "../components/ConfirmDialog";
-import { DropdownMenu } from "../components/DropdownMenu";
 import { EntityImage } from "../components/EntityImage";
 import { KgInput } from "../components/KgInput";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
 import {
+  DAY_FOCUS,
   DISPLAY_TOGGLE_KEYS,
-  getPersistedWeek,
   hasCelebratedWeek,
   markWeekCelebrated,
   RIR_COLOR,
   roleForExercise,
   round1,
+  setPersistedDay,
   setPersistedWeek,
   SPLIT_ROLE_STYLE,
   usePersistedToggle,
 } from "../lib/powerSplitDisplay";
 import {
-  addPowerSplitWeek,
-  closePowerSplitBlock,
-  deletePowerSplitBlock,
   editPowerSplitSet,
   getExercises,
   getPowerSplitBlock,
@@ -35,23 +31,13 @@ import {
   PsBlock,
   PsDayId,
   PsExerciseBlock,
-  PsLiftId,
-  PsLiftSummary,
-  PsOverride,
   PsSetGroup,
   redoPowerSplit,
-  removePowerSplitWeek,
   undoPowerSplit,
 } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
-const DAY_FOCUS: Record<string, string> = {
-  "1": "Squat & Bench",
-  "2": "Deadlift & Paused Bench",
-  "3": "Squat Top Set, Bench Top Set & OHP",
-  "4": "Deadlift Top Set & Close-Grip Bench",
-};
 const DISPLAY_COLLAPSED_KEY = "gym-tracker-power-split-dayview-display-collapsed";
 
 interface EditTarget {
@@ -61,26 +47,23 @@ interface EditTarget {
 }
 
 export default function PowerSplitBlockPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id, weekNumber: weekNumberParam } = useParams<{ id: string; weekNumber: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  // Arriving here from the Sheet view's switcher skips the page's own
-  // entrance fade (it starts at opacity 0) — without this, every tap
-  // between Day view and Sheet view replays a ~0.4s fade-from-blank that
-  // reads as a flash, even though the page itself loads instantly.
+  // Arriving here from the Sheet view's switcher (or from the week-complete
+  // celebration moving on to the next week) skips the page's own entrance
+  // fade (it starts at opacity 0) — without this, every such hop replays a
+  // ~0.4s fade-from-blank that reads as a flash, even though the page
+  // itself loads instantly.
   const skipEntrance = !!(location.state as { fromSwitch?: boolean } | null)?.fromSwitch;
+  const weekNumber = weekNumberParam ? Number(weekNumberParam) : null;
   const [block, setBlock] = useState<PsBlock | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [weekNumber, setWeekNumber] = useState<number | null>(null);
   const [dayId, setDayId] = useState<PsDayId>(1);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
-  const [closing, setClosing] = useState(false);
-  const [blockCelebration, setBlockCelebration] = useState<{ summaries: PsLiftSummary[]; accessoryOverrides: PsOverride[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
   const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [deleting, setDeleting] = useState(false);
-  const { confirm, dialog } = useConfirm();
 
   // Same storage keys as the Sheet view, so a filter set in either view
   // stays set in the other. Only whether the card itself is expanded is
@@ -102,18 +85,18 @@ export default function PowerSplitBlockPage() {
   useEffect(() => {
     if (!id) return;
     getPowerSplitBlock(id)
-      .then((b) => {
-        setBlock(b);
-        const persisted = getPersistedWeek(id);
-        const fallback = b.weeks.find((w) => !w.locked) ?? b.weeks[b.weeks.length - 1];
-        setWeekNumber(persisted != null && b.weeks.some((w) => w.weekNumber === persisted) ? persisted : fallback.weekNumber);
-      })
+      .then(setBlock)
       .catch((e) => setError((e as Error).message));
   }, [id]);
 
+  // Lets the Hub's current-block card show "Week X, Day Y of 4" without
+  // fetching anything itself.
   useEffect(() => {
     if (id && weekNumber != null) setPersistedWeek(id, weekNumber);
   }, [id, weekNumber]);
+  useEffect(() => {
+    if (id) setPersistedDay(id, dayId);
+  }, [id, dayId]);
 
   // Needed up front for the picture icons on every exercise row/card, not
   // just lazily when starting a workout — same cached GET as every other
@@ -154,8 +137,7 @@ export default function PowerSplitBlockPage() {
     }
   }, [doneDays]);
 
-  // Fires once per block+week, the moment the 4th day gets logged — see
-  // the celebration sheet rendered near the bottom of this component.
+  // Fires once per block+week, the moment the 4th day gets logged.
   const [weekCelebration, setWeekCelebration] = useState<{ weekNumber: number; nextWeekNumber: number | null } | null>(null);
   useEffect(() => {
     if (!block || !id || weekNumber == null || doneDays.size !== 4) return;
@@ -170,12 +152,11 @@ export default function PowerSplitBlockPage() {
   // behind it keep scrolling on a touch drag — same idea as MuscleRecovery's
   // pinch-zoom lock, just gated on "is any sheet open" instead of "is zoomed".
   useEffect(() => {
-    const anySheetOpen = !!editTarget || closing || !!blockCelebration;
-    document.body.style.overflow = anySheetOpen ? "hidden" : "";
+    document.body.style.overflow = editTarget ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
-  }, [editTarget, closing, blockCelebration]);
+  }, [editTarget]);
 
   const week = useMemo(() => block?.weeks.find((w) => w.weekNumber === weekNumber) ?? null, [block, weekNumber]);
 
@@ -191,7 +172,7 @@ export default function PowerSplitBlockPage() {
       </div>
     );
   }
-  if (!block || !id) return null;
+  if (!block || !id || weekNumber == null) return null;
   const blockId = id;
   const currentBlock = block;
 
@@ -207,55 +188,11 @@ export default function PowerSplitBlockPage() {
     }
   }
 
-  async function handleAddWeek() {
-    setBusy(true);
-    try {
-      const updated = await addPowerSplitWeek(blockId, currentBlock.version);
-      setBlock(updated);
-      const deloadIdx = updated.weeks.length - 1;
-      setWeekNumber(updated.weeks[deloadIdx - 1].weekNumber);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleRemoveWeek() {
-    if (!window.confirm("Remove the last added extension week? This can't be undone from here (use Undo on the previous screen if you change your mind).")) return;
-    await refresh(() => removePowerSplitWeek(blockId));
-  }
-
   async function handleUndo() {
     await refresh(() => undoPowerSplit(blockId));
   }
   async function handleRedo() {
     await refresh(() => redoPowerSplit(blockId));
-  }
-
-  function proceedToNextBlock() {
-    if (!blockCelebration) return;
-    const { summaries, accessoryOverrides } = blockCelebration;
-    const suggestedMaxes = {
-      bench: halfToKg(summaries.find((s) => s.lift === "bench")!.newMaxHalf),
-      squat: halfToKg(summaries.find((s) => s.lift === "squat")!.newMaxHalf),
-      deadlift: halfToKg(summaries.find((s) => s.lift === "deadlift")!.newMaxHalf),
-      ohp: halfToKg(summaries.find((s) => s.lift === "ohp")!.newMaxHalf),
-    };
-    navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides } });
-  }
-
-  async function handleDeleteBlock() {
-    const ok = await confirm(`Delete block #${currentBlock.blockNumber}? This removes it completely, including its history. This can't be undone.`);
-    if (!ok) return;
-    setDeleting(true);
-    try {
-      await deletePowerSplitBlock(blockId);
-      navigate("/workout/power-split");
-    } catch (e) {
-      setError((e as Error).message);
-      setDeleting(false);
-    }
   }
 
   async function handleStartWorkout(dayWeek: typeof week) {
@@ -274,14 +211,13 @@ export default function PowerSplitBlockPage() {
   }
 
   const deloadWeek = block.weeks[block.weeks.length - 1];
-  const nonDeloadWeeks = block.weeks.slice(0, -1);
   const isClosed = !!block.closedAt;
 
   return (
     <div className={`min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4${skipEntrance ? "" : " animate-gt-page"}`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="flex items-center gap-2 pt-3">
-        <BackButton variant="plain" to="/workout/power-split" />
+        <BackButton variant="plain" to={`/workout/power-split/${blockId}`} />
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Block #{block.blockNumber}
         </div>
@@ -297,24 +233,9 @@ export default function PowerSplitBlockPage() {
             </button>
           </>
         )}
-        {/* Delete lives behind the overflow menu, not as its own always-
-            visible button — it was one accidental tap away from undo/redo
-            otherwise, right next to buttons people tap constantly. */}
-        <DropdownMenu
-          items={[
-            {
-              label: deleting ? "Deleting..." : "Delete block",
-              danger: true,
-              icon: <Trash size={18} />,
-              onSelect: () => {
-                if (!deleting) handleDeleteBlock();
-              },
-            },
-          ]}
-        />
       </div>
 
-      {!isClosed && weekNumber != null && (
+      {!isClosed && (
         <div
           className="rounded-2xl p-3.5 flex flex-col gap-2.5"
           style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900)), var(--color-neutral-900))" }}
@@ -328,7 +249,7 @@ export default function PowerSplitBlockPage() {
             </span>
           </div>
           <div className="text-[13px]" style={{ color: "var(--color-neutral-400)" }}>
-            {DAY_FOCUS[String(dayId)]}
+            {DAY_FOCUS[dayId]}
           </div>
           <div className="flex gap-1.5">
             {([1, 2, 3, 4] as PsDayId[]).map((d) => (
@@ -358,7 +279,7 @@ export default function PowerSplitBlockPage() {
           Day view
         </button>
         <button
-          onClick={() => navigate(`/workout/power-split/${blockId}/sheet`, { state: { weekNumber, fromSwitch: true } })}
+          onClick={() => navigate(`/workout/power-split/${blockId}/week/${weekNumber}/sheet`, { state: { fromSwitch: true } })}
           className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
           style={{ color: "var(--color-neutral-400)" }}
         >
@@ -404,41 +325,6 @@ export default function PowerSplitBlockPage() {
           {error}
         </p>
       )}
-
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
-        {nonDeloadWeeks.map((w) => (
-          <WeekChip key={w.weekNumber} label={`W${w.weekNumber}`} locked={w.locked} active={w.weekNumber === weekNumber} onClick={() => setWeekNumber(w.weekNumber)} />
-        ))}
-        {/* Only offered once the base 4 weeks exist (always true) and the
-            lifter hasn't already moved on to the deload — extending from
-            an earlier week wouldn't make sense while later weeks are still
-            ahead of you. Labeled (not just an icon) since a bare "+" circle
-            at the end of a scrolling chip row is easy to miss entirely. */}
-        {!isClosed && (
-          <button
-            onClick={handleAddWeek}
-            disabled={busy}
-            aria-label="Add another week before the deload"
-            className="shrink-0 h-8 px-3 rounded-full text-[13px] font-semibold flex items-center gap-1 whitespace-nowrap"
-            style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)", border: "1px dashed var(--color-neutral-700)" }}
-          >
-            <Plus size={13} weight="bold" />
-            Add week
-          </button>
-        )}
-        {!isClosed && block.extensionWeeksTaken > 0 && (
-          <button
-            onClick={handleRemoveWeek}
-            disabled={busy}
-            aria-label="Remove last added week"
-            className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
-            style={{ background: "var(--color-neutral-900)", color: "var(--danger)", border: "1px dashed var(--color-neutral-700)" }}
-          >
-            <Minus size={14} weight="bold" />
-          </button>
-        )}
-        <WeekChip label="Deload" deload locked={deloadWeek.locked} active={deloadWeek.weekNumber === weekNumber} onClick={() => setWeekNumber(deloadWeek.weekNumber)} />
-      </div>
 
       <div className="flex justify-center gap-1.5">
         {([1, 2, 3, 4] as PsDayId[]).map((d) => {
@@ -502,12 +388,6 @@ export default function PowerSplitBlockPage() {
         </div>
       )}
 
-      {!isClosed && (
-        <button onClick={() => setClosing(true)} className="h-11 rounded-full text-sm font-semibold mt-2" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}>
-          Close this block
-        </button>
-      )}
-
       {editTarget && (
         <EditSheet
           target={editTarget}
@@ -519,79 +399,20 @@ export default function PowerSplitBlockPage() {
         />
       )}
 
-      {closing && (
-        <CloseSheet
-          block={block}
-          onClose={() => setClosing(false)}
-          onConfirm={async (summaries, accessoryOverrides) => {
-            await refresh(() => closePowerSplitBlock(blockId, summaries));
-            setClosing(false);
-            setBlockCelebration({ summaries, accessoryOverrides });
-          }}
-        />
-      )}
-
       {weekCelebration && (
         <CelebrationOverlay
           icon={<Flag size={28} weight="fill" color="#0a0a0a" />}
           title={`Week ${weekCelebration.weekNumber} complete!`}
           subtitle={weekCelebration.nextWeekNumber != null ? `All 4 days logged — on to week ${weekCelebration.nextWeekNumber}.` : "All 4 days logged — close the block when you're ready."}
           onDone={() => {
-            if (weekCelebration.nextWeekNumber != null) setWeekNumber(weekCelebration.nextWeekNumber);
+            const next = weekCelebration.nextWeekNumber;
             setWeekCelebration(null);
+            if (next != null) navigate(`/workout/power-split/${blockId}/week/${next}`, { state: { fromSwitch: true } });
+            else navigate(`/workout/power-split/${blockId}`);
           }}
         />
       )}
-
-      {blockCelebration && (
-        <CelebrationOverlay
-          icon={<Trophy size={28} weight="fill" color="#0a0a0a" />}
-          title={`Block #${block.blockNumber} complete!`}
-          autoDismissMs={null}
-          onDone={proceedToNextBlock}
-        >
-          <div className="flex flex-col gap-1.5 w-full pt-1">
-            {LIFTS.map((lift) => {
-              const s = blockCelebration.summaries.find((x) => x.lift === lift.key)!;
-              const deltaKg = halfToKg(s.newMaxHalf) - halfToKg(s.oldMaxHalf);
-              return (
-                <div key={lift.key} className="flex items-center justify-between text-[13px] px-1">
-                  <span className="font-medium">{lift.label}</span>
-                  <span className="flex items-center gap-1" style={{ color: deltaKg > 0 ? "var(--neon)" : "var(--color-neutral-400)" }}>
-                    {formatKg(s.oldMaxHalf)} <CaretRight size={10} /> {formatKg(s.newMaxHalf)} kg
-                    {deltaKg > 0 && ` (+${formatKg(kgToHalf(deltaKg))})`}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <button onClick={proceedToNextBlock} className="btn-primary h-11 text-sm w-full mt-2">
-            Start next block
-          </button>
-        </CelebrationOverlay>
-      )}
-
-      {dialog}
     </div>
-  );
-}
-
-function WeekChip({ label, deload, locked, active, onClick }: { label: string; deload?: boolean; locked: boolean; active: boolean; onClick: () => void }) {
-  const iconColor = active ? "#0a0a0a" : "var(--color-neutral-400)";
-  return (
-    <button
-      onClick={onClick}
-      className="shrink-0 h-8 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-1 whitespace-nowrap"
-      style={{
-        border: `1px solid ${active ? "var(--neon)" : "var(--color-neutral-700)"}`,
-        background: active ? "var(--neon)" : "transparent",
-        color: active ? "#0a0a0a" : "var(--color-text)",
-      }}
-    >
-      {deload ? <Moon size={11} weight="fill" color={iconColor} /> : <TrendUp size={11} weight="bold" color={iconColor} />}
-      {locked && <Lock size={10} weight="bold" />}
-      {label}
-    </button>
   );
 }
 
@@ -780,241 +601,3 @@ function EditSheet({
     document.body
   );
 }
-
-const LIFTS: { key: PsLiftId; label: string; dayId: PsDayId; lineId: string; groupKey: string }[] = [
-  { key: "bench", label: "Bench", dayId: 1, lineId: "d1_bench_work", groupKey: "work" },
-  { key: "squat", label: "Squat", dayId: 1, lineId: "d1_squat_work", groupKey: "work" },
-  { key: "deadlift", label: "Deadlift", dayId: 2, lineId: "d2_deadlift_work", groupKey: "work" },
-  { key: "ohp", label: "OHP", dayId: 3, lineId: "d3_ohp", groupKey: "top" },
-];
-
-function firstWeekPercentFor(block: PsBlock, lift: (typeof LIFTS)[number]): number {
-  const week1 = block.weeks.find((w) => w.weekNumber === 1)!;
-  const ex = week1.days[lift.dayId].find((e) => e.lineId === lift.lineId);
-  const group = ex?.groups.find((g) => g.key === lift.groupKey) ?? ex?.groups.find((g) => !g.isWarmup);
-  return group?.targetPercent ?? 70;
-}
-
-interface AccessoryFeedbackCandidate {
-  name: string;
-  deltaHalf: number; // this exercise's own week-1→week-2 table step, reused as "one notch"
-}
-
-// Accessory/bodybuilding weight never moves during a block (it's frozen —
-// see powerSplitDisplay.ts/buildAccessoryWaveWeek) — this is the only place
-// it can move at all: a 3-way call per exercise at close time, turned into
-// whole-block overrides seeded into the next block at creation.
-function accessoryFeedbackCandidates(block: PsBlock): AccessoryFeedbackCandidate[] {
-  const week1 = block.weeks.find((w) => w.weekNumber === 1);
-  const week2 = block.weeks.find((w) => w.weekNumber === 2);
-  if (!week1) return [];
-  const seen = new Set<string>();
-  const list: AccessoryFeedbackCandidate[] = [];
-  for (const dayId of [1, 2, 3, 4] as PsDayId[]) {
-    for (const ex of week1.days[dayId] ?? []) {
-      const role = roleForExercise(ex);
-      if (role !== "Accessory" && role !== "Bodybuilding") continue;
-      if (seen.has(ex.exerciseName)) continue;
-      seen.add(ex.exerciseName);
-      const ex2 = week2?.days[dayId]?.find((e) => e.exerciseName === ex.exerciseName && e.lineId === null);
-      const g1 = ex.groups.find((g) => !g.isWarmup);
-      const g2 = ex2?.groups.find((g) => !g.isWarmup);
-      list.push({ name: ex.exerciseName, deltaHalf: g1 && g2 ? g2.weightHalf - g1.weightHalf : 0 });
-    }
-  }
-  return list;
-}
-
-function CloseSheet({
-  block,
-  onClose,
-  onConfirm,
-}: {
-  block: PsBlock;
-  onClose: () => void;
-  onConfirm: (summaries: PsLiftSummary[], accessoryOverrides: PsOverride[]) => Promise<void>;
-}) {
-  const incrementHalf = barbellIncrementHalf(block.plates);
-  const [decisions, setDecisions] = useState<Record<PsLiftId, "clean" | "grind" | "missed">>({ bench: "clean", squat: "clean", deadlift: "clean", ohp: "clean" });
-  const [topSets, setTopSets] = useState<Record<PsLiftId, { weightKg: number; reps: number; rir: number | null }>>({
-    bench: { weightKg: 0, reps: 1, rir: null },
-    squat: { weightKg: 0, reps: 1, rir: null },
-    deadlift: { weightKg: 0, reps: 1, rir: null },
-    ohp: { weightKg: 0, reps: 1, rir: null },
-  });
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const accessoryCandidates = useMemo(() => accessoryFeedbackCandidates(block), [block]);
-  const [accessoryFeedback, setAccessoryFeedback] = useState<Record<string, "easier" | "same" | "harder">>({});
-
-  const maxHalf = (lift: PsLiftId) =>
-    lift === "bench" ? block.maxes.benchHalf : lift === "squat" ? block.maxes.squatHalf : lift === "deadlift" ? block.maxes.deadliftHalf : block.maxes.ohpHalf;
-  const bump = (lift: PsLiftId) => block.bumps[lift];
-
-  const summaries: PsLiftSummary[] = LIFTS.map((lift) => {
-    const decision = decisions[lift.key];
-    const oldMaxHalf = maxHalf(lift.key);
-    const top = topSets[lift.key];
-    const e1rmHalf = decision === "clean" && top.weightKg > 0 ? e1rmFromTopSet(kgToHalf(top.weightKg), top.reps, top.rir) : null;
-    const suggested = suggestedMaxForLift(oldMaxHalf, decision, e1rmHalf, bump(lift.key));
-    const pct = firstWeekPercentFor(block, lift);
-    const { maxHalf: newMaxHalf, warning } = guaranteeHigherStart(suggested, oldMaxHalf, bump(lift.key).maxHalf, pct, incrementHalf);
-    return { lift: lift.key, decision, oldMaxHalf, newMaxHalf: decision === "clean" ? newMaxHalf : oldMaxHalf, e1rmHalf, warning: decision === "clean" ? warning : false };
-  });
-
-  function buildAccessoryOverrides(): PsOverride[] {
-    const now = new Date().toISOString();
-    return accessoryCandidates
-      .filter((c) => c.deltaHalf !== 0 && (accessoryFeedback[c.name] ?? "same") !== "same")
-      .map((c) => ({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        exerciseName: c.name,
-        lineId: null,
-        setGroup: "all groups",
-        fromWeek: 1,
-        deltaHalf: accessoryFeedback[c.name] === "easier" ? c.deltaHalf : -c.deltaHalf,
-        scope: "whole-block",
-        includeDeload: true,
-        createdAt: now,
-      }));
-  }
-
-  async function handleConfirm() {
-    setSaving(true);
-    setErr(null);
-    try {
-      await onConfirm(summaries, buildAccessoryOverrides());
-    } catch (e) {
-      setErr((e as Error).message);
-      setSaving(false);
-    }
-  }
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg mx-auto flex flex-col gap-3 p-4 pb-5 max-h-[85vh] overflow-y-auto animate-gt-sheet" style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}>
-        <div className="w-9 h-1 rounded-full mx-auto mb-1 shrink-0" style={{ background: "var(--color-neutral-700)" }} />
-        <div className="flex items-center gap-2">
-          <span className="flex-1 text-base font-semibold">Close block #{block.blockNumber}</span>
-          <button onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
-            <X size={14} />
-          </button>
-        </div>
-        <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-          For each lift, how did the heaviest top set at the end of the block go? Grind/missed holds the max, it never goes down.
-        </p>
-
-        {LIFTS.map((lift) => {
-          const summary = summaries.find((s) => s.lift === lift.key)!;
-          const top = topSets[lift.key];
-          return (
-            <div key={lift.key} className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold">{lift.label}</span>
-                <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                  {formatKg(summary.oldMaxHalf)} → {formatKg(summary.newMaxHalf)} kg
-                </span>
-              </div>
-              <div className="flex gap-1.5">
-                {(["clean", "grind", "missed"] as const).map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => setDecisions((prev) => ({ ...prev, [lift.key]: d }))}
-                    className="flex-1 h-8 rounded-full text-xs font-semibold capitalize"
-                    style={{
-                      border: `1px solid ${decisions[lift.key] === d ? "var(--neon)" : "var(--color-neutral-700)"}`,
-                      background: decisions[lift.key] === d ? "var(--neon)" : "transparent",
-                      color: decisions[lift.key] === d ? "#0a0a0a" : "var(--color-text)",
-                    }}
-                  >
-                    {d}
-                  </button>
-                ))}
-              </div>
-              {decisions[lift.key] === "clean" && (
-                <div className="grid grid-cols-3 gap-1.5">
-                  <MiniNumberField label="Weight (kg)" value={top.weightKg} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], weightKg: v } }))} />
-                  <MiniNumberField label="Reps" value={top.reps} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], reps: v } }))} step={1} />
-                  <MiniNumberField label="RIR (opt.)" value={top.rir ?? 0} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], rir: v } }))} step={1} />
-                </div>
-              )}
-              {summary.warning && (
-                <span className="text-[11px]" style={{ color: "#e8b84b" }}>
-                  Couldn't guarantee a higher week 1 within the max bump, this lift is at its bump ceiling.
-                </span>
-              )}
-            </div>
-          );
-        })}
-
-        {accessoryCandidates.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-              Accessories and bodybuilding never moved during this block. For each one, how did it feel? This decides the starting weight next
-              block, not this one.
-            </p>
-            {accessoryCandidates.map((c) => {
-              const feedback = accessoryFeedback[c.name] ?? "same";
-              return (
-                <div key={c.name} className="rounded-2xl p-3 flex items-center gap-2" style={{ background: "var(--color-neutral-900)" }}>
-                  <span className="flex-1 text-sm font-medium min-w-0 truncate">{c.name}</span>
-                  <div className="flex gap-1.5 shrink-0">
-                    {([
-                      ["easier", "Too easy"],
-                      ["same", "Just right"],
-                      ["harder", "Too hard"],
-                    ] as const).map(([val, label]) => (
-                      <button
-                        key={val}
-                        onClick={() => setAccessoryFeedback((prev) => ({ ...prev, [c.name]: val }))}
-                        className="h-8 px-2.5 rounded-full text-[11px] font-semibold whitespace-nowrap"
-                        style={{
-                          border: `1px solid ${feedback === val ? "var(--neon)" : "var(--color-neutral-700)"}`,
-                          background: feedback === val ? "var(--neon)" : "transparent",
-                          color: feedback === val ? "#0a0a0a" : "var(--color-text)",
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {err && (
-          <p className="text-sm" style={{ color: "var(--danger)" }}>
-            {err}
-          </p>
-        )}
-
-        <button onClick={handleConfirm} disabled={saving} className="btn-primary h-12 text-[15px] flex items-center justify-center gap-2 disabled:opacity-40 shrink-0">
-          <CheckCircle size={18} weight="bold" />
-          {saving ? "Closing..." : "Close block & suggest next maxes"}
-        </button>
-      </div>
-    </div>,
-    document.body
-  );
-}
-
-function MiniNumberField({ label, value, onChange, step = 0.5 }: { label: string; value: number; onChange: (v: number) => void; step?: number }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label className="text-[10px]" style={{ color: "var(--color-neutral-500)" }}>
-        {label}
-      </label>
-      <KgInput
-        step={step}
-        value={value}
-        onChange={onChange}
-        className="w-full h-8 px-2 rounded-lg text-[13px] outline-none"
-        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
-      />
-    </div>
-  );
-}
-

@@ -1,15 +1,16 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, Info, Lightning, Minus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
+import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, Info, Lightning, Minus, Plus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
+import { EntityImage } from "../components/EntityImage";
 import { KgInput } from "../components/KgInput";
 import { Nav } from "../components/Nav";
 import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettings } from "@gym-tracker/shared";
 import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
 import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
-import { getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
+import { DAY_FOCUS, getPersistedDay, getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
 
 const DAY_LABEL: Record<number, string> = { 1: "Day 1", 2: "Day 2", 3: "Day 3", 4: "Day 4" };
 
@@ -17,6 +18,7 @@ interface AccessoryPreviewItem {
   exerciseName: string;
   dayId: number;
   weightHalf: number;
+  sets: number;
 }
 
 // A training max above this is never a typo-free real input for any of
@@ -122,6 +124,11 @@ export default function PowerSplitHub() {
     return { pos, total: openBlockDetail.weeks.length, weekNumber };
   }, [openBlockDetail]);
 
+  // Day view persists its last-open day per block the same way it persists
+  // the week — reused here so the hub's current-block card can show "Day X
+  // of 4" without a dedicated fetch.
+  const currentDay = openBlockDetail ? getPersistedDay(openBlockDetail.id) ?? 1 : null;
+
   return (
     <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
@@ -172,6 +179,15 @@ export default function PowerSplitHub() {
                       }}
                     />
                   ))}
+                </div>
+              )}
+
+              {currentDay != null && (
+                <div className="flex items-center justify-between rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+                  <span className="text-xs font-semibold">Day {currentDay} of 4</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    {DAY_FOCUS[currentDay]}
+                  </span>
                 </div>
               )}
 
@@ -383,7 +399,7 @@ function SetupForm({
           if (role !== "Accessory" && role !== "Bodybuilding") continue;
           const g = ex.groups.find((gr) => !gr.isWarmup);
           if (!g) continue;
-          list.push({ exerciseName: ex.exerciseName, dayId, weightHalf: g.weightHalf });
+          list.push({ exerciseName: ex.exerciseName, dayId, weightHalf: g.weightHalf, sets: g.sets });
         }
       }
       return list;
@@ -614,6 +630,7 @@ function SetupForm({
           accessoryPreview={accessoryPreview}
           accessoryEdits={accessoryEdits}
           onAccessoryEdit={(name, v) => setAccessoryEdits((prev) => ({ ...prev, [name]: v }))}
+          exercises={exercises}
           generating={generating}
           error={error}
           onBack={() => setConfirming(false)}
@@ -634,6 +651,7 @@ function ConfirmGenerateSheet({
   accessoryPreview,
   accessoryEdits,
   onAccessoryEdit,
+  exercises,
   generating,
   error,
   onBack,
@@ -648,6 +666,7 @@ function ConfirmGenerateSheet({
   accessoryPreview: AccessoryPreviewItem[];
   accessoryEdits: Record<string, number>;
   onAccessoryEdit: (exerciseName: string, kg: number) => void;
+  exercises: Exercise[];
   generating: boolean;
   error: string | null;
   onBack: () => void;
@@ -695,24 +714,49 @@ function ConfirmGenerateSheet({
             <span className="text-xs font-semibold px-1" style={{ color: "var(--color-neutral-400)" }}>
               Starting weights — accessories &amp; bodybuilding
             </span>
-            <div className="flex flex-col gap-1.5 overflow-y-auto" style={{ maxHeight: "38vh" }}>
-              {accessoryPreview.map((item) => (
-                <div key={item.exerciseName} className="flex items-center gap-2 rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-900)" }}>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm truncate">{item.exerciseName}</div>
-                    <div className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
-                      {DAY_LABEL[item.dayId]}
+            <div className="flex flex-col gap-1.5 overflow-y-auto" style={{ maxHeight: "44vh" }}>
+              {accessoryPreview.map((item) => {
+                const image = exercises.find((e) => e.name === item.exerciseName);
+                const current = accessoryEdits[item.exerciseName] ?? halfToKg(item.weightHalf);
+                return (
+                  <div key={item.exerciseName} className="flex items-center gap-2.5 rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-900)" }}>
+                    <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
+                      <EntityImage name={item.exerciseName} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm truncate">{item.exerciseName}</div>
+                      <div className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                        {DAY_LABEL[item.dayId]} · {item.sets} set{item.sets === 1 ? "" : "s"}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => onAccessoryEdit(item.exerciseName, Math.max(0, current - 1))}
+                        aria-label={`Decrease ${item.exerciseName} weight`}
+                        className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        style={{ background: "var(--color-neutral-800)", color: "var(--color-text)" }}
+                      >
+                        <Minus size={12} weight="bold" />
+                      </button>
+                      <KgInput
+                        max={500}
+                        value={current}
+                        onChange={(v) => onAccessoryEdit(item.exerciseName, v)}
+                        className="w-16 h-9 px-1.5 rounded-lg text-sm outline-none text-center"
+                        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                      />
+                      <button
+                        onClick={() => onAccessoryEdit(item.exerciseName, current + 1)}
+                        aria-label={`Increase ${item.exerciseName} weight`}
+                        className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        style={{ background: "var(--color-neutral-800)", color: "var(--color-text)" }}
+                      >
+                        <Plus size={12} weight="bold" />
+                      </button>
                     </div>
                   </div>
-                  <KgInput
-                    max={500}
-                    value={accessoryEdits[item.exerciseName] ?? halfToKg(item.weightHalf)}
-                    onChange={(v) => onAccessoryEdit(item.exerciseName, v)}
-                    className="w-20 h-9 px-2 rounded-lg text-sm outline-none text-right"
-                    style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

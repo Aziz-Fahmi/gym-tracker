@@ -125,6 +125,28 @@ export function setPersistedWeek(blockId: string, weekNumber: number): void {
   localStorage.setItem(currentWeekKey(blockId), String(weekNumber));
 }
 
+// Same idea, one level deeper — which of the current week's 4 days Day
+// view last had open. Lets the Hub's current-block card show "Day X of 4"
+// without the hub having to fetch session completion itself.
+function currentDayKey(blockId: string): string {
+  return `gym-tracker-power-split-${blockId}-current-day`;
+}
+export function getPersistedDay(blockId: string): number | null {
+  const raw = localStorage.getItem(currentDayKey(blockId));
+  const n = raw != null ? Number(raw) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+export function setPersistedDay(blockId: string, dayId: number): void {
+  localStorage.setItem(currentDayKey(blockId), String(dayId));
+}
+
+export const DAY_FOCUS: Record<number, string> = {
+  1: "Squat & Bench",
+  2: "Deadlift & Paused Bench",
+  3: "Squat Top Set, Bench Top Set & OHP",
+  4: "Deadlift Top Set & Close-Grip Bench",
+};
+
 // Guards the week-complete celebration to once per block+week — without
 // this, revisiting a week you already finished (e.g. to check a past
 // number) would replay the confetti every time.
