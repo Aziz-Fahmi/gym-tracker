@@ -374,19 +374,22 @@ function SetupForm({
       }
       const rows = await getRepMaxes(idList);
       const byId = new Map(rows.map((r) => [r.exerciseId, r]));
+      // Compute `found` plainly, up front — the previous version mutated it
+      // inside the setMaxes updater function, then read it on the very next
+      // line. That updater doesn't run synchronously (React defers it to
+      // the next render), so `found` was always still 0 by the time
+      // setDetectedCount saw it, showing "no logged history" even on a hit.
       let found = 0;
-      setMaxes((prev) => {
-        const next = { ...prev };
-        for (const l of MAIN_LIFTS) {
-          const id = ids[l.key];
-          const row = id ? byId.get(id) : null;
-          const oneRM = row?.oneRMActual ?? row?.oneRM ?? null;
-          if (oneRM == null) continue;
-          next[l.key] = Math.min(MAX_REALISTIC_TM_KG, Math.round(oneRM / 2.5) * 2.5);
-          found++;
-        }
-        return next;
-      });
+      const next = { ...maxes };
+      for (const l of MAIN_LIFTS) {
+        const id = ids[l.key];
+        const row = id ? byId.get(id) : null;
+        const oneRM = row?.oneRMActual ?? row?.oneRM ?? null;
+        if (oneRM == null) continue;
+        next[l.key] = Math.min(MAX_REALISTIC_TM_KG, Math.round(oneRM / 2.5) * 2.5);
+        found++;
+      }
+      setMaxes(next);
       setDetectedCount(found);
     } catch (e) {
       setError((e as Error).message);
