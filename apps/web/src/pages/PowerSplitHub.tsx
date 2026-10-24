@@ -6,10 +6,18 @@ import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { KgInput } from "../components/KgInput";
 import { Nav } from "../components/Nav";
-import type { Exercise } from "@gym-tracker/shared";
-import { EXERCISE_NAMES } from "@gym-tracker/shared";
-import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
-import { getPersistedWeek } from "../lib/powerSplitDisplay";
+import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettings } from "@gym-tracker/shared";
+import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
+import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
+import { getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
+
+const DAY_LABEL: Record<number, string> = { 1: "Day 1", 2: "Day 2", 3: "Day 3", 4: "Day 4" };
+
+interface AccessoryPreviewItem {
+  exerciseName: string;
+  dayId: number;
+  weightHalf: number;
+}
 
 // A training max above this is never a typo-free real input for any of
 // these four lifts — guards against "1000" fat-fingered into a field with
@@ -346,6 +354,47 @@ function SetupForm({
 
   const allFilled = MAIN_LIFTS.every((l) => maxes[l.key] > 0);
 
+  // Week 1's accessory/bodybuilding exercises, computed purely client-side
+  // from the same engine the server uses — lets the confirm sheet show (and
+  // let the lifter adjust) every exercise the block will include, not just
+  // the 4 main lifts whose numbers were just typed in.
+  const accessoryPreview: AccessoryPreviewItem[] = useMemo(() => {
+    if (!allFilled) return [];
+    try {
+      const plates: EnginePlateSettings = {
+        unit: "kg",
+        barWeightHalf: Math.round(barKg * 2),
+        smallestPlateHalf: smallestPlateKg * 2,
+        dumbbellStepHalf: Math.round(dumbbellStepKg * 2),
+        cableStepHalf: Math.round(cableStepKg * 2),
+      };
+      const engineMaxes: EngineMaxes = {
+        benchHalf: Math.round(maxes.bench * 2),
+        squatHalf: Math.round(maxes.squat * 2),
+        deadliftHalf: Math.round(maxes.deadlift * 2),
+        ohpHalf: Math.round(maxes.ohp * 2),
+      };
+      const { weeks } = generateBlock({ plates, maxes: engineMaxes, overrides: prefillOverrides ?? [] });
+      const week1 = weeks[0];
+      const list: AccessoryPreviewItem[] = [];
+      for (const dayId of [1, 2, 3, 4] as const) {
+        for (const ex of week1.days[dayId] ?? []) {
+          const role = roleForExercise(ex as unknown as PsExerciseBlock);
+          if (role !== "Accessory" && role !== "Bodybuilding") continue;
+          const g = ex.groups.find((gr) => !gr.isWarmup);
+          if (!g) continue;
+          list.push({ exerciseName: ex.exerciseName, dayId, weightHalf: g.weightHalf });
+        }
+      }
+      return list;
+    } catch {
+      return [];
+    }
+  }, [allFilled, barKg, smallestPlateKg, dumbbellStepKg, cableStepKg, maxes, prefillOverrides]);
+
+  // Keyed by exerciseName; undefined means "use the preview's default".
+  const [accessoryEdits, setAccessoryEdits] = useState<Record<string, number>>({});
+
   function mainLiftExerciseIds(): Partial<Record<(typeof MAIN_LIFTS)[number]["key"], string>> {
     const out: Partial<Record<(typeof MAIN_LIFTS)[number]["key"], string>> = {};
     for (const l of MAIN_LIFTS) {
@@ -415,14 +464,37 @@ function SetupForm({
     }
   }
 
+  function accessoryEditOverrides(): PsOverride[] {
+    const out: PsOverride[] = [];
+    for (const item of accessoryPreview) {
+      const edited = accessoryEdits[item.exerciseName];
+      if (edited == null) continue;
+      const deltaHalf = kgToHalf(edited) - item.weightHalf;
+      if (deltaHalf === 0) continue;
+      out.push({
+        id: `confirm-${item.exerciseName}-${Date.now()}`,
+        exerciseName: item.exerciseName,
+        lineId: null,
+        setGroup: "all groups",
+        fromWeek: 1,
+        deltaHalf,
+        scope: "whole-block",
+        includeDeload: true,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    return out;
+  }
+
   async function handleGenerate() {
     setGenerating(true);
     setError(null);
     try {
+      const overrides = [...(prefillOverrides ?? []), ...accessoryEditOverrides()];
       const block = await createPowerSplitBlock({
         plates: { unit: "kg", barKg, smallestPlateKg, dumbbellStepKg, cableStepKg },
         maxesKg: maxes,
-        overrides: prefillOverrides ?? undefined,
+        overrides: overrides.length > 0 ? overrides : undefined,
       });
       await addMainLiftsToPrTable();
       onCreated(block.id);
@@ -539,6 +611,9 @@ function SetupForm({
           smallestPlateKg={smallestPlateKg}
           dumbbellStepKg={dumbbellStepKg}
           cableStepKg={cableStepKg}
+          accessoryPreview={accessoryPreview}
+          accessoryEdits={accessoryEdits}
+          onAccessoryEdit={(name, v) => setAccessoryEdits((prev) => ({ ...prev, [name]: v }))}
           generating={generating}
           error={error}
           onBack={() => setConfirming(false)}
@@ -556,6 +631,9 @@ function ConfirmGenerateSheet({
   smallestPlateKg,
   dumbbellStepKg,
   cableStepKg,
+  accessoryPreview,
+  accessoryEdits,
+  onAccessoryEdit,
   generating,
   error,
   onBack,
@@ -567,6 +645,9 @@ function ConfirmGenerateSheet({
   smallestPlateKg: number;
   dumbbellStepKg: number;
   cableStepKg: number;
+  accessoryPreview: AccessoryPreviewItem[];
+  accessoryEdits: Record<string, number>;
+  onAccessoryEdit: (exerciseName: string, kg: number) => void;
   generating: boolean;
   error: string | null;
   onBack: () => void;
@@ -608,6 +689,34 @@ function ConfirmGenerateSheet({
             <span>{cableStepKg} kg</span>
           </div>
         </div>
+
+        {accessoryPreview.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold px-1" style={{ color: "var(--color-neutral-400)" }}>
+              Starting weights — accessories &amp; bodybuilding
+            </span>
+            <div className="flex flex-col gap-1.5 overflow-y-auto" style={{ maxHeight: "38vh" }}>
+              {accessoryPreview.map((item) => (
+                <div key={item.exerciseName} className="flex items-center gap-2 rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-900)" }}>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm truncate">{item.exerciseName}</div>
+                    <div className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                      {DAY_LABEL[item.dayId]}
+                    </div>
+                  </div>
+                  <KgInput
+                    max={500}
+                    value={accessoryEdits[item.exerciseName] ?? halfToKg(item.weightHalf)}
+                    onChange={(v) => onAccessoryEdit(item.exerciseName, v)}
+                    className="w-20 h-9 px-2 rounded-lg text-sm outline-none text-right"
+                    style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {error && (
           <p className="text-sm" style={{ color: "var(--danger)" }}>
             {error}

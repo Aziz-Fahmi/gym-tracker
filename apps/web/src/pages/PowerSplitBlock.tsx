@@ -46,6 +46,12 @@ import {
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
+const DAY_FOCUS: Record<string, string> = {
+  "1": "Squat & Bench",
+  "2": "Deadlift & Paused Bench",
+  "3": "Squat Top Set, Bench Top Set & OHP",
+  "4": "Deadlift Top Set & Close-Grip Bench",
+};
 const DISPLAY_COLLAPSED_KEY = "gym-tracker-power-split-dayview-display-collapsed";
 
 interface EditTarget {
@@ -307,6 +313,34 @@ export default function PowerSplitBlockPage() {
           ]}
         />
       </div>
+
+      {!isClosed && weekNumber != null && (
+        <div
+          className="rounded-2xl p-3.5 flex flex-col gap-2.5"
+          style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900)), var(--color-neutral-900))" }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[15px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+              {weekNumber === deloadWeek.weekNumber ? "Deload week" : `Week ${weekNumber} of ${block.weeks.length}`}
+            </span>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+              Day {dayId} of 4
+            </span>
+          </div>
+          <div className="text-[13px]" style={{ color: "var(--color-neutral-400)" }}>
+            {DAY_FOCUS[String(dayId)]}
+          </div>
+          <div className="flex gap-1.5">
+            {([1, 2, 3, 4] as PsDayId[]).map((d) => (
+              <span
+                key={d}
+                className="flex-1 h-1.5 rounded-full"
+                style={{ background: doneDays.has(d) ? "var(--neon)" : d === dayId ? "var(--color-neutral-500)" : "var(--color-neutral-800)" }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       {isClosed && (
         <div className="rounded-2xl px-3.5 py-2.5 text-xs font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
