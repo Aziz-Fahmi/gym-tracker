@@ -175,20 +175,42 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
               </span>
               <div className="flex-1 min-w-0 flex flex-col gap-0.5">
                 <div className="flex items-center justify-between gap-1.5">
-                  <button onClick={() => toggleProgram(p.id, isOpen)} className="flex-1 min-w-0 flex flex-col gap-0.5 text-left">
-                    <span className="flex items-center gap-2 text-[16px] font-semibold">
-                      {p.name}
+                  <div onClick={() => toggleProgram(p.id, isOpen)} className="flex-1 min-w-0 flex flex-col gap-0.5 text-left cursor-pointer">
+                    <span className="flex items-center gap-1.5 text-[16px] font-semibold">
+                      <span className="min-w-0 truncate">{p.name}</span>
+                      <span className="relative inline-flex shrink-0">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInfoOpenId((v) => (v === p.id ? null : p.id));
+                          }}
+                          aria-label="About this split"
+                          className="w-5 h-5 rounded-full flex items-center justify-center"
+                          style={{ color: "var(--color-neutral-500)" }}
+                        >
+                          <Info size={13} />
+                        </button>
+                        {infoOpenId === p.id && <div onClick={() => setInfoOpenId(null)} className="fixed inset-0 z-40" />}
+                        {infoOpenId === p.id && (
+                          <div
+                            className="absolute top-full left-0 mt-1 z-50 px-3 py-2 rounded-xl text-xs max-w-[220px] animate-gt-pop"
+                            style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)", color: "var(--color-neutral-300)" }}
+                          >
+                            {p.type === "531" ? t("workout.periodized531") : t("workout.customRoutine")}
+                          </div>
+                        )}
+                      </span>
                       <NewBadge createdAt={p.createdAt} />
                       {p.type === "531" && (
                         <span
-                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
                           style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
                         >
                           {t("workout.program")}
                         </span>
                       )}
                     </span>
-                  </button>
+                  </div>
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
                       onClick={() => handleToggleFavorite(p.id, p.isFavorite)}
@@ -206,33 +228,10 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                     />
                   </div>
                 </div>
-                {p.description ? (
+                {p.description && (
                   <button onClick={() => toggleProgram(p.id, isOpen)} className="text-left">
                     <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>{p.description}</span>
                   </button>
-                ) : (
-                  <div className="relative">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setInfoOpenId((v) => (v === p.id ? null : p.id));
-                      }}
-                      aria-label="About this split"
-                      className="w-5 h-5 rounded-full flex items-center justify-center"
-                      style={{ color: "var(--color-neutral-500)" }}
-                    >
-                      <Info size={13} />
-                    </button>
-                    {infoOpenId === p.id && <div onClick={() => setInfoOpenId(null)} className="fixed inset-0 z-40" />}
-                    {infoOpenId === p.id && (
-                      <div
-                        className="absolute top-full left-0 mt-1 z-50 px-3 py-2 rounded-xl text-xs max-w-[220px] animate-gt-pop"
-                        style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)", color: "var(--color-neutral-300)" }}
-                      >
-                        {p.type === "531" ? t("workout.periodized531") : t("workout.customRoutine")}
-                      </div>
-                    )}
-                  </div>
                 )}
               </div>
             </div>

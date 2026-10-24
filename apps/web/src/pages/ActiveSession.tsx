@@ -3123,9 +3123,9 @@ export default function ActiveSession() {
 
             {canApplyDayChanges && dayChangesState === "pending" && (
               <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
-                <span className="text-sm font-medium">Apply today's changes to "{resolvedDay?.label ?? getWorkoutName(session)}"?</span>
+                <span className="text-sm font-medium">Keep today's changes?</span>
                 <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                  Any weights, sets, or exercises you changed today become the new plan — next time you run this day, it'll start from these numbers.
+                  Changed weights, sets, or exercises become this day's new plan.
                 </span>
                 <div className="flex gap-2">
                   <button
@@ -3149,7 +3149,13 @@ export default function ActiveSession() {
             {canApplyDayChanges && dayChangesState === "applied" && (
               <div className="rounded-2xl p-3 text-xs font-medium flex items-center gap-2" style={{ background: "var(--color-neutral-900)", color: "var(--neon)" }}>
                 <Check size={14} weight="bold" />
-                Saved — this day will use today's numbers next time.
+                Saved. This day will use today's numbers next time.
+              </div>
+            )}
+            {canApplyDayChanges && dayChangesState === "skipped" && (
+              <div className="rounded-2xl p-3 text-xs font-medium flex items-center gap-2" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+                <Check size={14} weight="bold" />
+                Kept the original plan.
               </div>
             )}
 

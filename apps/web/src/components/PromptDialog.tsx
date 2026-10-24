@@ -104,26 +104,30 @@ export function usePromptPair() {
         {state.fields.map((f, i) => {
           const FieldIcon = f.icon;
           return (
-            <div
-              key={i}
-              className="flex items-center gap-2.5 h-12 px-4 rounded-2xl"
-              style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}
-            >
-              <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
-                <FieldIcon size={15} weight="bold" color="var(--color-accent)" />
+            <div key={i} className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wide px-1" style={{ color: "var(--color-neutral-500)" }}>
+                {f.label}
               </span>
-              <input
-                autoFocus={i === 0}
-                value={values[i]}
-                onChange={(e) => setValues((v) => (i === 0 ? [e.target.value, v[1]] : [v[0], e.target.value]))}
-                placeholder={f.label}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") respond([values[0].trim(), values[1].trim()]);
-                  if (e.key === "Escape") respond(null);
-                }}
-                className="flex-1 h-full bg-transparent outline-none text-sm"
-                style={{ color: "var(--color-text)" }}
-              />
+              <div
+                className="flex items-center gap-2.5 h-12 px-4 rounded-full"
+                style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}
+              >
+                <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
+                  <FieldIcon size={15} weight="bold" color="var(--color-accent)" />
+                </span>
+                <input
+                  autoFocus={i === 0}
+                  value={values[i]}
+                  onChange={(e) => setValues((v) => (i === 0 ? [e.target.value, v[1]] : [v[0], e.target.value]))}
+                  placeholder={f.label}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") respond([values[0].trim(), values[1].trim()]);
+                    if (e.key === "Escape") respond(null);
+                  }}
+                  className="flex-1 h-full bg-transparent outline-none text-sm"
+                  style={{ color: "var(--color-text)" }}
+                />
+              </div>
             </div>
           );
         })}

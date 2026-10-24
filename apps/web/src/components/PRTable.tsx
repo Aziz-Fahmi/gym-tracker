@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CaretDown, DotsSixVertical, Plus, Trophy } from "@phosphor-icons/react";
+import { CaretDown, DotsSixVertical, Info, Plus, Sparkle, Trophy } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { getExercises, getRepMaxes, RepMaxRow } from "../api";
 import { toDisplayWeight, WeightUnit } from "../lib/units";
@@ -41,6 +41,7 @@ export const PRTable = memo(function PRTable({
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
@@ -219,12 +220,42 @@ export const PRTable = memo(function PRTable({
   return (
     <div className="flex flex-col gap-2.5">
       <div className="rounded-[20px] overflow-hidden" style={{ background: "var(--color-neutral-900)" }}>
-        <div className="grid gap-x-2 text-[11px] font-semibold px-3.5 py-2" style={{ gridTemplateColumns: GRID_COLS, color: "var(--color-neutral-500)" }}>
-          <span>Exercise</span>
+        <div className="grid gap-x-2 items-center text-[11px] font-semibold px-3.5 py-2" style={{ gridTemplateColumns: GRID_COLS, color: "var(--color-neutral-500)" }}>
+          <span className="flex items-center gap-1.5">
+            Exercise
+            <button
+              onClick={() => setInfoOpen((v) => !v)}
+              aria-label="What do these numbers mean?"
+              className="w-4 h-4 rounded-full flex items-center justify-center"
+              style={{ color: "var(--color-neutral-600)" }}
+            >
+              <Info size={12} weight="bold" />
+            </button>
+          </span>
           <span className="text-right">1RM</span>
           <span className="text-right">3RM</span>
           <span className="text-right">5RM</span>
         </div>
+        {infoOpen && (
+          <div className="flex flex-col gap-2 px-3.5 py-3 animate-gt-rise" style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
+            <div className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--color-accent) 18%, transparent)" }}>
+                <Trophy size={13} weight="fill" color="var(--color-accent)" />
+              </span>
+              <span className="text-xs" style={{ color: "var(--color-neutral-300)" }}>
+                1RM/3RM/5RM: heaviest weight ever lifted for that many reps.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)" }}>
+                <Sparkle size={13} weight="fill" color="var(--color-neutral-400)" />
+              </span>
+              <span className="text-xs" style={{ color: "var(--color-neutral-300)" }}>
+                ~ means estimated from other sets, not tested directly yet.
+              </span>
+            </div>
+          </div>
+        )}
         <div className="flex flex-col">
           {visibleOrder.map((id) => {
             const ex = exerciseById(id);

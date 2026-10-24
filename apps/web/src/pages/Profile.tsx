@@ -439,50 +439,85 @@ export default function Profile() {
       style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
     >
       <Nav />
-      <div className="sticky top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[18px] pb-3 min-h-11" style={{ background: "var(--color-bg)" }}>
-        <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          {t("profile.title")}
+      <div className="sticky top-0 z-20 flex flex-col gap-3 pt-[18px] pb-3" style={{ background: "var(--color-bg)" }}>
+        <div className="flex items-center justify-between gap-2 px-4 min-h-11">
+          <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+            {t("profile.title")}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setEditingSections((v) => !v)}
+              aria-label={editingSections ? "Done editing" : "Edit profile sections"}
+              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              style={{
+                background: editingSections ? "var(--neon)" : "var(--color-surface)",
+                color: editingSections ? "#0a0a0a" : "var(--color-text)",
+              }}
+            >
+              {editingSections ? <Check size={17} weight="bold" /> : <PencilSimple size={17} weight="bold" />}
+            </button>
+            <SettingsButton />
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setEditingSections((v) => !v)}
-            aria-label={editingSections ? "Done editing" : "Edit profile sections"}
-            className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-            style={{
-              background: editingSections ? "var(--neon)" : "var(--color-surface)",
-              color: editingSections ? "#0a0a0a" : "var(--color-text)",
-            }}
-          >
-            {editingSections ? <Check size={17} weight="bold" /> : <PencilSimple size={17} weight="bold" />}
-          </button>
-          <SettingsButton />
-        </div>
-      </div>
 
-      {editingSections && (
-        <div className="flex flex-wrap gap-2 px-4 -mt-2 animate-gt-rise">
-          {HIDEABLE_SECTIONS.map((s) => {
-            const hidden = hiddenSections.has(s.id);
-            const SectionIcon = s.icon;
-            return (
+        {editingSections && (
+          <div className="flex flex-col gap-2 mx-4 p-3 rounded-[20px] animate-gt-rise" style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}>
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+                Show / hide sections
+              </span>
               <button
-                key={s.id}
-                onClick={() => toggleSectionHidden(s.id)}
-                className="h-9 pl-2.5 pr-3 rounded-full flex items-center gap-1.5 text-[13px] font-semibold"
-                style={{
-                  background: hidden ? "var(--color-neutral-900)" : "color-mix(in oklab, var(--color-accent) 12%, var(--color-surface))",
-                  color: hidden ? "var(--color-neutral-500)" : "var(--color-accent)",
-                  border: hidden ? "1px solid var(--color-neutral-800)" : "1px solid var(--color-accent)",
+                onClick={() => {
+                  const allHidden = HIDEABLE_SECTIONS.every((s) => hiddenSections.has(s.id));
+                  const next = allHidden ? new Set<string>() : new Set(HIDEABLE_SECTIONS.map((s) => s.id));
+                  setHiddenSections(next);
+                  localStorage.setItem(HIDDEN_SECTIONS_KEY, JSON.stringify([...next]));
                 }}
+                className="text-[12px] font-semibold"
+                style={{ color: "var(--color-accent)" }}
               >
-                <SectionIcon size={14} weight="bold" />
-                {hidden ? <EyeSlash size={14} weight="bold" /> : <Eye size={14} weight="bold" />}
-                {s.label}
+                {HIDEABLE_SECTIONS.every((s) => hiddenSections.has(s.id)) ? "Show all" : "Hide all"}
               </button>
-            );
-          })}
-        </div>
-      )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {HIDEABLE_SECTIONS.map((s) => {
+                const hidden = hiddenSections.has(s.id);
+                const SectionIcon = s.icon;
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => toggleSectionHidden(s.id)}
+                    className="h-11 px-3 rounded-2xl flex items-center gap-2 text-[13px] font-semibold"
+                    style={{
+                      background: hidden ? "var(--color-neutral-900)" : "color-mix(in oklab, var(--color-accent) 12%, var(--color-neutral-900))",
+                      color: hidden ? "var(--color-neutral-500)" : "var(--color-accent)",
+                      border: hidden ? "1px solid var(--color-neutral-800)" : "1px solid var(--color-accent)",
+                    }}
+                  >
+                    <SectionIcon size={15} weight="bold" />
+                    <span className="flex-1 min-w-0 text-left truncate">{s.label}</span>
+                    {hidden ? <EyeSlash size={15} weight="bold" /> : <Eye size={15} weight="bold" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {hasExplicitRangeFilter && (
+          <div className="mx-4">
+            <DateRangeFilterCard
+              workoutDates={workoutDateKeys}
+              start={rangeStart}
+              end={rangeEnd}
+              expanded={rangeCardExpanded}
+              onToggleExpanded={() => setRangeCardExpanded((v) => !v)}
+              onChange={handleRangeChange}
+              placeholder={t("home.anyDate")}
+            />
+          </div>
+        )}
+      </div>
 
       {error && (
         <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
@@ -520,7 +555,10 @@ export default function Profile() {
           peek={<CurrentWeekStrip dates={calendarDates} />}
           lazyMount
           instant
-          onOpen={calendarScroll.scrollIntoView}
+          onOpen={() => {
+            calendarScroll.scrollIntoView();
+            setRangeCardExpanded(true);
+          }}
         >
           <div className="flex gap-2.5 mb-3">
             <div className="flex-1 flex items-center gap-2 px-3.5 py-2.5 rounded-2xl" style={{ background: "var(--color-surface)" }}>
@@ -546,15 +584,17 @@ export default function Profile() {
               </div>
             </div>
           </div>
-          <DateRangeFilterCard
-            workoutDates={workoutDateKeys}
-            start={rangeStart}
-            end={rangeEnd}
-            expanded={rangeCardExpanded}
-            onToggleExpanded={() => setRangeCardExpanded((v) => !v)}
-            onChange={handleRangeChange}
-            placeholder={t("home.anyDate")}
-          />
+          {!hasExplicitRangeFilter && (
+            <DateRangeFilterCard
+              workoutDates={workoutDateKeys}
+              start={rangeStart}
+              end={rangeEnd}
+              expanded={rangeCardExpanded}
+              onToggleExpanded={() => setRangeCardExpanded((v) => !v)}
+              onChange={handleRangeChange}
+              placeholder={t("home.anyDate")}
+            />
+          )}
         </Collapsible>
       </div>
       )}
