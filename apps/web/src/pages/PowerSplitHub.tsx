@@ -151,7 +151,10 @@ export default function PowerSplitHub() {
       {blocks !== null && !showSetup && (
         <div className="flex flex-col gap-3">
           {openBlock && (
-            <div className="rounded-2xl p-4 flex flex-col gap-3.5" style={{ background: "var(--color-neutral-900)", border: "1.5px solid var(--neon)" }}>
+            <div
+              className="rounded-2xl p-4 flex flex-col gap-3.5"
+              style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900)), var(--color-neutral-900))", border: "1.5px solid var(--neon)" }}
+            >
               <div className="flex items-center gap-3">
                 <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
                   <Lightning size={18} weight="duotone" />
@@ -238,7 +241,7 @@ export default function PowerSplitHub() {
                     key={b.id}
                     onClick={() => navigate(`/workout/power-split/${b.id}`)}
                     className="flex items-center gap-3 p-3.5 rounded-2xl text-left"
-                    style={{ background: "var(--color-neutral-900)" }}
+                    style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--color-neutral-700) 30%, var(--color-neutral-900)), var(--color-neutral-900))" }}
                   >
                     <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-400)" }}>
                       <CheckCircle size={17} weight="duotone" />

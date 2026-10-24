@@ -2,11 +2,13 @@ import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Barbell, CaretRight, CheckCircle, Lock, Minus, Moon, Plus, Trash, Trophy, X } from "@phosphor-icons/react";
-import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, suggestedMaxForLift } from "@gym-tracker/shared";
+import type { Exercise } from "@gym-tracker/shared";
+import { barbellIncrementHalf, e1rmFromTopSet, EXERCISE_NAMES, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
 import { CelebrationOverlay } from "../components/PRCelebration";
 import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
+import { EntityImage } from "../components/EntityImage";
 import { KgInput } from "../components/KgInput";
 import { Nav } from "../components/Nav";
 import { roleForExercise } from "../lib/powerSplitDisplay";
@@ -14,6 +16,7 @@ import {
   addPowerSplitWeek,
   closePowerSplitBlock,
   deletePowerSplitBlock,
+  getExercises,
   listSessions,
   PsBlock,
   PsDayId,
@@ -40,7 +43,12 @@ export default function PowerSplitWeeksPage() {
   const [closing, setClosing] = useState(false);
   const [blockCelebration, setBlockCelebration] = useState<{ summaries: PsLiftSummary[]; accessoryOverrides: PsOverride[] } | null>(null);
   const [doneByWeek, setDoneByWeek] = useState<Record<number, number>>({});
+  const [exercises, setExercises] = useState<Exercise[]>([]);
   const { confirm, dialog } = useConfirm();
+
+  useEffect(() => {
+    getExercises().then(setExercises).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -219,6 +227,7 @@ export default function PowerSplitWeeksPage() {
       {closing && (
         <CloseSheet
           block={block}
+          exercises={exercises}
           onClose={() => setClosing(false)}
           onConfirm={async (summaries, accessoryOverrides) => {
             await refresh(() => closePowerSplitBlock(blockId, summaries));
@@ -263,14 +272,16 @@ export default function PowerSplitWeeksPage() {
 
 function WeekRow({ week, isDeload, done, onClick }: { week: PsWeek; isDeload: boolean; done: number; onClick: () => void }) {
   const complete = done === 4;
+  const tint = isDeload ? "#5b9bf7" : "var(--neon)";
   return (
-    <button onClick={onClick} className="flex items-center gap-3 p-3.5 rounded-2xl text-left" style={{ background: "var(--color-neutral-900)" }}>
+    <button
+      onClick={onClick}
+      className="flex items-center gap-3 p-3.5 rounded-2xl text-left"
+      style={{ background: `linear-gradient(135deg, color-mix(in oklab, ${tint} 14%, var(--color-neutral-900)), var(--color-neutral-900))` }}
+    >
       <span
         className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-        style={{
-          background: isDeload ? "color-mix(in oklab, #5b9bf7 20%, transparent)" : "color-mix(in oklab, var(--neon) 16%, transparent)",
-          color: isDeload ? "#5b9bf7" : "var(--neon)",
-        }}
+        style={{ background: `color-mix(in oklab, ${tint} 20%, transparent)`, color: tint }}
       >
         {isDeload ? <Moon size={16} weight="fill" /> : <Barbell size={16} weight="bold" />}
       </span>
@@ -335,10 +346,12 @@ function accessoryFeedbackCandidates(block: PsBlock): AccessoryFeedbackCandidate
 
 function CloseSheet({
   block,
+  exercises,
   onClose,
   onConfirm,
 }: {
   block: PsBlock;
+  exercises: Exercise[];
   onClose: () => void;
   onConfirm: (summaries: PsLiftSummary[], accessoryOverrides: PsOverride[]) => Promise<void>;
 }) {
@@ -416,10 +429,16 @@ function CloseSheet({
         {LIFTS.map((lift) => {
           const summary = summaries.find((s) => s.lift === lift.key)!;
           const top = topSets[lift.key];
+          const image = exercises.find((e) => e.name === EXERCISE_NAMES[lift.key]);
           return (
             <div key={lift.key} className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold">{lift.label}</span>
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  <span className="w-7 h-7 shrink-0 rounded-full overflow-hidden">
+                    <EntityImage name={lift.label} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
+                  </span>
+                  {lift.label}
+                </span>
                 <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                   {formatKg(summary.oldMaxHalf)} → {formatKg(summary.newMaxHalf)} kg
                 </span>
@@ -464,8 +483,12 @@ function CloseSheet({
             </p>
             {accessoryCandidates.map((c) => {
               const feedback = accessoryFeedback[c.name] ?? "same";
+              const image = exercises.find((e) => e.name === c.name);
               return (
                 <div key={c.name} className="rounded-2xl p-3 flex items-center gap-2" style={{ background: "var(--color-neutral-900)" }}>
+                  <span className="w-8 h-8 shrink-0 rounded-full overflow-hidden">
+                    <EntityImage name={c.name} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
+                  </span>
                   <span className="flex-1 text-sm font-medium min-w-0 truncate">{c.name}</span>
                   <div className="flex gap-1.5 shrink-0">
                     {([
