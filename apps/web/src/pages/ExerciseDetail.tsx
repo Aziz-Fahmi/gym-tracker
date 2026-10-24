@@ -20,6 +20,22 @@ const HEIGHT = 150;
 // to tell what any of them meant.
 const PAD = { top: 16, right: 10, bottom: 20, left: 30 };
 
+// Local (not UTC) Monday-start week key — history rows are grouped by the
+// calendar week they fall in, so "Show more" reveals one week at a time
+// instead of dumping the entire history in one paint.
+function localWeekKey(iso: string): string {
+  const d = new Date(iso);
+  const mondayOffset = (d.getDay() + 6) % 7;
+  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - mondayOffset);
+  return `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
+}
+
+function formatWeekLabel(key: string): string {
+  const [y, m, d] = key.split("-").map(Number);
+  const monday = new Date(y, m - 1, d);
+  return monday.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 function buildChartYTicks(lo: number, hi: number): number[] {
   const range = hi - lo;
   const step = Math.max(1, Math.round(range / 3));
@@ -76,7 +92,29 @@ export default function ExerciseDetail() {
   }
 
   const chartRows = useMemo(() => (history ? history.slice(-16) : []), [history]);
-  const recentFirst = useMemo(() => (history ? history.slice().reverse().slice(0, 12) : []), [history]);
+  const recentFirst = useMemo(() => (history ? history.slice().reverse() : []), [history]);
+  const [weeksShown, setWeeksShown] = useState(0);
+
+  // First 3 sessions render immediately, un-grouped. Anything older is
+  // bucketed by calendar week; "Show more" reveals one more week's worth
+  // at a time, so a user who stops after a glance never paid for loading
+  // (rendering) months of history rows.
+  const initialRows = recentFirst.slice(0, 3);
+  const olderWeekGroups = useMemo(() => {
+    const rest = recentFirst.slice(3);
+    const order: string[] = [];
+    const byKey = new Map<string, ExerciseHistoryRow[]>();
+    for (const row of rest) {
+      const key = localWeekKey(row.date);
+      if (!byKey.has(key)) {
+        byKey.set(key, []);
+        order.push(key);
+      }
+      byKey.get(key)!.push(row);
+    }
+    return order.map((key) => ({ key, rows: byKey.get(key)! }));
+  }, [recentFirst]);
+  const visibleWeekGroups = olderWeekGroups.slice(0, weeksShown);
 
   const heaviest = useMemo(
     () => (history?.length ? history.reduce((a, x) => (!a || x.topWeight > a.topWeight ? x : a)) : null),
@@ -358,40 +396,64 @@ export default function ExerciseDetail() {
 
           <div className="flex flex-col gap-2">
             <span className="text-[15px] font-semibold">History</span>
-            {recentFirst.map((row) => (
-              <button
-                key={row.sessionId}
-                onClick={() => {
-                  saveReturnScroll();
-                  navigate(`/session/${row.sessionId}`);
-                }}
-                className="rounded-2xl p-3 flex flex-col gap-1 text-left"
-                style={{ background: "var(--color-surface)" }}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="flex-1 min-w-0 text-sm font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
-                    {row.sessionName ?? "Freeform Workout"}
+            {initialRows.map((row) => renderHistoryRow(row))}
+            {visibleWeekGroups.map((group) => (
+              <div key={group.key} className="flex flex-col gap-2">
+                <div className="flex items-center gap-2 px-0.5 pt-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+                    Week of {formatWeekLabel(group.key)}
                   </span>
-                  {row.isPR && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
-                      PR
-                    </span>
-                  )}
-                  <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
-                    {formatDate(row.date)}
-                  </span>
+                  <span className="flex-1 h-px" style={{ background: "var(--color-neutral-800)" }} />
                 </div>
-                <div className="text-xs" style={{ color: "var(--color-neutral-400)" }}>
-                  Est. 1RM {toDisplayWeight(row.best, weightUnit)} {weightUnit} · {formatCompactWeight(toDisplayWeight(row.volume, weightUnit))} {weightUnit} volume
-                </div>
-                <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                  {row.sets.map((s) => `${toDisplayWeight(s.weight, weightUnit)}×${s.reps}`).join(", ")}
-                </div>
-              </button>
+                {group.rows.map((row) => renderHistoryRow(row))}
+              </div>
             ))}
+            {weeksShown < olderWeekGroups.length && (
+              <button
+                onClick={() => setWeeksShown((n) => n + 1)}
+                className="h-10 rounded-full text-sm font-semibold"
+                style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-text)" }}
+              >
+                Show more
+              </button>
+            )}
           </div>
         </>
       )}
     </div>
   );
+
+  function renderHistoryRow(row: ExerciseHistoryRow) {
+    return (
+      <button
+        key={row.sessionId}
+        onClick={() => {
+          saveReturnScroll();
+          navigate(`/session/${row.sessionId}`);
+        }}
+        className="rounded-2xl p-3 flex flex-col gap-1 text-left"
+        style={{ background: "var(--color-surface)" }}
+      >
+        <div className="flex items-center gap-2">
+          <span className="flex-1 min-w-0 text-sm font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
+            {row.sessionName ?? "Freeform Workout"}
+          </span>
+          {row.isPR && (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+              PR
+            </span>
+          )}
+          <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+            {formatDate(row.date)}
+          </span>
+        </div>
+        <div className="text-xs" style={{ color: "var(--color-neutral-400)" }}>
+          Est. 1RM {toDisplayWeight(row.best, weightUnit)} {weightUnit} · {formatCompactWeight(toDisplayWeight(row.volume, weightUnit))} {weightUnit} volume
+        </div>
+        <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+          {row.sets.map((s) => `${toDisplayWeight(s.weight, weightUnit)}×${s.reps}`).join(", ")}
+        </div>
+      </button>
+    );
+  }
 }

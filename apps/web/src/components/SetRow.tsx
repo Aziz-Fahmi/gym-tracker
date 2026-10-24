@@ -46,6 +46,12 @@ export function SetRow({
 
   const isDumbbell = equipment?.toLowerCase() === "dumbbell";
   const weightStep = weightUnit === "kg" ? (isDumbbell ? 1 : 1.25) : 5;
+  // Resistance-loaded equipment realistically tops out well under 50 reps a
+  // set — capping the wheel at 30 keeps it from scrolling forever past any
+  // plausible value. Bodyweight/band/other/unset go the other way: high-rep
+  // bodyweight work (e.g. air squats) can legitimately run past 50.
+  const LOW_MAX_REPS_EQUIPMENT = new Set(["dumbbell", "barbell", "machine", "cable", "kettlebell"]);
+  const repsMax = LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? 30 : 100;
 
   function commitKg(value: number) {
     if (Number.isNaN(value)) return;
@@ -214,7 +220,7 @@ export function SetRow({
         <NumberWheelPicker
           title="Reps"
           min={0}
-          max={50}
+          max={repsMax}
           step={1}
           major={5}
           initialValue={Number(reps) || set.reps}

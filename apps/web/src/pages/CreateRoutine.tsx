@@ -156,6 +156,10 @@ function RoutineSetRow({
   const repsStep = 1;
   const isDumbbell = equipment?.toLowerCase() === "dumbbell";
   const weightStep = weightUnit === "kg" ? (isDumbbell ? 1 : 1.25) : 5;
+  // Same reasoning as SetRow.tsx's repsMax — resistance-loaded equipment
+  // tops out well under 50 reps a set, bodyweight/band/other can run higher.
+  const LOW_MAX_REPS_EQUIPMENT = new Set(["dumbbell", "barbell", "machine", "cable", "kettlebell"]);
+  const repsMax = LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? 30 : 100;
   const displayWeight = set.fixedWeight ? toDisplayWeight(Number(set.fixedWeight), weightUnit) : null;
   const [wheelField, setWheelField] = useState<"weight" | "reps" | null>(null);
 
@@ -273,7 +277,7 @@ function RoutineSetRow({
         <NumberWheelPicker
           title="Target reps"
           min={0}
-          max={50}
+          max={repsMax}
           step={1}
           major={5}
           initialValue={set.targetReps}

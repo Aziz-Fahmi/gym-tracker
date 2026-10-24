@@ -166,14 +166,54 @@ export default function Progress() {
   const topMovers = growth?.exercises ?? [];
   const overall = growth?.overallGrowthPct ?? null;
 
+  const today = new Date();
+  const thisMonthStart = dayKey(new Date(today.getFullYear(), today.getMonth(), 1));
+  const threeMonthsStart = dayKey(new Date(today.getFullYear(), today.getMonth() - 3, today.getDate()));
+  const sixMonthsStart = dayKey(new Date(today.getFullYear(), today.getMonth() - 6, today.getDate()));
+  const todayKey = dayKey(today);
+  const rangePresets = [
+    { label: t("progressPage.presetThisMonth"), start: thisMonthStart, end: todayKey },
+    { label: t("progressPage.preset3Months"), start: threeMonthsStart, end: todayKey },
+    { label: t("progressPage.preset6Months"), start: sixMonthsStart, end: todayKey },
+  ];
+
+  function jumpToDateFilter() {
+    setCalendarExpanded(true);
+  }
+
   return (
     <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
-      <div className="sticky top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[18px] pb-3 min-h-11" style={{ background: "var(--color-bg)" }}>
-        <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          {t("progressPage.title")}
+      {/* The date filter sticks right under the title once a range is
+          actually picked, so it stays reachable (and visibly active) while
+          scrolling through the sections it's filtering — merged into one
+          sticky container with the title row rather than two independently
+          sticky elements, which would just overlap at the same offset
+          instead of stacking. */}
+      <div className={`${hasExplicitRange ? "sticky top-0 z-20" : ""} flex flex-col gap-3 pt-[18px] pb-3`} style={{ background: "var(--color-bg)" }}>
+        <div className="flex items-center justify-between gap-2 px-4 min-h-11">
+          <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+            {t("progressPage.title")}
+          </div>
+          <SettingsButton />
         </div>
-        <SettingsButton />
+        {hasExplicitRange && (
+          <div className="mx-4">
+            <DateRangeFilterCard
+              workoutDates={new Set(calendarDates.map((d) => dayKey(new Date(d))))}
+              start={rangeStart}
+              end={rangeEnd}
+              expanded={calendarExpanded}
+              onToggleExpanded={() => setCalendarExpanded((v) => !v)}
+              onChange={(s, e) => {
+                setRangeStart(s);
+                setRangeEnd(e);
+              }}
+              placeholder={t("progressPage.last90Days")}
+              presets={rangePresets}
+            />
+          </div>
+        )}
       </div>
 
       {error && (
@@ -182,20 +222,23 @@ export default function Progress() {
         </p>
       )}
 
-      <div className="mx-4">
-        <DateRangeFilterCard
-          workoutDates={new Set(calendarDates.map((d) => dayKey(new Date(d))))}
-          start={rangeStart}
-          end={rangeEnd}
-          expanded={calendarExpanded}
-          onToggleExpanded={() => setCalendarExpanded((v) => !v)}
-          onChange={(s, e) => {
-            setRangeStart(s);
-            setRangeEnd(e);
-          }}
-          placeholder={t("progressPage.last90Days")}
-        />
-      </div>
+      {!hasExplicitRange && (
+        <div className="mx-4">
+          <DateRangeFilterCard
+            workoutDates={new Set(calendarDates.map((d) => dayKey(new Date(d))))}
+            start={rangeStart}
+            end={rangeEnd}
+            expanded={calendarExpanded}
+            onToggleExpanded={() => setCalendarExpanded((v) => !v)}
+            onChange={(s, e) => {
+              setRangeStart(s);
+              setRangeEnd(e);
+            }}
+            placeholder={t("progressPage.last90Days")}
+            presets={rangePresets}
+          />
+        </div>
+      )}
 
       <div className="px-4 grid gap-2" style={{ gridTemplateColumns: "1.2fr 1fr" }}>
         <WeeklyGoalRing doneThisWeek={doneThisWeek} infoDescription={t("progressPage.weeklyGoalDesc")} />
@@ -248,9 +291,14 @@ export default function Progress() {
           <ChartInfoButton title={t("progressPage.overallStrength")} description={t("progressPage.overallStrengthDesc")} />
         </div>
         {overall == null ? (
-          <p className="text-sm py-3" style={{ color: "var(--color-neutral-500)" }}>
-            {t("progressPage.notEnoughData")}
-          </p>
+          <>
+            <p className="text-sm py-1" style={{ color: "var(--color-neutral-500)" }}>
+              {t("progressPage.notEnoughData")}
+            </p>
+            <button onClick={jumpToDateFilter} className="h-9 px-4 rounded-full text-xs font-semibold" style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}>
+              {t("progressPage.adjustDateRange")}
+            </button>
+          </>
         ) : (
           <>
             <div className="flex items-center gap-1.5">
@@ -260,7 +308,7 @@ export default function Progress() {
                 {overall}%
               </span>
             </div>
-            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+            <span className="text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
               {t("progressPage.vsStart")}
             </span>
           </>
@@ -293,7 +341,7 @@ export default function Progress() {
               >
                 <div className="flex-1 min-w-0 flex flex-col gap-0.5">
                   <span className="text-[14px] font-semibold truncate">{row.name}</span>
-                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                  <span className="text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
                     {row.baseline}kg → {row.current}kg
                   </span>
                 </div>

@@ -19,6 +19,7 @@ export function DateRangeFilterCard({
   onToggleExpanded,
   onChange,
   placeholder,
+  presets,
 }: {
   workoutDates: Set<number>;
   start: number | null;
@@ -28,6 +29,10 @@ export function DateRangeFilterCard({
   onChange: (start: number | null, end: number | null) => void;
   // Shown when no range is picked — e.g. "Any date" or "Last 90 days".
   placeholder: string;
+  // Optional one-tap shortcuts (e.g. "This month", "3 months") rendered as a
+  // pill row under the main button — opt-in per page, since not every date
+  // filter on the app needs them cluttering the control.
+  presets?: { label: string; start: number; end: number }[];
 }) {
   const { t, tRaw } = useT();
   const monthShort = (m: number) => tRaw(`calendar.monthsShort_${m + 1}`);
@@ -96,6 +101,26 @@ export function DateRangeFilterCard({
           </button>
         )}
       </div>
+      {!expanded && presets && presets.length > 0 && (
+        <div className="flex items-center gap-1.5">
+          {presets.map((p) => {
+            const active = start === p.start && end === p.end;
+            return (
+              <button
+                key={p.label}
+                onClick={() => onChange(p.start, p.end)}
+                className="h-8 px-3 rounded-full text-xs font-semibold"
+                style={{
+                  background: active ? "var(--neon)" : "var(--color-neutral-900)",
+                  color: active ? "#0a0a0a" : "var(--color-neutral-300)",
+                }}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {expanded && (
         <div className="flex flex-col gap-2">
           <RangeCalendar workoutDates={workoutDates} start={draftStart} end={draftEnd} onChange={(s, e) => { setDraftStart(s); setDraftEnd(e); }} />
