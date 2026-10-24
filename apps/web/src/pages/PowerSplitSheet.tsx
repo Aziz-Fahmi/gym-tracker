@@ -5,6 +5,7 @@ import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import {
   DISPLAY_TOGGLE_KEYS,
+  getPersistedDay,
   LINE_META,
   RIR_COLOR,
   ROLE_BADGE_LABEL,
@@ -22,8 +23,9 @@ import { ChartInfoButton } from "../components/ChartInfo";
 import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
+import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
-import { deletePowerSplitBlock, getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock } from "../api";
+import { deletePowerSplitBlock, getPowerSplitBlock, listSessions, PsBlock, PsDayId, PsExerciseBlock } from "../api";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 
@@ -142,6 +144,23 @@ export default function PowerSplitSheet() {
     if (id && weekNumber != null) setPersistedWeek(id, weekNumber);
   }, [id, weekNumber]);
 
+  // Same completed-day lookup Day view uses, so the status card below the
+  // switcher reads identically in both views.
+  const [doneDays, setDoneDays] = useState<Set<PsDayId>>(new Set());
+  useEffect(() => {
+    if (!block || weekNumber == null) return;
+    listSessions()
+      .then((sessions) => {
+        const done = new Set<PsDayId>();
+        for (const d of [1, 2, 3, 4] as PsDayId[]) {
+          const name = `Day ${d} — Block #${block.blockNumber}, Week ${weekNumber}`;
+          if (sessions.some((s) => s.name === name && s.status === "completed")) done.add(d);
+        }
+        setDoneDays(done);
+      })
+      .catch(() => {});
+  }, [block?.blockNumber, weekNumber]);
+
   const week = useMemo(() => block?.weeks.find((w) => w.weekNumber === weekNumber) ?? null, [block, weekNumber]);
 
   if (error) {
@@ -224,7 +243,7 @@ export default function PowerSplitSheet() {
         </div>
       )}
 
-      {/* ---- Day view / Sheet view switcher ---- */}
+      {/* ---- Daily view / Sheet view switcher ---- */}
       <div className="flex items-center gap-1 p-1 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
         <button
           onClick={() => navigate(`/workout/power-split/${id}/week/${weekNumber}`, { state: { fromSwitch: true } })}
@@ -232,7 +251,7 @@ export default function PowerSplitSheet() {
           style={{ color: "var(--color-neutral-400)" }}
         >
           <Barbell size={14} weight="bold" />
-          Day view
+          Daily view
         </button>
         <button
           className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
@@ -242,6 +261,16 @@ export default function PowerSplitSheet() {
           Sheet view
         </button>
       </div>
+
+      {!isClosed && weekNumber != null && id && (
+        <PowerSplitStatusCard
+          weekNumber={weekNumber}
+          totalWeeks={block.weeks.length}
+          isDeload={weekNumber === block.weeks[block.weeks.length - 1].weekNumber}
+          dayId={getPersistedDay(id) ?? 1}
+          doneDays={doneDays}
+        />
+      )}
 
       {/* ---- Reference ---- */}
       <div className={`rounded-2xl p-3.5 flex flex-col${skipEntrance ? "" : " animate-gt-rise"}`} style={{ background: "var(--color-neutral-900)", gap: referenceCollapsed ? 0 : "1rem" }}>

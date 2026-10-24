@@ -184,6 +184,10 @@ export default function PowerSplitWeeksPage() {
         </p>
       )}
 
+      <span className="text-xs font-semibold uppercase tracking-wide px-1" style={{ color: "var(--color-accent)" }}>
+        Week view
+      </span>
+
       <div className="flex flex-col gap-2">
         {nonDeloadWeeks.map((w) => (
           <WeekRow key={w.weekNumber} week={w} isDeload={false} done={doneByWeek[w.weekNumber] ?? 0} onClick={() => navigate(`/workout/power-split/${blockId}/week/${w.weekNumber}`)} />
@@ -276,26 +280,33 @@ function WeekRow({ week, isDeload, done, onClick }: { week: PsWeek; isDeload: bo
   return (
     <button
       onClick={onClick}
-      className="flex items-center gap-3 p-3.5 rounded-2xl text-left"
+      className="flex flex-col gap-2.5 p-3.5 rounded-2xl text-left"
       style={{ background: `linear-gradient(135deg, color-mix(in oklab, ${tint} 14%, var(--color-neutral-900)), var(--color-neutral-900))` }}
     >
-      <span
-        className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-        style={{ background: `color-mix(in oklab, ${tint} 20%, transparent)`, color: tint }}
-      >
-        {isDeload ? <Moon size={16} weight="fill" /> : <Barbell size={16} weight="bold" />}
-      </span>
-      <span className="flex-1 flex flex-col gap-0.5 min-w-0">
-        <span className="text-sm font-semibold flex items-center gap-1.5">
-          {isDeload ? "Deload week" : `Week ${week.weekNumber}`}
-          {week.locked && <Lock size={11} weight="bold" color="var(--color-neutral-500)" />}
+      <div className="flex items-center gap-3">
+        <span
+          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: `color-mix(in oklab, ${tint} 20%, transparent)`, color: tint }}
+        >
+          {isDeload ? <Moon size={16} weight="fill" /> : <Barbell size={16} weight="bold" />}
         </span>
-        <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-          {complete ? "All 4 days done" : `${done}/4 days done`}
+        <span className="flex-1 flex flex-col gap-0.5 min-w-0">
+          <span className="text-sm font-semibold flex items-center gap-1.5">
+            {isDeload ? "Deload week" : `Week ${week.weekNumber}`}
+            {week.locked && <Lock size={11} weight="bold" color="var(--color-neutral-500)" />}
+          </span>
+          <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+            {complete ? "All 4 days done" : `${done}/4 days done`}
+          </span>
         </span>
-      </span>
-      {complete && <CheckCircle size={16} weight="fill" color="var(--neon)" />}
-      <CaretRight size={14} color="var(--color-neutral-600)" />
+        {complete && <CheckCircle size={16} weight="fill" color="var(--neon)" />}
+        <CaretRight size={14} color="var(--color-neutral-600)" />
+      </div>
+      <div className="flex gap-1.5">
+        {[1, 2, 3, 4].map((d) => (
+          <span key={d} className="flex-1 h-1.5 rounded-full" style={{ background: d <= done ? tint : "var(--color-neutral-800)" }} />
+        ))}
+      </div>
     </button>
   );
 }

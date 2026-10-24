@@ -9,9 +9,9 @@ import { CelebrationOverlay } from "../components/PRCelebration";
 import { EntityImage } from "../components/EntityImage";
 import { KgInput } from "../components/KgInput";
 import { Nav } from "../components/Nav";
+import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
 import {
-  DAY_FOCUS,
   DISPLAY_TOGGLE_KEYS,
   hasCelebratedWeek,
   markWeekCelebrated,
@@ -235,48 +235,20 @@ export default function PowerSplitBlockPage() {
         )}
       </div>
 
-      {!isClosed && (
-        <div
-          className="rounded-2xl p-3.5 flex flex-col gap-2.5"
-          style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900)), var(--color-neutral-900))" }}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[15px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-              {weekNumber === deloadWeek.weekNumber ? "Deload week" : `Week ${weekNumber} of ${block.weeks.length}`}
-            </span>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
-              Day {dayId} of 4
-            </span>
-          </div>
-          <div className="text-[13px]" style={{ color: "var(--color-neutral-400)" }}>
-            {DAY_FOCUS[dayId]}
-          </div>
-          <div className="flex gap-1.5">
-            {([1, 2, 3, 4] as PsDayId[]).map((d) => (
-              <span
-                key={d}
-                className="flex-1 h-1.5 rounded-full"
-                style={{ background: doneDays.has(d) ? "var(--neon)" : d === dayId ? "var(--color-neutral-500)" : "var(--color-neutral-800)" }}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
       {isClosed && (
         <div className="rounded-2xl px-3.5 py-2.5 text-xs font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
           This block is closed. Read-only.
         </div>
       )}
 
-      {/* ---- Day view / Sheet view switcher ---- */}
+      {/* ---- Daily view / Sheet view switcher ---- */}
       <div className="flex items-center gap-1 p-1 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
         <button
           className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
           style={{ background: "var(--neon)", color: "#0a0a0a" }}
         >
           <Barbell size={14} weight="bold" />
-          Day view
+          Daily view
         </button>
         <button
           onClick={() => navigate(`/workout/power-split/${blockId}/week/${weekNumber}/sheet`, { state: { fromSwitch: true } })}
@@ -287,6 +259,16 @@ export default function PowerSplitBlockPage() {
           Sheet view
         </button>
       </div>
+
+      {!isClosed && (
+        <PowerSplitStatusCard
+          weekNumber={weekNumber}
+          totalWeeks={block.weeks.length}
+          isDeload={weekNumber === deloadWeek.weekNumber}
+          dayId={dayId}
+          doneDays={doneDays}
+        />
+      )}
 
       {/* ---- Display options ---- */}
       <div className="rounded-2xl p-3.5 flex flex-col" style={{ background: "var(--color-neutral-900)", gap: displayCollapsed ? 0 : "0.5rem" }}>
