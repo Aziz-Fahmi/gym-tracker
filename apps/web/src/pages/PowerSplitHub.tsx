@@ -204,7 +204,7 @@ export default function PowerSplitHub() {
                     </span>
                     <span className="flex-1 flex flex-col gap-1 min-w-0">
                       <span className="text-sm font-medium">Block #{b.blockNumber}</span>
-                      {entry ? (
+                      {entry && Array.isArray(entry.liftSummaries) && entry.liftSummaries.length > 0 ? (
                         <span className="flex items-center gap-1.5 flex-wrap">
                           {LIFT_FIELDS.map((l) => {
                             const s = entry.liftSummaries.find((ls) => ls.lift === l.key);
