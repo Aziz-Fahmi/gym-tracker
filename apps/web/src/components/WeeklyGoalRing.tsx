@@ -16,20 +16,36 @@ function getStoredGoal(): number {
 // A weekly workout-count target, entirely client-side (not worth a DB field
 // for a single-user app) — ported from the design handoff's "Weekly goal"
 // ring (Gym Tracker App.dc.html ~L472-483).
-export function WeeklyGoalRing({ doneThisWeek, infoDescription }: { doneThisWeek: number; infoDescription?: string }) {
+export function WeeklyGoalRing({
+  doneThisWeek,
+  infoDescription,
+  rangeAverage,
+}: {
+  doneThisWeek: number;
+  infoDescription?: string;
+  // When set (a date range is active elsewhere on the page), the ring shows
+  // this average workouts/week figure instead of the actual this-week count,
+  // and the target +/- buttons lock — a custom range has no single "this
+  // week" to compare the goal against, so editing the goal here would be
+  // editing a number that isn't currently being measured against anything.
+  rangeAverage?: number | null;
+}) {
   const { t } = useT();
   const [target, setTarget] = useState(getStoredGoal);
+  const inRangeMode = rangeAverage != null;
+  const displayValue = inRangeMode ? rangeAverage : doneThisWeek;
 
   function setGoal(next: number) {
+    if (inRangeMode) return;
     const clamped = Math.max(MIN_GOAL, Math.min(MAX_GOAL, next));
     setTarget(clamped);
     safeSetItem(STORAGE_KEY, String(clamped));
   }
 
-  const pct = Math.min(1, doneThisWeek / target);
+  const pct = Math.min(1, displayValue / target);
   const circumference = 100; // pathLength="100" on the circle
   const offset = circumference * (1 - pct);
-  const met = doneThisWeek >= target;
+  const met = displayValue >= target;
 
   return (
     <div className="h-full rounded-[24px] p-3.5 pb-3 flex flex-col items-center justify-between gap-2.5" style={{ background: "var(--color-surface)" }}>
@@ -42,7 +58,7 @@ export function WeeklyGoalRing({ doneThisWeek, infoDescription }: { doneThisWeek
           className="text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
           style={{ background: met ? "var(--color-accent-900)" : "var(--color-neutral-900)", color: met ? "var(--color-accent-200)" : "var(--color-neutral-400)" }}
         >
-          {met ? t("home.ringGoalMet") : `${target - doneThisWeek} ${t("home.ringToGo")}`}
+          {met ? t("home.ringGoalMet") : inRangeMode ? t("home.ringBelowGoal") : `${target - doneThisWeek} ${t("home.ringToGo")}`}
         </span>
       </div>
       <div className="relative w-full max-w-[156px]" style={{ aspectRatio: "1" }}>
@@ -69,7 +85,7 @@ export function WeeklyGoalRing({ doneThisWeek, infoDescription }: { doneThisWeek
                 r="4.5"
                 className="animate-gt-fade"
                 style={{
-                  fill: i < doneThisWeek ? "var(--color-accent)" : "var(--color-surface)",
+                  fill: i < Math.round(displayValue) ? "var(--color-accent)" : "var(--color-surface)",
                   stroke: "var(--color-accent)",
                   strokeWidth: 1.5,
                   animationDelay: `${0.4 + i * 0.08}s`,
@@ -81,17 +97,17 @@ export function WeeklyGoalRing({ doneThisWeek, infoDescription }: { doneThisWeek
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <Barbell size={16} weight="fill" color="var(--color-accent)" className="animate-gt-pop" style={{ animationDelay: ".2s" }} />
           <span className="text-[38px] font-semibold leading-none animate-gt-rise" style={{ fontFamily: "var(--font-display)", animationDelay: ".15s" }}>
-            {doneThisWeek}
+            {inRangeMode ? displayValue.toFixed(1) : displayValue}
           </span>
-          <span className="text-[11px]" style={{ color: "var(--color-neutral-400)" }}>
-            {t("home.ringOfWeek")} {target} {t("home.ringThisWeek")}
+          <span className="text-[11px] text-center" style={{ color: "var(--color-neutral-400)" }}>
+            {inRangeMode ? t("home.ringAvgPerWeek") : `${t("home.ringOfWeek")} ${target} ${t("home.ringThisWeek")}`}
           </span>
         </div>
       </div>
       <div className="flex items-center gap-1.5">
         <button
           onClick={() => setGoal(target - 1)}
-          disabled={target <= MIN_GOAL}
+          disabled={inRangeMode || target <= MIN_GOAL}
           aria-label={t("home.ringLowerGoal")}
           className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30"
           style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
@@ -103,7 +119,7 @@ export function WeeklyGoalRing({ doneThisWeek, infoDescription }: { doneThisWeek
         </span>
         <button
           onClick={() => setGoal(target + 1)}
-          disabled={target >= MAX_GOAL}
+          disabled={inRangeMode || target >= MAX_GOAL}
           aria-label={t("home.ringRaiseGoal")}
           className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30"
           style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}

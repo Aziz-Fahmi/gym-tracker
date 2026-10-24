@@ -138,6 +138,11 @@ export default function Progress() {
   const periodBodyLogs = useMemo(() => bodyLogs.filter((l) => inWindow(l.date)), [bodyLogs, windowStart, windowEnd]);
 
   const workoutsInPeriod = periodSessions.length + periodActivityLogs.length;
+  // Workouts-per-week average over the selected range, for the Weekly Goal
+  // ring when a custom date range is active — "this week" doesn't mean
+  // anything once the user has picked their own window.
+  const weeksInWindow = Math.max(1, (windowEnd.getTime() - windowStart.getTime()) / (7 * 86400000));
+  const weeklyAverageInRange = hasExplicitRange ? Math.round((workoutsInPeriod / weeksInWindow) * 10) / 10 : null;
   const hoursInPeriod =
     periodSessions.reduce((sum, s) => {
       if (!s.finishedAt) return sum;
@@ -241,7 +246,7 @@ export default function Progress() {
       )}
 
       <div className="px-4 grid gap-2" style={{ gridTemplateColumns: "1.2fr 1fr" }}>
-        <WeeklyGoalRing doneThisWeek={doneThisWeek} infoDescription={t("progressPage.weeklyGoalDesc")} />
+        <WeeklyGoalRing doneThisWeek={doneThisWeek} infoDescription={t("progressPage.weeklyGoalDesc")} rangeAverage={weeklyAverageInRange} />
         <div className="flex flex-col gap-2">
           <div className="flex-1 rounded-[24px] p-3.5 flex flex-col items-center justify-center gap-1 text-center relative" style={{ background: "var(--color-surface)" }}>
             <span className="absolute top-2 right-2">
@@ -319,7 +324,7 @@ export default function Progress() {
         <div className="flex items-center gap-1.5 px-0.5">
           <Trophy size={16} weight="fill" color="var(--color-accent)" />
           <span className="text-[15px] font-semibold">{t("progressPage.topMovers")}</span>
-          <ChartInfoButton title={t("progressPage.topMovers")} description={t("progressPage.topMoversDesc")} />
+          <ChartInfoButton title={t("progressPage.topMovers")} description={t("progressPage.topMoversDesc")} extra={<TopMoversExplainer />} />
         </div>
         {topMovers.length === 0 ? (
           <p className="text-sm px-0.5" style={{ color: "var(--color-neutral-500)" }}>
@@ -362,7 +367,7 @@ export default function Progress() {
       </div>
 
       <div className="mx-4">
-        <WorkoutFrequencyChart dates={chartDates} />
+        <WorkoutFrequencyChart dates={chartDates} externalRange={hasExplicitRange ? { start: windowStart, end: windowEnd } : null} />
       </div>
 
       <MuscleDistribution sessions={periodSessions} />
@@ -408,6 +413,56 @@ export default function Progress() {
           />
         )}
       </div>
+    </div>
+  );
+}
+
+// Worked example inside Top Movers' info popup — the formula alone
+// ("estimated 1RM") doesn't explain *why* an estimate is used at all, so
+// this walks through one concrete before/after pair with the actual Epley
+// math, color-coded the same way the growth badges on the cards above it
+// are (neutral "before", accent "during"/growth).
+function TopMoversExplainer() {
+  return (
+    <div className="flex flex-col gap-2.5 mt-1 rounded-xl p-3" style={{ background: "var(--color-neutral-900)" }}>
+      <span className="text-xs font-semibold" style={{ color: "var(--color-accent)" }}>
+        Why &ldquo;estimated,&rdquo; not your actual lift?
+      </span>
+      <p className="text-[12px] leading-snug" style={{ color: "var(--color-neutral-400)" }}>
+        You rarely test a true 1-rep max — most sets are done for 5, 8, 12+ reps. The Epley formula (weight × (1 + reps ÷ 30)) turns <i>any</i> set into one comparable number, so two sets at totally different weights and rep counts can still be measured fairly against each other. Example:
+      </p>
+      <div className="flex items-center gap-2">
+        <div className="flex-1 rounded-lg p-2 flex flex-col gap-0.5 text-center" style={{ background: "var(--color-neutral-800)" }}>
+          <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+            Before
+          </span>
+          <span className="text-[13px] font-semibold">60kg × 8</span>
+          <span className="text-[11px]" style={{ color: "var(--color-neutral-300)" }}>
+            ≈ <b>76kg</b> e1RM
+          </span>
+        </div>
+        <TrendUp size={16} color="var(--color-accent)" weight="bold" className="shrink-0" />
+        <div
+          className="flex-1 rounded-lg p-2 flex flex-col gap-0.5 text-center"
+          style={{ background: "color-mix(in oklab, var(--color-accent) 16%, var(--color-neutral-900))" }}
+        >
+          <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent-200)" }}>
+            During
+          </span>
+          <span className="text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
+            65kg × 6
+          </span>
+          <span className="text-[11px]" style={{ color: "var(--color-accent-200)" }}>
+            ≈ <b>78kg</b> e1RM
+          </span>
+        </div>
+      </div>
+      <span className="self-center text-sm font-bold" style={{ color: "var(--color-accent)" }}>
+        +2.6% growth
+      </span>
+      <p className="text-[11px] leading-snug" style={{ color: "var(--color-neutral-500)" }}>
+        The 65kg set is heavier but lower-rep — raw weight alone can't tell you which set was actually harder. The estimate can.
+      </p>
     </div>
   );
 }

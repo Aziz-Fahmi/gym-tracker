@@ -208,6 +208,7 @@ export function SetRow({
           mid={weightUnit === "kg" ? 2 : 5}
           tickGap={4}
           initialValue={Number(kg) || toDisplayWeight(set.weight, weightUnit)}
+          thresholdId={`weight-${weightUnit}`}
           onDone={(v) => {
             setKg(String(v));
             commitKg(v);
@@ -221,6 +222,7 @@ export function SetRow({
           title="Reps"
           min={0}
           max={repsMax}
+          thresholdId={LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? "reps-low" : "reps-high"}
           step={1}
           major={5}
           initialValue={Number(reps) || set.reps}

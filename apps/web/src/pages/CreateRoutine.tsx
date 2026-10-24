@@ -266,6 +266,7 @@ function RoutineSetRow({
           mid={weightUnit === "kg" ? 2 : 5}
           tickGap={4}
           initialValue={displayWeight ?? 0}
+          thresholdId={`weight-${weightUnit}`}
           onDone={(v) => {
             setWeight(v);
             setWheelField(null);
@@ -278,6 +279,7 @@ function RoutineSetRow({
           title="Target reps"
           min={0}
           max={repsMax}
+          thresholdId={LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? "reps-low" : "reps-high"}
           step={1}
           major={5}
           initialValue={set.targetReps}

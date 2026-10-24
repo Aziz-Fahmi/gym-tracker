@@ -69,27 +69,51 @@ export function DateRangeFilterCard({
   return (
     <div className="flex flex-col gap-2" ref={containerRef}>
       <div className="flex items-center gap-2">
-        <button
-          onClick={onToggleExpanded}
-          className="flex-1 h-14 px-4 rounded-2xl text-left flex items-center gap-3"
+        <div
+          className="flex-1 rounded-2xl overflow-hidden flex flex-col"
           style={{
             border: `1.5px solid ${hasRange ? "var(--color-accent)" : "var(--color-neutral-800)"}`,
             background: hasRange ? "color-mix(in oklab, var(--color-accent) 10%, var(--color-surface))" : "var(--color-surface)",
           }}
         >
-          <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
-            <CalendarBlank size={17} weight="bold" color="var(--color-accent)" />
-          </span>
-          <span className="flex-1 min-w-0 flex flex-col">
-            <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
-              {t("common.dateRange")}
+          <button onClick={onToggleExpanded} className="h-14 px-4 text-left flex items-center gap-3">
+            <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
+              <CalendarBlank size={17} weight="bold" color="var(--color-accent)" />
             </span>
-            <span className="text-[15px] font-semibold truncate" style={{ color: hasRange ? "var(--color-accent)" : "var(--color-text)" }}>
-              {hasRange ? formatRangeLabel(start, end, monthShort) : placeholder}
+            <span className="flex-1 min-w-0 flex flex-col">
+              <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+                {t("common.dateRange")}
+              </span>
+              <span className="text-[15px] font-semibold truncate" style={{ color: hasRange ? "var(--color-accent)" : "var(--color-text)" }}>
+                {hasRange ? formatRangeLabel(start, end, monthShort) : placeholder}
+              </span>
             </span>
-          </span>
-          <CaretDown size={14} weight="bold" style={{ transform: expanded ? "rotate(180deg)" : undefined, transition: "transform .2s" }} />
-        </button>
+            <CaretDown size={14} weight="bold" style={{ transform: expanded ? "rotate(180deg)" : undefined, transition: "transform .2s" }} />
+          </button>
+          {/* Preset pills live inside the same bordered card as the main
+              button (not as a separate row floating below it) so the whole
+              thing reads as one "date range filter" control. */}
+          {!expanded && presets && presets.length > 0 && (
+            <div className="flex items-center gap-1.5 px-3 pb-3 pt-0.5" style={{ borderTop: "1px solid color-mix(in oklab, currentColor 12%, transparent)" }}>
+              {presets.map((p) => {
+                const active = start === p.start && end === p.end;
+                return (
+                  <button
+                    key={p.label}
+                    onClick={() => onChange(p.start, p.end)}
+                    className="h-8 px-3 rounded-full text-xs font-semibold"
+                    style={{
+                      background: active ? "var(--neon)" : "var(--color-neutral-900)",
+                      color: active ? "#0a0a0a" : "var(--color-neutral-300)",
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
         {hasRange && (
           <button
             onClick={() => onChange(null, null)}
@@ -101,26 +125,6 @@ export function DateRangeFilterCard({
           </button>
         )}
       </div>
-      {!expanded && presets && presets.length > 0 && (
-        <div className="flex items-center gap-1.5">
-          {presets.map((p) => {
-            const active = start === p.start && end === p.end;
-            return (
-              <button
-                key={p.label}
-                onClick={() => onChange(p.start, p.end)}
-                className="h-8 px-3 rounded-full text-xs font-semibold"
-                style={{
-                  background: active ? "var(--neon)" : "var(--color-neutral-900)",
-                  color: active ? "#0a0a0a" : "var(--color-neutral-300)",
-                }}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
       {expanded && (
         <div className="flex flex-col gap-2">
           <RangeCalendar workoutDates={workoutDates} start={draftStart} end={draftEnd} onChange={(s, e) => { setDraftStart(s); setDraftEnd(e); }} />

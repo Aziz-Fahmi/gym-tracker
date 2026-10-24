@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft } from "@phosphor-icons/react";
+import { ArrowLeft, GearSix } from "@phosphor-icons/react";
+import { getRouletteMaxOverride, setRouletteMaxOverride } from "../lib/rouletteThresholds";
+import { RouletteThresholdSheet } from "./RouletteThresholdSheet";
 
+const THRESHOLD_ID = "rest-duration-seconds";
 const MIN_SECONDS = 15;
-const MAX_SECONDS = 600;
+const DEFAULT_MAX_SECONDS = 600;
 const STEP_SECONDS = 15;
 const MAJOR_SECONDS = 60; // one full minute gets a labeled tick
 const MID_SECONDS = 30;
@@ -29,7 +32,10 @@ export function RestDurationPicker({
   onDone: (seconds: number) => void;
   onCancel: () => void;
 }) {
-  const count = Math.round((MAX_SECONDS - MIN_SECONDS) / STEP_SECONDS) + 1;
+  const [customMax, setCustomMax] = useState<number | null>(() => getRouletteMaxOverride(THRESHOLD_ID));
+  const [editingThreshold, setEditingThreshold] = useState(false);
+  const maxSeconds = customMax ?? DEFAULT_MAX_SECONDS;
+  const count = Math.round((maxSeconds - MIN_SECONDS) / STEP_SECONDS) + 1;
   const ticks = Array.from({ length: count }, (_, i) => MIN_SECONDS + i * STEP_SECONDS);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(count - 1, Math.round((initialSeconds - MIN_SECONDS) / STEP_SECONDS))));
@@ -40,6 +46,15 @@ export function RestDurationPicker({
     el.scrollLeft = index * TICK_GAP;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const clamped = Math.min(index, count - 1);
+    if (clamped !== index) setIndex(clamped);
+    el.scrollLeft = clamped * TICK_GAP;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maxSeconds]);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -56,19 +71,46 @@ export function RestDurationPicker({
     setIndex(i);
   }
 
+  function handleSaveThreshold(value: number) {
+    setRouletteMaxOverride(THRESHOLD_ID, value);
+    setCustomMax(value);
+    setEditingThreshold(false);
+  }
+
   const value = ticks[index];
 
   return createPortal(
     <div className="fixed inset-0 z-50" style={{ background: "var(--color-bg)" }}>
       <div className="h-full flex flex-col p-5 animate-gt-page" style={{ color: "var(--color-text)" }}>
-        <button
-          onClick={onCancel}
-          aria-label="Back"
-          className="w-11 h-11 rounded-full flex items-center justify-center"
-          style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
-        >
-          <ArrowLeft size={18} />
-        </button>
+        <div className="flex items-center justify-between">
+          <button
+            onClick={onCancel}
+            aria-label="Back"
+            className="w-11 h-11 rounded-full flex items-center justify-center"
+            style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <button
+            onClick={() => setEditingThreshold(true)}
+            aria-label="Edit roulette max"
+            className="w-11 h-11 rounded-full flex items-center justify-center"
+            style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+          >
+            <GearSix size={18} />
+          </button>
+        </div>
+        {editingThreshold && (
+          <RouletteThresholdSheet
+            title="Rest duration"
+            unitLabel="sec"
+            currentMax={maxSeconds}
+            defaultMax={DEFAULT_MAX_SECONDS}
+            floor={MIN_SECONDS}
+            onSave={handleSaveThreshold}
+            onClose={() => setEditingThreshold(false)}
+          />
+        )}
 
         <div className="flex flex-col items-center gap-2 text-center mt-4">
           <div className="text-[28px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>

@@ -317,6 +317,8 @@ const fr: Partial<TranslationDict> = {
     ringOfWeek: "sur",
     ringThisWeek: "cette semaine",
     ringPerWeek: "/ semaine",
+    ringBelowGoal: "Sous l'objectif",
+    ringAvgPerWeek: "moy. / semaine sur la période",
     ringLowerGoal: "Diminuer l'objectif",
     ringRaiseGoal: "Augmenter l'objectif",
     goalHitWeekly: "Vous avez atteint votre objectif hebdomadaire !",

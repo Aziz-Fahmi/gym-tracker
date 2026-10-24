@@ -15,12 +15,25 @@ const RANGE_OPTIONS: Array<{ label: string; days: number }> = [
   { label: "1Y", days: 365 },
 ];
 
-export function WorkoutFrequencyChart({ dates }: { dates: string[] }) {
+export function WorkoutFrequencyChart({
+  dates,
+  externalRange,
+}: {
+  dates: string[];
+  // When set (a page-level date filter is active, e.g. Progress's), the
+  // chart's own 1M/3M/6M/1Y pills hide and it renders exactly that range
+  // instead — "adapt to the date filter" rather than keeping its own,
+  // disconnected idea of what window is showing.
+  externalRange?: { start: Date; end: Date } | null;
+}) {
   const { t } = useT();
   const [rangeDays, setRangeDays] = useState(90); // default 3 months
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
-  const buckets = useMemo(() => buildWeeklyBuckets(dates, rangeDays), [dates, rangeDays]);
+  const buckets = useMemo(
+    () => (externalRange ? buildWeeklyBucketsInRange(dates, externalRange.start, externalRange.end) : buildWeeklyBuckets(dates, rangeDays)),
+    [dates, rangeDays, externalRange]
+  );
   const maxCount = Math.max(1, ...buckets.map((b) => b.count));
 
   const barWidth = Math.min(24, (WIDTH - PAD.left - PAD.right) / buckets.length - 4);
@@ -48,16 +61,17 @@ export function WorkoutFrequencyChart({ dates }: { dates: string[] }) {
           </div>
         </div>
         <div className="flex gap-0.5">
-          {RANGE_OPTIONS.map((opt) => (
-            <button
-              key={opt.days}
-              onClick={() => setRangeDays(opt.days)}
-              className="h-7 px-2.5 rounded-full text-xs font-semibold"
-              style={{ background: rangeDays === opt.days ? "var(--neon)" : "transparent", color: rangeDays === opt.days ? "#0a0a0a" : "var(--color-neutral-400)" }}
-            >
-              {opt.label}
-            </button>
-          ))}
+          {!externalRange &&
+            RANGE_OPTIONS.map((opt) => (
+              <button
+                key={opt.days}
+                onClick={() => setRangeDays(opt.days)}
+                className="h-7 px-2.5 rounded-full text-xs font-semibold"
+                style={{ background: rangeDays === opt.days ? "var(--neon)" : "transparent", color: rangeDays === opt.days ? "#0a0a0a" : "var(--color-neutral-400)" }}
+              >
+                {opt.label}
+              </button>
+            ))}
         </div>
       </div>
 
@@ -156,6 +170,28 @@ function buildWeeklyBuckets(dates: string[], rangeDays: number) {
   const cursor = new Date(getIsoWeekStart(since));
   const end = new Date(getIsoWeekStart(now));
   while (cursor <= end) {
+    const key = cursor.toISOString().slice(0, 10);
+    buckets.push({ weekStart: key, count: counts.get(key) ?? 0 });
+    cursor.setDate(cursor.getDate() + 7);
+  }
+  return buckets;
+}
+
+// Same bucketing as buildWeeklyBuckets, but windowed to an explicit
+// start/end (the page's own date filter) instead of "now minus N days".
+function buildWeeklyBucketsInRange(dates: string[], start: Date, end: Date) {
+  const counts = new Map<string, number>();
+  for (const iso of dates) {
+    const d = new Date(iso);
+    if (d < start || d > end) continue;
+    const weekStart = getIsoWeekStart(d);
+    counts.set(weekStart, (counts.get(weekStart) ?? 0) + 1);
+  }
+
+  const buckets: Array<{ weekStart: string; count: number }> = [];
+  const cursor = new Date(getIsoWeekStart(start));
+  const last = new Date(getIsoWeekStart(end));
+  while (cursor <= last) {
     const key = cursor.toISOString().slice(0, 10);
     buckets.push({ weekStart: key, count: counts.get(key) ?? 0 });
     cursor.setDate(cursor.getDate() + 7);

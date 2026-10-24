@@ -537,6 +537,7 @@ export const WeightChart = memo(function WeightChart({
           initialValue={latest ? latest.weight : unit === "kg" ? 75 : 165}
           subtitle="Logged weights default to today. Use Edit entries below to backdate one."
           doneLabel="Next"
+          thresholdId={`bodyweight-${unit}`}
           onDone={(value) => {
             setPendingWeight(value);
             setAddStep("photo");
@@ -623,6 +624,7 @@ export const WeightChart = memo(function WeightChart({
             initialValue={p.weight}
             title="Edit entry"
             subtitle={`Logged ${formatShortDate(p.date)}. Scroll the ruler to adjust.`}
+            thresholdId={`bodyweight-${unit}`}
             onDone={(value) => handleEditSave(editingId, value)}
             onCancel={() => setEditingId(null)}
           />

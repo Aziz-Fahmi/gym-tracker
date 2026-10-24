@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft } from "@phosphor-icons/react";
+import { ArrowLeft, GearSix } from "@phosphor-icons/react";
+import { getRouletteMaxOverride, setRouletteMaxOverride } from "../lib/rouletteThresholds";
+import { RouletteThresholdSheet } from "./RouletteThresholdSheet";
 
+const THRESHOLD_ID = "activity-duration-minutes";
 const MIN_MINUTES = 0;
-const MAX_MINUTES = 240; // 4 hours — plenty for any logged activity
+const DEFAULT_MAX_MINUTES = 240; // 4 hours — plenty for any logged activity
 const STEP_MINUTES = 1;
 const MAJOR_MINUTES = 10; // a labeled tick every 10 minutes
 const MID_MINUTES = 5;
@@ -33,7 +36,10 @@ export function ActivityDurationPicker({
   onDone: (minutes: number) => void;
   onCancel: () => void;
 }) {
-  const count = Math.round((MAX_MINUTES - MIN_MINUTES) / STEP_MINUTES) + 1;
+  const [customMax, setCustomMax] = useState<number | null>(() => getRouletteMaxOverride(THRESHOLD_ID));
+  const [editingThreshold, setEditingThreshold] = useState(false);
+  const maxMinutes = customMax ?? DEFAULT_MAX_MINUTES;
+  const count = Math.round((maxMinutes - MIN_MINUTES) / STEP_MINUTES) + 1;
   const ticks = Array.from({ length: count }, (_, i) => MIN_MINUTES + i * STEP_MINUTES);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(count - 1, Math.round((initialMinutes - MIN_MINUTES) / STEP_MINUTES))));
@@ -44,6 +50,15 @@ export function ActivityDurationPicker({
     el.scrollLeft = index * TICK_GAP;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const clamped = Math.min(index, count - 1);
+    if (clamped !== index) setIndex(clamped);
+    el.scrollLeft = clamped * TICK_GAP;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maxMinutes]);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -60,19 +75,46 @@ export function ActivityDurationPicker({
     setIndex(i);
   }
 
+  function handleSaveThreshold(value: number) {
+    setRouletteMaxOverride(THRESHOLD_ID, value);
+    setCustomMax(value);
+    setEditingThreshold(false);
+  }
+
   const value = ticks[index];
 
   return createPortal(
     <div className="fixed inset-0 z-50" style={{ background: "var(--color-bg)" }}>
       <div className="h-full flex flex-col p-5 animate-gt-page" style={{ color: "var(--color-text)" }}>
-        <button
-          onClick={onCancel}
-          aria-label="Back"
-          className="w-11 h-11 rounded-full flex items-center justify-center"
-          style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
-        >
-          <ArrowLeft size={18} />
-        </button>
+        <div className="flex items-center justify-between">
+          <button
+            onClick={onCancel}
+            aria-label="Back"
+            className="w-11 h-11 rounded-full flex items-center justify-center"
+            style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <button
+            onClick={() => setEditingThreshold(true)}
+            aria-label="Edit roulette max"
+            className="w-11 h-11 rounded-full flex items-center justify-center"
+            style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+          >
+            <GearSix size={18} />
+          </button>
+        </div>
+        {editingThreshold && (
+          <RouletteThresholdSheet
+            title="Activity duration"
+            unitLabel="min"
+            currentMax={maxMinutes}
+            defaultMax={DEFAULT_MAX_MINUTES}
+            floor={MIN_MINUTES}
+            onSave={handleSaveThreshold}
+            onClose={() => setEditingThreshold(false)}
+          />
+        )}
 
         <div className="flex flex-col items-center gap-2 text-center mt-4">
           <div className="text-[28px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>

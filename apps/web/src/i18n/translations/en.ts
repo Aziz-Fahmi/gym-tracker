@@ -317,6 +317,8 @@ const en = {
     ringOfWeek: "of",
     ringThisWeek: "this week",
     ringPerWeek: "/ week",
+    ringBelowGoal: "Below goal",
+    ringAvgPerWeek: "avg / week in range",
     ringLowerGoal: "Lower goal",
     ringRaiseGoal: "Raise goal",
     goalHitWeekly: "You've hit your weekly goal!",

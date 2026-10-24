@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft } from "@phosphor-icons/react";
+import { ArrowLeft, GearSix } from "@phosphor-icons/react";
+import { getRouletteMaxOverride, setRouletteMaxOverride } from "../lib/rouletteThresholds";
+import { RouletteThresholdSheet } from "./RouletteThresholdSheet";
 
 function defaultFormat(v: number, step: number): string {
   if (step >= 1) return String(Math.round(v));
@@ -28,6 +30,7 @@ export function NumberWheelPicker({
   format,
   tickGap = 12,
   doneLabel = "Save",
+  thresholdId,
   onDone,
   onCancel,
 }: {
@@ -48,11 +51,20 @@ export function NumberWheelPicker({
   // "Save" by default — WeightChart's add-weight flow uses "Next" since
   // tapping it doesn't persist anything yet, just moves to the photo step.
   doneLabel?: string;
+  // Identifies this *kind* of roulette (e.g. "reps-low", "weight-kg") for the
+  // per-device custom-max feature — when set, an edit button appears top
+  // right letting the user raise/lower how far this roulette scrolls, and
+  // the (per-device) saved value overrides `max` here and everywhere else
+  // sharing the same id. Omit to disable the edit button entirely.
+  thresholdId?: string;
   onDone: (value: number) => void;
   onCancel: () => void;
 }) {
   const fmt = format ?? ((v: number) => defaultFormat(v, step));
-  const count = Math.round((max - min) / step) + 1;
+  const [customMax, setCustomMax] = useState<number | null>(() => (thresholdId ? getRouletteMaxOverride(thresholdId) : null));
+  const [editingThreshold, setEditingThreshold] = useState(false);
+  const effectiveMax = customMax ?? max;
+  const count = Math.round((effectiveMax - min) / step) + 1;
   const ticks = Array.from({ length: count }, (_, i) => min + i * step);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(count - 1, Math.round((initialValue - min) / step))));
@@ -63,6 +75,25 @@ export function NumberWheelPicker({
     el.scrollLeft = index * tickGap;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Re-clamps the scroll position if the user just lowered the max below
+  // wherever the ruler currently sits — otherwise `index` could point past
+  // the end of the (now shorter) `ticks` array.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const clamped = Math.min(index, count - 1);
+    if (clamped !== index) setIndex(clamped);
+    el.scrollLeft = clamped * tickGap;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveMax]);
+
+  function handleSaveThreshold(value: number) {
+    if (!thresholdId) return;
+    setRouletteMaxOverride(thresholdId, value);
+    setCustomMax(value);
+    setEditingThreshold(false);
+  }
 
   // Same body-scroll lock as WeightPicker — this is a full-screen overlay and
   // the page behind it can otherwise still scroll underneath on mobile.
@@ -86,15 +117,37 @@ export function NumberWheelPicker({
   return createPortal(
     <div className="fixed inset-0 z-50" style={{ background: "var(--color-bg)" }}>
       <div className="h-full flex flex-col p-5 animate-gt-page" style={{ color: "var(--color-text)" }}>
-        <button
-          onClick={onCancel}
-          aria-label="Back"
-          className="w-11 h-11 rounded-full flex items-center justify-center"
-          style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
-        >
-          <ArrowLeft size={18} />
-        </button>
-
+        <div className="flex items-center justify-between">
+          <button
+            onClick={onCancel}
+            aria-label="Back"
+            className="w-11 h-11 rounded-full flex items-center justify-center"
+            style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+          >
+            <ArrowLeft size={18} />
+          </button>
+          {thresholdId && (
+            <button
+              onClick={() => setEditingThreshold(true)}
+              aria-label="Edit roulette max"
+              className="w-11 h-11 rounded-full flex items-center justify-center"
+              style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+            >
+              <GearSix size={18} />
+            </button>
+          )}
+        </div>
+        {editingThreshold && thresholdId && (
+          <RouletteThresholdSheet
+            title={title}
+            unitLabel={unitLabel}
+            currentMax={effectiveMax}
+            defaultMax={max}
+            floor={min}
+            onSave={handleSaveThreshold}
+            onClose={() => setEditingThreshold(false)}
+          />
+        )}
         <div className="flex flex-col items-center gap-2 text-center mt-4">
           <div className="text-[28px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
             {title}
