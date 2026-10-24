@@ -122,6 +122,12 @@ export default function PowerSplitSheet() {
   const [hideTM, setHideTM] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideTM, false);
   const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
 
+  // Mirror of Day view's own preload — warms the Day view chunk as soon as
+  // Sheet view mounts, so switching back has nothing left to download.
+  useEffect(() => {
+    import("./PowerSplitBlock");
+  }, []);
+
   useEffect(() => {
     if (!id) return;
     getPowerSplitBlock(id)
@@ -214,7 +220,7 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- Reference ---- */}
-      <div className="rounded-2xl p-3.5 flex flex-col gap-4 animate-gt-rise" style={{ background: "var(--color-neutral-900)" }}>
+      <div className="rounded-2xl p-3.5 flex flex-col animate-gt-rise" style={{ background: "var(--color-neutral-900)", gap: referenceCollapsed ? 0 : "1rem" }}>
         <button onClick={() => setReferenceCollapsed((c) => !c)} className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
             <BookOpen size={14} weight="bold" />
@@ -224,7 +230,7 @@ export default function PowerSplitSheet() {
             size={14}
             weight="bold"
             color="var(--color-neutral-500)"
-            style={{ transform: referenceCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.25s ease" }}
+            style={{ transform: referenceCollapsed ? "rotate(0deg)" : "rotate(180deg)", transition: "transform 0.25s ease" }}
           />
         </button>
 
@@ -444,7 +450,7 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- View controls ---- */}
-      <div className="rounded-2xl p-3.5 flex flex-col gap-2 animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s" }}>
+      <div className="rounded-2xl p-3.5 flex flex-col animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s", gap: displayCollapsed ? 0 : "0.5rem" }}>
         <button onClick={() => setDisplayCollapsed((c) => !c)} className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
             <Sliders size={14} weight="bold" />
@@ -454,7 +460,7 @@ export default function PowerSplitSheet() {
             size={14}
             weight="bold"
             color="var(--color-neutral-500)"
-            style={{ transform: displayCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.25s ease" }}
+            style={{ transform: displayCollapsed ? "rotate(0deg)" : "rotate(180deg)", transition: "transform 0.25s ease" }}
           />
         </button>
         <div

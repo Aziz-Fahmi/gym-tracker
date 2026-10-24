@@ -10,7 +10,7 @@ import { DropdownMenu } from "../components/DropdownMenu";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
-import { DISPLAY_TOGGLE_KEYS, RIR_COLOR, roleForExercise, round1, usePersistedToggle } from "../lib/powerSplitDisplay";
+import { DISPLAY_TOGGLE_KEYS, RIR_COLOR, roleForExercise, round1, SPLIT_ROLE_STYLE, usePersistedToggle } from "../lib/powerSplitDisplay";
 import {
   addPowerSplitWeek,
   closePowerSplitBlock,
@@ -65,6 +65,13 @@ export default function PowerSplitBlockPage() {
   const [hideBodybuilding, setHideBodybuilding] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideBodybuilding, false);
   const [hideTM, setHideTM] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideTM, false);
   const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
+
+  // Warm the Sheet view's lazy chunk as soon as Day view mounts, so tapping
+  // "Sheet view" resolves instantly instead of showing Suspense's fallback
+  // (a blank page-colored flash) while it downloads.
+  useEffect(() => {
+    import("./PowerSplitSheet");
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -221,6 +228,12 @@ export default function PowerSplitBlockPage() {
         />
       </div>
 
+      {isClosed && (
+        <div className="rounded-2xl px-3.5 py-2.5 text-xs font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+          This block is closed. Read-only.
+        </div>
+      )}
+
       {/* ---- Day view / Sheet view switcher ---- */}
       <div className="flex items-center gap-1 p-1 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
         <button
@@ -241,7 +254,7 @@ export default function PowerSplitBlockPage() {
       </div>
 
       {/* ---- Display options ---- */}
-      <div className="rounded-2xl p-3.5 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
+      <div className="rounded-2xl p-3.5 flex flex-col" style={{ background: "var(--color-neutral-900)", gap: displayCollapsed ? 0 : "0.5rem" }}>
         <button onClick={() => setDisplayCollapsed((c) => !c)} className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
             <Sliders size={14} weight="bold" />
@@ -251,7 +264,7 @@ export default function PowerSplitBlockPage() {
             size={14}
             weight="bold"
             color="var(--color-neutral-500)"
-            style={{ transform: displayCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.25s ease" }}
+            style={{ transform: displayCollapsed ? "rotate(0deg)" : "rotate(180deg)", transition: "transform 0.25s ease" }}
           />
         </button>
         <div
@@ -271,12 +284,6 @@ export default function PowerSplitBlockPage() {
           </div>
         </div>
       </div>
-
-      {isClosed && (
-        <div className="rounded-2xl px-3.5 py-2.5 text-xs font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
-          This block is closed — read-only.
-        </div>
-      )}
 
       {error && (
         <p className="text-sm" style={{ color: "var(--danger)" }}>
@@ -458,8 +465,13 @@ function ExerciseCard({
 }) {
   const groups = hideWarmups ? ex.groups.filter((g) => !g.isWarmup) : ex.groups;
   if (groups.length === 0) return null;
+  const roleStyle = SPLIT_ROLE_STYLE[roleForExercise(ex)];
+  const cardBg = `color-mix(in oklab, ${roleStyle.background} 10%, var(--color-neutral-900))`;
   return (
-    <div className="rounded-2xl p-3.5 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
+    <div
+      className="rounded-2xl p-3.5 flex flex-col gap-2"
+      style={{ background: cardBg, borderLeft: `3px solid ${roleStyle.background}` }}
+    >
       <div className="flex items-center gap-2.5">
         <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
           <EntityImage name={ex.exerciseName} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
@@ -551,7 +563,7 @@ function EditSheet({
         <div className="w-9 h-1 rounded-full mx-auto mb-1" style={{ background: "var(--color-neutral-700)" }} />
         <div className="flex items-center gap-2">
           <span className="flex-1 text-base font-semibold">
-            {target.ex.exerciseName} — W{target.weekNumber}
+            {target.ex.exerciseName} (W{target.weekNumber})
           </span>
           <button onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
             <X size={14} />
@@ -680,7 +692,7 @@ function CloseSheet({ block, onClose, onConfirm }: { block: PsBlock; onClose: ()
           </button>
         </div>
         <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-          For each lift, how did the heaviest top set at the end of the block go? Grind/missed holds the max — it never goes down.
+          For each lift, how did the heaviest top set at the end of the block go? Grind/missed holds the max, it never goes down.
         </p>
 
         {LIFTS.map((lift) => {
@@ -719,7 +731,7 @@ function CloseSheet({ block, onClose, onConfirm }: { block: PsBlock; onClose: ()
               )}
               {summary.warning && (
                 <span className="text-[11px]" style={{ color: "#e8b84b" }}>
-                  Couldn't guarantee a higher week 1 within the max bump — this lift is at its bump ceiling.
+                  Couldn't guarantee a higher week 1 within the max bump, this lift is at its bump ceiling.
                 </span>
               )}
             </div>
@@ -838,7 +850,7 @@ function AccessorySettingsSheet({
             </button>
           </div>
           <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-            Turn this on for any accessory you don't want getting heavier — it freezes at this week's weight from now on (including the rest of this block and any added weeks). Never affects the deload.
+            Turn this on for any accessory you don't want getting heavier. It freezes at this week's weight from now on (including the rest of this block and any added weeks). Never affects the deload.
           </p>
 
           <button onClick={toggleAll} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-left" style={{ background: "var(--color-neutral-900)" }}>
