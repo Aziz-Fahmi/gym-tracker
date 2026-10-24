@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, Info, Lightning, Minus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
+import { KgInput } from "../components/KgInput";
 import { Nav } from "../components/Nav";
 import type { Exercise } from "@gym-tracker/shared";
 import { EXERCISE_NAMES } from "@gym-tracker/shared";
@@ -333,6 +334,7 @@ function SetupForm({
   const [cableStepKg, setCableStepKg] = useState(2.5);
   const [maxes, setMaxes] = useState<PrefillMaxes>(prefill ?? { bench: 0, squat: 0, deadlift: 0, ohp: 0 });
   const [generating, setGenerating] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [detectedCount, setDetectedCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -491,14 +493,10 @@ function SetupForm({
               <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                 {lift.label}
               </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                min={0}
+              <KgInput
                 max={MAX_REALISTIC_TM_KG}
-                value={maxes[lift.key] || ""}
-                onChange={(e) => setMaxes((prev) => ({ ...prev, [lift.key]: Math.max(0, Math.min(MAX_REALISTIC_TM_KG, Number(e.target.value) || 0)) }))}
-                placeholder="0"
+                value={maxes[lift.key]}
+                onChange={(v) => setMaxes((prev) => ({ ...prev, [lift.key]: v }))}
                 className="w-full h-10 px-2.5 rounded-xl text-[15px] outline-none"
                 style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
               />
@@ -524,12 +522,106 @@ function SetupForm({
         <button onClick={onCancel} className="h-12 px-5 rounded-full text-sm font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}>
           Cancel
         </button>
-        <button onClick={handleGenerate} disabled={generating || !allFilled} className="btn-primary flex-1 h-12 text-[15px] flex items-center justify-center gap-2 disabled:opacity-40">
+        <button onClick={() => setConfirming(true)} disabled={generating || !allFilled} className="btn-primary flex-1 h-12 text-[15px] flex items-center justify-center gap-2 disabled:opacity-40">
           <Barbell size={18} weight="bold" />
-          {generating ? "Building your split..." : `Generate Block #${nextBlockNumber}`}
+          Review &amp; generate
         </button>
       </div>
+
+      {confirming && (
+        <ConfirmGenerateSheet
+          nextBlockNumber={nextBlockNumber}
+          maxes={maxes}
+          barKg={barKg}
+          smallestPlateKg={smallestPlateKg}
+          dumbbellStepKg={dumbbellStepKg}
+          cableStepKg={cableStepKg}
+          generating={generating}
+          error={error}
+          onBack={() => setConfirming(false)}
+          onConfirm={handleGenerate}
+        />
+      )}
     </div>
+  );
+}
+
+function ConfirmGenerateSheet({
+  nextBlockNumber,
+  maxes,
+  barKg,
+  smallestPlateKg,
+  dumbbellStepKg,
+  cableStepKg,
+  generating,
+  error,
+  onBack,
+  onConfirm,
+}: {
+  nextBlockNumber: number;
+  maxes: PrefillMaxes;
+  barKg: number;
+  smallestPlateKg: number;
+  dumbbellStepKg: number;
+  cableStepKg: number;
+  generating: boolean;
+  error: string | null;
+  onBack: () => void;
+  onConfirm: () => void;
+}) {
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={generating ? undefined : onBack}>
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg mx-auto flex flex-col gap-3 p-4 pb-5 animate-gt-sheet" style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}>
+        <div className="w-9 h-1 rounded-full mx-auto mb-1" style={{ background: "var(--color-neutral-700)" }} />
+        <span className="text-base font-semibold">Confirm Block #{nextBlockNumber}</span>
+        <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+          Double-check every number — training maxes drive every weight the split generates.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {MAIN_LIFTS.map((l) => (
+            <div key={l.key} className="flex items-center justify-between rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-900)" }}>
+              <span className="text-sm" style={{ color: "var(--color-neutral-400)" }}>
+                {l.label}
+              </span>
+              <span className="text-sm font-semibold">{maxes[l.key]} kg</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-col gap-1 text-xs px-1" style={{ color: "var(--color-neutral-500)" }}>
+          <div className="flex justify-between">
+            <span>Bar</span>
+            <span>{barKg} kg</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Smallest plate</span>
+            <span>{smallestPlateKg} kg</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Dumbbell step</span>
+            <span>{dumbbellStepKg} kg</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Cable/machine step</span>
+            <span>{cableStepKg} kg</span>
+          </div>
+        </div>
+        {error && (
+          <p className="text-sm" style={{ color: "var(--danger)" }}>
+            {error}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <button onClick={onBack} disabled={generating} className="h-12 px-5 rounded-full text-sm font-semibold disabled:opacity-40" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}>
+            Back
+          </button>
+          <button onClick={onConfirm} disabled={generating} className="btn-primary flex-1 h-12 text-[15px] flex items-center justify-center gap-2 disabled:opacity-40">
+            <Barbell size={18} weight="bold" />
+            {generating ? "Building your split..." : "Confirm & generate"}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -540,12 +632,10 @@ function NumberField({ label, value, onChange, step = 0.5, info }: { label: stri
         {label}
         {info && <ChartInfoButton title={label} description={info} />}
       </label>
-      <input
-        type="number"
-        inputMode="decimal"
+      <KgInput
         step={step}
-        value={value || ""}
-        onChange={(e) => onChange(Number(e.target.value) || 0)}
+        value={value}
+        onChange={onChange}
         className="w-full h-10 px-2.5 rounded-xl text-[15px] outline-none"
         style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
       />

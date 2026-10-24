@@ -9,6 +9,7 @@ import { CelebrationOverlay } from "../components/PRCelebration";
 import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { EntityImage } from "../components/EntityImage";
+import { KgInput } from "../components/KgInput";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
 import {
@@ -692,12 +693,11 @@ function EditSheet({
           <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
             Weight (kg)
           </label>
-          <input
-            type="number"
-            inputMode="decimal"
+          <KgInput
             step={0.5}
+            max={500}
             value={weightKg}
-            onChange={(e) => setWeightKg(Number(e.target.value) || 0)}
+            onChange={setWeightKg}
             className="w-full h-11 px-3 rounded-xl text-[16px] outline-none"
             style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
           />
@@ -973,12 +973,10 @@ function MiniNumberField({ label, value, onChange, step = 0.5 }: { label: string
       <label className="text-[10px]" style={{ color: "var(--color-neutral-500)" }}>
         {label}
       </label>
-      <input
-        type="number"
-        inputMode="decimal"
+      <KgInput
         step={step}
-        value={value || ""}
-        onChange={(e) => onChange(Number(e.target.value) || 0)}
+        value={value}
+        onChange={onChange}
         className="w-full h-8 px-2 rounded-lg text-[13px] outline-none"
         style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
       />
