@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, FileText, GearSix, Lock, Moon, Plus, Minus, Sliders, Trash, TrendUp, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
@@ -43,6 +43,12 @@ interface EditTarget {
 export default function PowerSplitBlockPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Arriving here from the Sheet view's switcher skips the page's own
+  // entrance fade (it starts at opacity 0) — without this, every tap
+  // between Day view and Sheet view replays a ~0.4s fade-from-blank that
+  // reads as a flash, even though the page itself loads instantly.
+  const skipEntrance = !!(location.state as { fromSwitch?: boolean } | null)?.fromSwitch;
   const [block, setBlock] = useState<PsBlock | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [weekNumber, setWeekNumber] = useState<number | null>(null);
@@ -191,7 +197,7 @@ export default function PowerSplitBlockPage() {
   const isClosed = !!block.closedAt;
 
   return (
-    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4${skipEntrance ? "" : " animate-gt-page"}`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" />
@@ -244,7 +250,7 @@ export default function PowerSplitBlockPage() {
           Day view
         </button>
         <button
-          onClick={() => navigate(`/workout/power-split/${blockId}/sheet`, { state: { weekNumber } })}
+          onClick={() => navigate(`/workout/power-split/${blockId}/sheet`, { state: { weekNumber, fromSwitch: true } })}
           className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
           style={{ color: "var(--color-neutral-400)" }}
         >

@@ -105,6 +105,11 @@ export default function PowerSplitSheet() {
   const location = useLocation();
   const navigate = useNavigate();
   const requestedWeek = (location.state as { weekNumber?: number } | null)?.weekNumber ?? null;
+  // Arriving here from Day view's switcher skips the page's own entrance
+  // fade (it starts at opacity 0) — without this, every tap between Day
+  // view and Sheet view replays a ~0.4s fade-from-blank that reads as a
+  // flash, even though the page itself loads instantly.
+  const skipEntrance = !!(location.state as { fromSwitch?: boolean } | null)?.fromSwitch;
   const { weightUnit } = useUserUnits();
 
   const [block, setBlock] = useState<PsBlock | null>(null);
@@ -160,6 +165,7 @@ export default function PowerSplitSheet() {
 
   const deloadWeek = block.weeks[block.weeks.length - 1];
   const nonDeloadWeeks = block.weeks.slice(0, -1);
+  const isClosed = !!block.closedAt;
   const unitLabel = weightUnit === "lbs" ? "LB" : "KG";
 
   const TRAINING_MAX_ROWS = [
@@ -183,27 +189,25 @@ export default function PowerSplitSheet() {
   });
 
   return (
-    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5${skipEntrance ? "" : " animate-gt-page"}`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
-      <div className="flex items-center gap-3 pt-3">
+      <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" />
-        <div className="flex-1 flex flex-col">
-          <span className="text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-            Program Sheet
-          </span>
-          <span
-            className="self-start text-[13px] font-bold px-2 py-0.5 rounded-full mt-1"
-            style={{ background: "var(--color-surface)", color: "var(--color-accent)" }}
-          >
-            Block #{block.blockNumber}
-          </span>
+        <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+          Block #{block.blockNumber}
         </div>
       </div>
+
+      {isClosed && (
+        <div className="rounded-2xl px-3.5 py-2.5 text-xs font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+          This block is closed. Read-only.
+        </div>
+      )}
 
       {/* ---- Day view / Sheet view switcher ---- */}
       <div className="flex items-center gap-1 p-1 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
         <button
-          onClick={() => navigate(`/workout/power-split/${id}`, { state: { weekNumber } })}
+          onClick={() => navigate(`/workout/power-split/${id}`, { state: { weekNumber, fromSwitch: true } })}
           className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
           style={{ color: "var(--color-neutral-400)" }}
         >
@@ -220,7 +224,7 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- Reference ---- */}
-      <div className="rounded-2xl p-3.5 flex flex-col animate-gt-rise" style={{ background: "var(--color-neutral-900)", gap: referenceCollapsed ? 0 : "1rem" }}>
+      <div className={`rounded-2xl p-3.5 flex flex-col${skipEntrance ? "" : " animate-gt-rise"}`} style={{ background: "var(--color-neutral-900)", gap: referenceCollapsed ? 0 : "1rem" }}>
         <button onClick={() => setReferenceCollapsed((c) => !c)} className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
             <BookOpen size={14} weight="bold" />
@@ -450,7 +454,7 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- View controls ---- */}
-      <div className="rounded-2xl p-3.5 flex flex-col animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s", gap: displayCollapsed ? 0 : "0.5rem" }}>
+      <div className={`rounded-2xl p-3.5 flex flex-col${skipEntrance ? "" : " animate-gt-rise"}`} style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s", gap: displayCollapsed ? 0 : "0.5rem" }}>
         <button onClick={() => setDisplayCollapsed((c) => !c)} className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
             <Sliders size={14} weight="bold" />
@@ -482,7 +486,7 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- Week switcher ---- */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 animate-gt-rise" style={{ scrollbarWidth: "none", animationDelay: "0.08s" }}>
+      <div className={`flex items-center gap-1.5 overflow-x-auto pb-1${skipEntrance ? "" : " animate-gt-rise"}`} style={{ scrollbarWidth: "none", animationDelay: "0.08s" }}>
         {nonDeloadWeeks.map((w) => (
           <WeekChip key={w.weekNumber} label={`W${w.weekNumber}`} locked={w.locked} active={w.weekNumber === weekNumber} onClick={() => setWeekNumber(w.weekNumber)} />
         ))}
@@ -490,7 +494,7 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- Per-day spreadsheet tables for the selected week ---- */}
-      <div key={weekNumber} className="flex flex-col gap-5 animate-gt-rise" style={{ animationDelay: "0.13s" }}>
+      <div key={weekNumber} className={`flex flex-col gap-5${skipEntrance ? "" : " animate-gt-rise"}`} style={{ animationDelay: "0.13s" }}>
         {([1, 2, 3, 4] as PsDayId[]).map((dayId) => (
           <DayTable
             key={dayId}
