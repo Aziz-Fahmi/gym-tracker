@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { CaretRight, Barbell, Bed, Bookmark, Copy, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Trophy, Images } from "@phosphor-icons/react";
+import { CaretRight, Barbell, Bed, Bookmark, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Trophy, Images } from "@phosphor-icons/react";
 import {
   ActivityLogDto,
   deleteActivityLog,
@@ -40,7 +40,7 @@ import { usePrompt } from "../components/PromptDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { AddToRoutineModal } from "../components/AddToRoutineModal";
 import { Toast } from "../components/Toast";
-import { addSessionAsDayToRoutines, duplicateSession, getWorkoutName, saveSessionAsRoutine } from "../lib/workoutActions";
+import { addSessionAsDayToRoutines, getWorkoutName, saveSessionAsRoutine } from "../lib/workoutActions";
 import { toDisplayDistance, toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
 import { useT } from "../i18n/I18nContext";
 
@@ -251,15 +251,6 @@ export default function Profile() {
       }
     }
     refreshActivityLogs();
-  }
-
-  async function handleCopyWorkout(session: SessionDto) {
-    try {
-      const newSession = await duplicateSession(session);
-      navigate(`/session/${newSession.id}`);
-    } catch (e) {
-      setError((e as Error).message);
-    }
   }
 
   async function handleSaveAsRoutine(session: SessionDto) {
@@ -646,7 +637,6 @@ export default function Profile() {
                     items={[
                       { label: t("profile.saveAsRoutine"), icon: <Bookmark size={16} />, onSelect: () => handleSaveAsRoutine(item.data) },
                       { label: t("profile.addToRoutine"), icon: <ListPlus size={16} />, onSelect: () => setAddingToRoutineSession(item.data) },
-                      { label: t("profile.copyWorkout"), icon: <Copy size={16} />, onSelect: () => handleCopyWorkout(item.data) },
                       { label: t("profile.editWorkout"), icon: <PencilSimple size={16} />, onSelect: () => navigate(`/session/${item.data.id}`) },
                       { label: t("profile.deleteWorkout"), icon: <Trash size={16} />, onSelect: () => handleDeleteSession(item.data), danger: true },
                     ]}

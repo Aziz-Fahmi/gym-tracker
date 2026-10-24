@@ -410,6 +410,81 @@ programsRouter.post(
   })
 );
 
+// PUT /api/programs/days/:dayId — replace one custom-routine day's exercises/
+// sets/activities in place (same dayNumber/week, optional label change) —
+// used by "apply today's changes to this day" when finishing a session
+// started from a routine. Only works on custom programs; a 531/generated
+// program's day keeps its %TM-based plan untouched.
+programsRouter.put(
+  "/days/:dayId",
+  asyncHandler(async (req, res) => {
+    const { label, exercises, activities } = req.body as {
+      label?: string;
+      exercises: CustomDayInput["exercises"];
+      activities?: CustomDayInput["activities"];
+    };
+    if (!Array.isArray(exercises) || exercises.length === 0) {
+      return res.status(400).json({ error: "at least one exercise is required" });
+    }
+
+    const user = req.user!;
+    const day = await prisma.programDay.findFirst({
+      where: { id: req.params.dayId, week: { program: { userId: user.id, deletedAt: null } } },
+      include: { week: { include: { program: true } } },
+    });
+    if (!day) return res.status(404).json({ error: "Day not found" });
+    if (day.week.program.type !== "custom") {
+      return res.status(400).json({ error: "Only custom routines support editing a day" });
+    }
+
+    const slots = await prisma.programExerciseSlot.findMany({ where: { dayId: day.id }, select: { id: true } });
+    await prisma.programSet.deleteMany({ where: { slotId: { in: slots.map((s) => s.id) } } });
+    await prisma.programExerciseSlot.deleteMany({ where: { dayId: day.id } });
+    await prisma.programDayActivity.deleteMany({ where: { dayId: day.id } });
+
+    for (const [slotIndex, ex] of exercises.entries()) {
+      const slot = await prisma.programExerciseSlot.create({
+        data: { dayId: day.id, orderIndex: slotIndex, exerciseId: ex.exerciseId, notes: ex.notes ?? null },
+      });
+      for (const [i, set] of ex.sets.entries()) {
+        await prisma.programSet.create({
+          data: {
+            slotId: slot.id,
+            setNumber: i + 1,
+            targetReps: set.targetReps,
+            fixedWeight: set.fixedWeight ?? null,
+            percentOfTM: set.percentOfTM ?? null,
+            isWarmup: set.isWarmup ?? false,
+            isDropset: set.isDropset ?? false,
+            isAmrap: set.isAmrap ?? false,
+            targetRpe: set.targetRpe ?? null,
+            targetRir: set.targetRir ?? null,
+            exerciseId: ex.exerciseId,
+          },
+        });
+      }
+    }
+    for (const [i, act] of (activities ?? []).entries()) {
+      await prisma.programDayActivity.create({
+        data: { dayId: day.id, activityId: act.activityId, orderIndex: i, targetDurationSec: act.targetDurationSec ?? null },
+      });
+    }
+    if (label) {
+      await prisma.programDay.update({ where: { id: day.id }, data: { label } });
+    }
+
+    const full = await prisma.programDay.findUnique({
+      where: { id: day.id },
+      include: {
+        exerciseSlots: { orderBy: { orderIndex: "asc" }, include: { sets: true } },
+        activities: { orderBy: { orderIndex: "asc" }, include: { activity: true } },
+      },
+    });
+
+    res.json(full);
+  })
+);
+
 // POST /api/programs/:id/duplicate — deep-copies a routine's full structure
 // (weeks/days/slots/sets/activities) under a new "<name> (Copy)" program,
 // auto-numbered if that name is already taken. Also doubles as "copy a

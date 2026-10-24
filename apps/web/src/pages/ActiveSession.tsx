@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import type { Exercise } from "@gym-tracker/shared";
+import type { Exercise, ProgramType } from "@gym-tracker/shared";
 import { ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Star, Timer, Trash, TrendUp, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
@@ -17,6 +17,7 @@ import {
   getExercises,
   getLastBestSet,
   getLastTimedSet,
+  getProgram,
   getResolvedDay,
   getSession,
   getUser,
@@ -30,6 +31,7 @@ import {
   startActivityLog,
   updateActivityLog,
 } from "../api";
+import { applySessionChangesToDay } from "../lib/workoutActions";
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
 import { getActivityIcon } from "../lib/activityIcons";
@@ -624,6 +626,8 @@ export default function ActiveSession() {
   const { weightUnit, distanceUnit } = useUserUnits();
   const [session, setSession] = useState<SessionDto | null>(null);
   const [resolvedDay, setResolvedDay] = useState<ResolvedDay | null>(null);
+  const [programType, setProgramType] = useState<ProgramType | null>(null);
+  const [dayChangesState, setDayChangesState] = useState<"pending" | "applying" | "applied" | "skipped">("pending");
   const [error, setError] = useState<string | null>(null);
   const scrollRestoredRef = useRef(false);
   // Like/comment state for the completed-workout social bar at the bottom —
@@ -1706,6 +1710,19 @@ export default function ActiveSession() {
         setResolvedDay(day);
       }
 
+      // Only a custom routine's day can be overwritten by "apply today's
+      // changes" at finish time (a 531/generated program's %TM-based plan
+      // isn't editable this way) — checked once here so the finish modal
+      // doesn't need its own fetch.
+      if (s.programId) {
+        try {
+          const program = await getProgram(s.programId);
+          if (!isCancelled()) setProgramType(program.type);
+        } catch {
+          if (!isCancelled()) setProgramType(null);
+        }
+      }
+
       // Auto-add entries (with default sets) for the program day's exercises
       // that aren't logged yet — one bulk request instead of one addEntry +
       // one addSet per set, fully sequential, which is what made starting a
@@ -2090,6 +2107,26 @@ export default function ActiveSession() {
       clearWorkoutNotification();
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  // Only offered when this session came from a custom routine's day — a
+  // 531/generated program's %TM-based plan isn't something "today's actual
+  // weight" can overwrite. Rebuilds that day's exercises/sets/activities
+  // from this session's final state (whatever was added, removed, or
+  // changed), so starting the same day again shows today's numbers instead
+  // of the original plan.
+  const canApplyDayChanges = !!(session?.programId && session?.programDayId && programType === "custom");
+
+  async function handleApplyDayChanges() {
+    if (!session?.programDayId) return;
+    setDayChangesState("applying");
+    try {
+      await applySessionChangesToDay(session, session.programDayId, resolvedDay?.label ?? getWorkoutName(session));
+      setDayChangesState("applied");
+    } catch (e) {
+      setError((e as Error).message);
+      setDayChangesState("pending");
     }
   }
 
@@ -3083,6 +3120,38 @@ export default function ActiveSession() {
               onAddFiles={handleMediaFiles}
               large
             />
+
+            {canApplyDayChanges && dayChangesState === "pending" && (
+              <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
+                <span className="text-sm font-medium">Apply today's changes to "{resolvedDay?.label ?? getWorkoutName(session)}"?</span>
+                <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                  Any weights, sets, or exercises you changed today become the new plan — next time you run this day, it'll start from these numbers.
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setDayChangesState("skipped")}
+                    className="flex-1 h-10 rounded-full text-sm font-semibold"
+                    style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-300)" }}
+                  >
+                    Keep as is
+                  </button>
+                  <button onClick={handleApplyDayChanges} className="flex-1 h-10 rounded-full text-sm font-semibold btn-primary">
+                    Apply changes
+                  </button>
+                </div>
+              </div>
+            )}
+            {canApplyDayChanges && dayChangesState === "applying" && (
+              <div className="rounded-2xl p-3 text-sm font-medium text-center" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+                Applying...
+              </div>
+            )}
+            {canApplyDayChanges && dayChangesState === "applied" && (
+              <div className="rounded-2xl p-3 text-xs font-medium flex items-center gap-2" style={{ background: "var(--color-neutral-900)", color: "var(--neon)" }}>
+                <Check size={14} weight="bold" />
+                Saved — this day will use today's numbers next time.
+              </div>
+            )}
 
             <button
               onClick={async () => {

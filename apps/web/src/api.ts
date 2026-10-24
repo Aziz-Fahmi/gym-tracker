@@ -391,6 +391,12 @@ export const updateCustomProgram = (
 export const addDayToProgram = (programId: string, day: CustomRoutineDay) =>
   request<ProgramDetail>(`/programs/${programId}/days`, { method: "POST", body: JSON.stringify(day) });
 
+// Replaces a single custom-routine day's exercises/sets/activities in place —
+// "apply today's changes to this day" when finishing a session started from
+// a routine. Only works when the owning program is type "custom".
+export const applyProgramDayChanges = (dayId: string, day: CustomRoutineDay) =>
+  request<ProgramDetail["weeks"][number]["days"][number]>(`/programs/days/${dayId}`, { method: "PUT", body: JSON.stringify(day) });
+
 export interface BlockWeekInput {
   weekNumber: number;
   isDeload: boolean;
