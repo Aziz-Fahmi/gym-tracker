@@ -392,7 +392,7 @@ const en = {
     notEnoughData: "No comparison yet. This needs lift history from both before and during the selected date range. Try picking a range that starts further back.",
     topMovers: "Top Movers",
     topMoversDesc:
-      "Exercises ranked by estimated-1RM gain over the selected period, compared against your best before it started. Swipe for more. Estimated (not actual) 1RM is used so every rep range counts — a true 1-rep max is rarely tested, so comparing only literal single-rep PRs would leave most exercises with nothing to compare.",
+      "Exercises ranked by estimated-1RM gain over the selected period, compared against your best before it started. Swipe for more.",
     topMoversEmpty: "No exercises have both a before and a during reading in this date range yet. Try a range that starts further back.",
     noExerciseHistory: "Log the same exercise before and during this period to see its growth here.",
     volumeTrend: "Training Volume",
