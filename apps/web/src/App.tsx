@@ -50,6 +50,7 @@ const CreateRoutine = lazy(() => import("./pages/CreateRoutine"));
 const Settings = lazy(() => import("./pages/Settings"));
 const AccountSettings = lazy(() => import("./pages/AccountSettings"));
 const AdminUserDetail = lazy(() => import("./pages/AdminUserDetail"));
+const AdminExerciseDuplicates = lazy(() => import("./pages/AdminExerciseDuplicates"));
 const ThemeSettings = lazy(() => import("./pages/ThemeSettings"));
 const DataSettings = lazy(() => import("./pages/DataSettings"));
 const AboutSettings = lazy(() => import("./pages/AboutSettings"));
@@ -157,6 +158,7 @@ export default function App() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/settings/account" element={<AccountSettings />} />
         <Route path="/settings/admin/users/:id" element={<AdminUserDetail />} />
+        <Route path="/settings/admin/exercise-duplicates" element={<AdminExerciseDuplicates />} />
         <Route path="/settings/theme" element={<ThemeSettings />} />
         <Route path="/settings/data" element={<DataSettings />} />
         <Route path="/settings/about" element={<AboutSettings />} />

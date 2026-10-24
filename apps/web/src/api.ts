@@ -1314,6 +1314,24 @@ export const getAdminAuditLog = (id: string) => request<AdminAuditLogDto[]>(`/ad
 export const resetUserPassword = (id: string, newPassword: string) =>
   request<{ ok: true }>(`/admin/users/${id}/reset-password`, { method: "POST", body: JSON.stringify({ newPassword }) });
 
+// Proposed groups of likely-duplicate library exercises, for an admin to
+// browse before deciding what (if anything) to hide or delete — purely
+// advisory, computed fresh server-side each call.
+export interface ExerciseDuplicateDto {
+  id: string;
+  name: string;
+  category: string;
+  equipment: string | null;
+  imageUrl: string | null;
+  thumbPath: string | null;
+  demoImageUrl: string | null;
+  usageCount: number;
+}
+export interface ExerciseDuplicateClusterDto {
+  exercises: ExerciseDuplicateDto[];
+}
+export const getExerciseDuplicates = () => request<ExerciseDuplicateClusterDto[]>("/admin/exercise-duplicates");
+
 // ---- 4-Day Powerlifting Split ----
 // Types mirror packages/shared/src/powerSplit/types.ts — not re-imported from
 // there because the server's toClientBlock() response shape (plain JSON,

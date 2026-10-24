@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Check, PencilSimple, Plus, X, Globe, Lock, Prohibit, ShieldCheck, UserCircleCheck, UserCircleMinus, Copy, Trash, Ticket, Barbell, UsersThree, Crown } from "@phosphor-icons/react";
+import { Check, PencilSimple, Plus, X, Globe, Lock, Prohibit, ShieldCheck, Stack, UserCircleCheck, UserCircleMinus, Copy, Trash, Ticket, Barbell, UsersThree, Crown } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import {
   acceptFollowRequest,
@@ -770,6 +770,24 @@ export default function AccountSettings() {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {user && !editing && user.isAdmin && (
+        <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
+          <div className="flex items-center gap-2">
+            <Stack size={16} weight="bold" color="var(--color-accent)" />
+            <span className="flex-1 text-[13px] font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+              Exercise library
+            </span>
+          </div>
+          <button
+            onClick={() => navigate("/settings/admin/exercise-duplicates")}
+            className="h-[42px] rounded-[14px] text-sm font-semibold"
+            style={{ border: "1px solid var(--color-divider)" }}
+          >
+            Review possible duplicates
+          </button>
         </div>
       )}
 

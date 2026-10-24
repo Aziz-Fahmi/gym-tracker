@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
 import { hashPassword } from "../lib/auth";
+import { computeDuplicateClusters } from "../lib/exerciseDedupe";
 
 export const adminRouter = Router();
 
@@ -310,5 +311,82 @@ adminRouter.get(
       take: 100,
     });
     res.json(logs);
+  })
+);
+
+// GET /api/admin/exercise-duplicates — proposes groups of likely-duplicate
+// library exercises (same primary muscle + equipment, similar name) for a
+// human to review before deciding what, if anything, to hide or delete.
+// Purely advisory: nothing here mutates data. Custom (user-created)
+// exercises are excluded — only the shipped ~1.3k-row library is noisy
+// enough to need this.
+adminRouter.get(
+  "/exercise-duplicates",
+  asyncHandler(async (_req, res) => {
+    const exercises = await prisma.exercise.findMany({
+      where: { isCustom: false },
+      select: {
+        id: true,
+        name: true,
+        category: true,
+        muscleGroups: true,
+        equipment: true,
+        imageUrl: true,
+        thumbPath: true,
+        demoImageUrl: true,
+      },
+    });
+
+    const clusters = computeDuplicateClusters(exercises);
+    const allIdSet = new Set(clusters.flat().map((e) => e.id));
+    const allIds = [...allIdSet];
+
+    const [favoriteCounts, tmCounts, slotCounts, setCounts, entryCounts, usersWithPrTable] = await Promise.all([
+      prisma.exerciseFavorite.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
+      prisma.trainingMax.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
+      prisma.programExerciseSlot.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
+      prisma.programSet.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
+      prisma.workoutExerciseEntry.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
+      prisma.user.findMany({ select: { prTableExerciseIds: true } }),
+    ]);
+
+    const usage = new Map<string, number>();
+    function tally(rows: Array<{ exerciseId: string | null; _count: { _all: number } }>) {
+      for (const r of rows) {
+        if (!r.exerciseId) continue;
+        usage.set(r.exerciseId, (usage.get(r.exerciseId) ?? 0) + r._count._all);
+      }
+    }
+    tally(favoriteCounts);
+    tally(tmCounts);
+    tally(slotCounts);
+    tally(setCounts);
+    tally(entryCounts);
+    for (const u of usersWithPrTable) {
+      if (!u.prTableExerciseIds) continue;
+      try {
+        const ids = JSON.parse(u.prTableExerciseIds) as string[];
+        for (const id of ids) {
+          if (allIdSet.has(id)) usage.set(id, (usage.get(id) ?? 0) + 1);
+        }
+      } catch {
+        // malformed JSON on an old row — skip
+      }
+    }
+
+    res.json(
+      clusters.map((group) => ({
+        exercises: group.map((e) => ({
+          id: e.id,
+          name: e.name,
+          category: e.category,
+          equipment: e.equipment,
+          imageUrl: e.imageUrl,
+          thumbPath: e.thumbPath,
+          demoImageUrl: e.demoImageUrl,
+          usageCount: usage.get(e.id) ?? 0,
+        })),
+      }))
+    );
   })
 );
