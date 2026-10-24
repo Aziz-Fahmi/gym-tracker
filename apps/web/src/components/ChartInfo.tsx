@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Info, X } from "@phosphor-icons/react";
 
@@ -20,6 +20,21 @@ export function ChartInfoButton({
   extra?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+
+  // Locks the page behind the popup from scrolling while it's open — same
+  // pattern as the app's other full-screen overlays (NumberWheelPicker,
+  // WeightPicker, ...). Without it, a popup taller than the viewport (e.g.
+  // Top Movers' worked example) let the background page scroll instead of
+  // the popup just fitting on screen.
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
+
   return (
     <>
       <button

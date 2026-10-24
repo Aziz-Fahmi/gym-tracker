@@ -424,45 +424,42 @@ export default function Progress() {
 // are (neutral "before", accent "during"/growth).
 function TopMoversExplainer() {
   return (
-    <div className="flex flex-col gap-2.5 mt-1 rounded-xl p-3" style={{ background: "var(--color-neutral-900)" }}>
+    <div className="flex flex-col gap-2 mt-1 rounded-xl p-2.5" style={{ background: "var(--color-neutral-900)" }}>
       <span className="text-xs font-semibold" style={{ color: "var(--color-accent)" }}>
-        Why &ldquo;estimated,&rdquo; not your actual lift?
+        Why estimated?
       </span>
-      <p className="text-[12px] leading-snug" style={{ color: "var(--color-neutral-400)" }}>
-        A true 1 rep max is rarely tested. The Epley formula turns any set into one number, so different rep ranges can still be compared fairly:
+      <p className="text-[11px] leading-snug" style={{ color: "var(--color-neutral-400)" }}>
+        A true 1 rep max is rarely tested, so every set is converted to one comparable number:
       </p>
+      <span
+        className="self-center text-[11px] font-semibold px-2.5 py-1 rounded-full tabular-nums"
+        style={{ background: "var(--color-neutral-800)", color: "var(--color-text)" }}
+      >
+        e1RM = weight × (1 + reps ÷ 30)
+      </span>
       <div className="flex items-center gap-2">
-        <div className="flex-1 rounded-lg p-2 flex flex-col gap-0.5 text-center" style={{ background: "var(--color-neutral-800)" }}>
-          <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
-            Before
-          </span>
+        <div className="flex-1 rounded-lg p-1.5 flex flex-col items-center" style={{ background: "var(--color-neutral-800)" }}>
           <span className="text-[13px] font-semibold">60kg × 8</span>
           <span className="text-[11px]" style={{ color: "var(--color-neutral-300)" }}>
-            ≈ <b>76kg</b> e1RM
+            ≈ <b>76kg</b>
           </span>
         </div>
-        <TrendUp size={16} color="var(--color-accent)" weight="bold" className="shrink-0" />
+        <TrendUp size={14} color="var(--color-accent)" weight="bold" className="shrink-0" />
         <div
-          className="flex-1 rounded-lg p-2 flex flex-col gap-0.5 text-center"
+          className="flex-1 rounded-lg p-1.5 flex flex-col items-center"
           style={{ background: "color-mix(in oklab, var(--color-accent) 16%, var(--color-neutral-900))" }}
         >
-          <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent-200)" }}>
-            During
-          </span>
           <span className="text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
             65kg × 6
           </span>
           <span className="text-[11px]" style={{ color: "var(--color-accent-200)" }}>
-            ≈ <b>78kg</b> e1RM
+            ≈ <b>78kg</b>
           </span>
         </div>
+        <span className="shrink-0 text-xs font-bold" style={{ color: "var(--color-accent)" }}>
+          +2.6%
+        </span>
       </div>
-      <span className="self-center text-sm font-bold" style={{ color: "var(--color-accent)" }}>
-        +2.6% growth
-      </span>
-      <p className="text-[11px] leading-snug" style={{ color: "var(--color-neutral-500)" }}>
-        Heavier weight, fewer reps. Raw weight alone can't show which set was harder, the estimate can.
-      </p>
     </div>
   );
 }
