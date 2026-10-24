@@ -91,10 +91,10 @@ export function DateRangeFilterCard({
             <CaretDown size={14} weight="bold" style={{ transform: expanded ? "rotate(180deg)" : undefined, transition: "transform .2s" }} />
           </button>
           {/* Preset pills live inside the same bordered card as the main
-              button (not as a separate row floating below it) so the whole
-              thing reads as one "date range filter" control. */}
-          {!expanded && presets && presets.length > 0 && (
-            <div className="flex items-center gap-1.5 px-3 pb-3 pt-0.5" style={{ borderTop: "1px solid color-mix(in oklab, currentColor 12%, transparent)" }}>
+              button, shown only once it's open (next to the calendar drill-
+              down they're a shortcut for), not while collapsed. */}
+          {expanded && presets && presets.length > 0 && (
+            <div className="flex items-center justify-center gap-1.5 px-3 pb-3 pt-0.5" style={{ borderTop: "1px solid color-mix(in oklab, currentColor 12%, transparent)" }}>
               {presets.map((p) => {
                 const active = start === p.start && end === p.end;
                 return (

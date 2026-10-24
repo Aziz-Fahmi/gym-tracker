@@ -51,13 +51,19 @@ export function RouletteThresholdSheet({
           Set how far this roulette scrolls. Saved on this device for next time.
         </p>
         <div className="flex items-center gap-2.5">
+          {/* `type="text"` + `inputMode`/`pattern` (not `type="number"`) —
+              the native number spinner Chrome/WebView render for
+              type="number" sits partly outside the input's own box model,
+              which was pushing past the sheet's right edge on narrow
+              screens. This keeps the numeric keyboard without that. */}
           <input
-            type="number"
+            type="text"
             inputMode="numeric"
+            pattern="[0-9]*"
             autoFocus
             value={value}
-            onChange={(e) => setValue(e.target.value)}
-            className="flex-1 h-14 px-4 rounded-2xl text-center text-2xl font-semibold outline-none"
+            onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, ""))}
+            className="flex-1 min-w-0 h-14 px-4 rounded-2xl text-center text-2xl font-semibold outline-none"
             style={{ background: "var(--color-neutral-900)", border: `1.5px solid ${valid ? "var(--color-accent)" : "var(--color-neutral-800)"}`, color: "var(--color-text)" }}
           />
           {unitLabel && (

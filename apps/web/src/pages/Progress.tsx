@@ -429,7 +429,7 @@ function TopMoversExplainer() {
         Why &ldquo;estimated,&rdquo; not your actual lift?
       </span>
       <p className="text-[12px] leading-snug" style={{ color: "var(--color-neutral-400)" }}>
-        You rarely test a true 1-rep max — most sets are done for 5, 8, 12+ reps. The Epley formula (weight × (1 + reps ÷ 30)) turns <i>any</i> set into one comparable number, so two sets at totally different weights and rep counts can still be measured fairly against each other. Example:
+        A true 1 rep max is rarely tested. The Epley formula turns any set into one number, so different rep ranges can still be compared fairly:
       </p>
       <div className="flex items-center gap-2">
         <div className="flex-1 rounded-lg p-2 flex flex-col gap-0.5 text-center" style={{ background: "var(--color-neutral-800)" }}>
@@ -461,7 +461,7 @@ function TopMoversExplainer() {
         +2.6% growth
       </span>
       <p className="text-[11px] leading-snug" style={{ color: "var(--color-neutral-500)" }}>
-        The 65kg set is heavier but lower-rep — raw weight alone can't tell you which set was actually harder. The estimate can.
+        Heavier weight, fewer reps. Raw weight alone can't show which set was harder, the estimate can.
       </p>
     </div>
   );
