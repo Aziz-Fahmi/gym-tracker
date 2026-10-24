@@ -34,8 +34,8 @@ export function buildDayFromSession(session: SessionDto, label: string): CustomR
 }
 
 // Builds a brand-new single-day custom routine from a session.
-export async function saveSessionAsRoutine(session: SessionDto, name: string) {
-  return createCustomProgram({ name, days: [buildDayFromSession(session, "Day 1")] });
+export async function saveSessionAsRoutine(session: SessionDto, name: string, dayLabel = "Day 1") {
+  return createCustomProgram({ name, days: [buildDayFromSession(session, dayLabel)] });
 }
 
 // Appends a session as a new day onto one or more existing custom routines.

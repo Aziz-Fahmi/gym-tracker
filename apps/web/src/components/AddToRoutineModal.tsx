@@ -1,23 +1,30 @@
 import { useEffect, useState } from "react";
 import type { Program } from "@gym-tracker/shared";
+import { Barbell, Stack } from "@phosphor-icons/react";
 import { getPrograms } from "../api";
 
 export function AddToRoutineModal({
   onConfirm,
   onCreateNew,
   onCancel,
+  defaultWorkoutName,
 }: {
   onConfirm: (programIds: string[]) => void;
   // Lets the caller build a brand-new routine out of whatever's being
   // added instead of dead-ending at "no routines yet, go make one
   // yourself" — the caller owns how to turn its in-hand workout/plan into
-  // a routine, this modal just collects the name.
-  onCreateNew?: (name: string) => void;
+  // a routine, this modal just collects the split name and the name of
+  // this first day/workout within it.
+  onCreateNew?: (name: string, dayLabel: string) => void;
   onCancel: () => void;
+  // Prefilled into the "workout name" field so the user only has to type
+  // something new if they want to rename it.
+  defaultWorkoutName?: string;
 }) {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [newName, setNewName] = useState("");
+  const [newDayLabel, setNewDayLabel] = useState(defaultWorkoutName ?? "");
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -45,19 +52,37 @@ export function AddToRoutineModal({
         )}
         {noRoutinesYet && onCreateNew ? (
           <>
-            <input
-              autoFocus
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Split name"
-              className="w-full h-11 px-3.5 rounded-xl text-sm outline-none mb-4"
-              style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-            />
+            <div className="flex flex-col gap-2 mb-4">
+              <div className="flex items-center gap-2.5 h-11 px-3.5 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+                <Stack size={16} weight="bold" color="var(--color-accent)" />
+                <input
+                  autoFocus
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Split name"
+                  className="flex-1 h-full bg-transparent outline-none text-sm"
+                  style={{ color: "var(--color-text)" }}
+                />
+              </div>
+              <div className="flex items-center gap-2.5 h-11 px-3.5 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+                <Barbell size={16} weight="bold" color="var(--color-accent)" />
+                <input
+                  value={newDayLabel}
+                  onChange={(e) => setNewDayLabel(e.target.value)}
+                  placeholder="Workout name"
+                  className="flex-1 h-full bg-transparent outline-none text-sm"
+                  style={{ color: "var(--color-text)" }}
+                />
+              </div>
+            </div>
             <div className="flex justify-end gap-2">
               <button onClick={onCancel} className="h-10 px-4 rounded-full text-sm" style={{ border: "1px solid var(--color-divider)" }}>
                 Cancel
               </button>
-              <button onClick={() => onCreateNew(newName.trim() || "My Split")} className="btn-primary h-10 px-4 text-sm">
+              <button
+                onClick={() => onCreateNew(newName.trim() || "My Split", newDayLabel.trim() || "Day 1")}
+                className="btn-primary h-10 px-4 text-sm"
+              >
                 Create split
               </button>
             </div>

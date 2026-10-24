@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import type { Icon } from "@phosphor-icons/react";
 
 interface PromptState {
   message: string;
@@ -58,4 +59,89 @@ export function usePrompt() {
   ) : null;
 
   return { prompt, dialog };
+}
+
+interface PromptPairField {
+  label: string;
+  icon: Icon;
+  defaultValue: string;
+}
+
+interface PromptPairState {
+  title: string;
+  fields: [PromptPairField, PromptPairField];
+  resolve: (value: [string, string] | null) => void;
+}
+
+// Two-field variant of usePrompt, for the "name the split AND name the
+// workout" flows — each field gets its own icon (per the app's
+// icon-first design direction) instead of a plain stacked pair of
+// identical-looking text inputs.
+export function usePromptPair() {
+  const [state, setState] = useState<PromptPairState | null>(null);
+  const [values, setValues] = useState<[string, string]>(["", ""]);
+
+  const promptPair = useCallback((title: string, fields: [PromptPairField, PromptPairField]) => {
+    return new Promise<[string, string] | null>((resolve) => {
+      setValues([fields[0].defaultValue, fields[1].defaultValue]);
+      setState({ title, fields, resolve });
+    });
+  }, []);
+
+  function respond(result: [string, string] | null) {
+    state?.resolve(result);
+    setState(null);
+  }
+
+  const dialog = state ? (
+    <div className="fixed inset-0 z-50 flex items-center p-5 animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={() => respond(null)}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full rounded-[24px] p-5 flex flex-col gap-3 animate-gt-modal"
+        style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
+      >
+        <p className="text-[15px] font-semibold text-balance m-0">{state.title}</p>
+        {state.fields.map((f, i) => {
+          const FieldIcon = f.icon;
+          return (
+            <div
+              key={i}
+              className="flex items-center gap-2.5 h-12 px-4 rounded-2xl"
+              style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}
+            >
+              <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
+                <FieldIcon size={15} weight="bold" color="var(--color-accent)" />
+              </span>
+              <input
+                autoFocus={i === 0}
+                value={values[i]}
+                onChange={(e) => setValues((v) => (i === 0 ? [e.target.value, v[1]] : [v[0], e.target.value]))}
+                placeholder={f.label}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") respond([values[0].trim(), values[1].trim()]);
+                  if (e.key === "Escape") respond(null);
+                }}
+                className="flex-1 h-full bg-transparent outline-none text-sm"
+                style={{ color: "var(--color-text)" }}
+              />
+            </div>
+          );
+        })}
+        <div className="flex gap-2 justify-end">
+          <button
+            onClick={() => respond(null)}
+            className="h-11 px-5 rounded-full text-sm"
+            style={{ border: "1px solid var(--color-divider)", color: "var(--color-text)" }}
+          >
+            Cancel
+          </button>
+          <button onClick={() => respond([values[0].trim(), values[1].trim()])} className="btn-primary h-11 px-5 text-sm">
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  return { promptPair, dialog };
 }

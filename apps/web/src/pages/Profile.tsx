@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { CaretRight, Barbell, Bed, Bookmark, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Trophy, Images } from "@phosphor-icons/react";
+import { CaretRight, Barbell, Bed, Bookmark, Check, Crown, Eye, EyeSlash, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
+import type { Icon } from "@phosphor-icons/react";
 import {
   ActivityLogDto,
   deleteActivityLog,
@@ -25,7 +25,8 @@ import { PRTable } from "../components/PRTable";
 import { BestLift, UserCard, UserCardSkeleton } from "../components/UserCard";
 import { RankCard } from "../components/RankCard";
 import { CurrentWeekStrip } from "../components/CurrentWeekStrip";
-import { dayKey, formatRangeLabel, RangeCalendar } from "../components/RangeCalendar";
+import { dayKey } from "../components/RangeCalendar";
+import { DateRangeFilterCard } from "../components/DateRangeFilterCard";
 import { MuscleRecovery } from "../components/MuscleRecovery";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { GallerySection } from "../components/GallerySection";
@@ -36,7 +37,7 @@ import { formatDateEU } from "../lib/dateFormat";
 import { Collapsible } from "../components/Collapsible";
 import { useExpandScroll } from "../lib/useExpandScroll";
 import { useConfirm } from "../components/ConfirmDialog";
-import { usePrompt } from "../components/PromptDialog";
+import { usePromptPair } from "../components/PromptDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { AddToRoutineModal } from "../components/AddToRoutineModal";
 import { Toast } from "../components/Toast";
@@ -78,12 +79,25 @@ function computeRestDays(items: Array<{ date: string; status: string }>): number
   return Math.max(0, Math.floor((Date.now() - lastMs) / 86400000));
 }
 
+// Sections the user can hide/unhide via the Edit toggle below — everything
+// except the user card and Previous Workouts, which always stay visible.
+// Persisted to localStorage (a per-device display preference, not account
+// data) so a hidden section stays hidden across visits.
+const HIDEABLE_SECTIONS: { id: string; label: string; icon: Icon }[] = [
+  { id: "rank", label: "Rank", icon: Crown },
+  { id: "muscleRecovery", label: "Muscle recovery", icon: Flame },
+  { id: "calendar", label: "Calendar", icon: CalendarBlank },
+  { id: "gallery", label: "Gallery", icon: Images },
+  { id: "bodyweight", label: "Bodyweight", icon: Scales },
+  { id: "personalRecords", label: "Personal records", icon: Trophy },
+];
+const HIDDEN_SECTIONS_KEY = "profile.hiddenSections";
+
 export default function Profile() {
   const navigate = useNavigate();
-  const { t, tRaw } = useT();
-  const monthShort = (m: number) => tRaw(`calendar.monthsShort_${m + 1}`);
+  const { t } = useT();
   const { confirm, dialog } = useConfirm();
-  const { prompt, dialog: promptDialog } = usePrompt();
+  const { promptPair, dialog: promptPairDialog } = usePromptPair();
   const { weightUnit, distanceUnit } = useUserUnits();
   // Reserve extra bottom space when FloatingWorkoutBar is showing, so its
   // fixed pill doesn't land on top of this page's own bottom buttons
@@ -97,10 +111,9 @@ export default function Profile() {
   const [error, setError] = useState<string | null>(null);
   const [rangeStart, setRangeStart] = useState<number | null>(null);
   const [rangeEnd, setRangeEnd] = useState<number | null>(null);
-  // Tracked only so the floating Apply bar below knows whether the Calendar
-  // section is actually open right now — Collapsible owns its own
-  // open/closed state otherwise, this just mirrors it via onOpen/onClose.
-  const [calendarOpen, setCalendarOpen] = useState(false);
+  // Whether the Progress-style DateRangeFilterCard's own calendar drill-down
+  // is open — distinct from the outer Collapsible's open/closed state.
+  const [rangeCardExpanded, setRangeCardExpanded] = useState(false);
   const calendarScroll = useExpandScroll();
   const galleryScroll = useExpandScroll();
   const bodyweightScroll = useExpandScroll();
@@ -111,6 +124,24 @@ export default function Profile() {
   const [galleryShowAll, setGalleryShowAll] = useState(false);
   const [bestLifts, setBestLifts] = useState<BestLift[]>([]);
   const [exerciseNameById, setExerciseNameById] = useState<Map<string, string>>(new Map());
+  const [editingSections, setEditingSections] = useState(false);
+  const [hiddenSections, setHiddenSections] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(HIDDEN_SECTIONS_KEY);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch {
+      return new Set();
+    }
+  });
+  function toggleSectionHidden(id: string) {
+    setHiddenSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      localStorage.setItem(HIDDEN_SECTIONS_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }
 
   // Merged at render time, not stored as state — see FeedSection.tsx's copy
   // of this comment for why (a slow listSessions() resolving after the fast
@@ -143,20 +174,6 @@ export default function Profile() {
     setRangeStart(s);
     setRangeEnd(e);
   }, []);
-
-  // Picking a range used to re-filter history/gallery/streak on every single
-  // tap in the calendar — same fix as Progress's DateRangeFilterCard: taps
-  // only update this draft, the committed range (and so the rest of the
-  // page) only changes once Apply is pressed. Resynced whenever the
-  // committed range changes elsewhere (e.g. the "Show all" clear button)
-  // so the draft doesn't drift from it.
-  const [draftRangeStart, setDraftRangeStart] = useState<number | null>(null);
-  const [draftRangeEnd, setDraftRangeEnd] = useState<number | null>(null);
-  useEffect(() => {
-    setDraftRangeStart(rangeStart);
-    setDraftRangeEnd(rangeEnd);
-  }, [rangeStart, rangeEnd]);
-  const draftRangeChanged = draftRangeStart !== rangeStart || draftRangeEnd !== rangeEnd;
 
   // Same memoization reasoning as `refreshMetrics` above, for the memo'd PRTable.
   const handleSavePrTable = useCallback((ids: string[]) => {
@@ -254,10 +271,15 @@ export default function Profile() {
   }
 
   async function handleSaveAsRoutine(session: SessionDto) {
-    const name = await prompt("Name this split:", getWorkoutName(session));
-    if (!name) return;
+    const result = await promptPair("Name your new split", [
+      { label: "Split name", icon: Stack, defaultValue: "" },
+      { label: "Workout name", icon: Barbell, defaultValue: getWorkoutName(session) },
+    ]);
+    if (!result) return;
+    const [splitName, workoutName] = result;
+    if (!splitName) return;
     try {
-      await saveSessionAsRoutine(session, name);
+      await saveSessionAsRoutine(session, splitName, workoutName || getWorkoutName(session));
       navigate("/workout/routines");
     } catch (e) {
       setError((e as Error).message);
@@ -279,12 +301,12 @@ export default function Profile() {
   // The "no routines yet" branch of AddToRoutineModal — builds a brand-new
   // routine straight from this workout instead of making the user cancel
   // out, go create one by hand, and lose the workout they were trying to add.
-  async function handleCreateRoutineFromSession(name: string) {
+  async function handleCreateRoutineFromSession(name: string, dayLabel: string) {
     const session = addingToRoutineSession;
     setAddingToRoutineSession(null);
     if (!session) return;
     try {
-      await saveSessionAsRoutine(session, name);
+      await saveSessionAsRoutine(session, name, dayLabel);
       setToast("Split created");
     } catch (e) {
       setError((e as Error).message);
@@ -421,8 +443,46 @@ export default function Profile() {
         <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           {t("profile.title")}
         </div>
-        <SettingsButton />
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setEditingSections((v) => !v)}
+            aria-label={editingSections ? "Done editing" : "Edit profile sections"}
+            className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+            style={{
+              background: editingSections ? "var(--neon)" : "var(--color-surface)",
+              color: editingSections ? "#0a0a0a" : "var(--color-text)",
+            }}
+          >
+            {editingSections ? <Check size={17} weight="bold" /> : <PencilSimple size={17} weight="bold" />}
+          </button>
+          <SettingsButton />
+        </div>
       </div>
+
+      {editingSections && (
+        <div className="flex flex-wrap gap-2 px-4 -mt-2 animate-gt-rise">
+          {HIDEABLE_SECTIONS.map((s) => {
+            const hidden = hiddenSections.has(s.id);
+            const SectionIcon = s.icon;
+            return (
+              <button
+                key={s.id}
+                onClick={() => toggleSectionHidden(s.id)}
+                className="h-9 pl-2.5 pr-3 rounded-full flex items-center gap-1.5 text-[13px] font-semibold"
+                style={{
+                  background: hidden ? "var(--color-neutral-900)" : "color-mix(in oklab, var(--color-accent) 12%, var(--color-surface))",
+                  color: hidden ? "var(--color-neutral-500)" : "var(--color-accent)",
+                  border: hidden ? "1px solid var(--color-neutral-800)" : "1px solid var(--color-accent)",
+                }}
+              >
+                <SectionIcon size={14} weight="bold" />
+                {hidden ? <EyeSlash size={14} weight="bold" /> : <Eye size={14} weight="bold" />}
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {error && (
         <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
@@ -444,12 +504,15 @@ export default function Profile() {
         <UserCardSkeleton />
       )}
 
-      <RankCard />
+      {!hiddenSections.has("rank") && <RankCard />}
 
-      <div className="mb-5">
-        <MuscleRecovery sessions={sessions} />
-      </div>
+      {!hiddenSections.has("muscleRecovery") && (
+        <div className="mb-5">
+          <MuscleRecovery sessions={sessions} />
+        </div>
+      )}
 
+      {!hiddenSections.has("calendar") && (
       <div className="mx-4" ref={calendarScroll.ref}>
         <Collapsible
           title={t("profile.calendar")}
@@ -457,11 +520,7 @@ export default function Profile() {
           peek={<CurrentWeekStrip dates={calendarDates} />}
           lazyMount
           instant
-          onOpen={() => {
-            setCalendarOpen(true);
-            calendarScroll.scrollIntoView();
-          }}
-          onClose={() => setCalendarOpen(false)}
+          onOpen={calendarScroll.scrollIntoView}
         >
           <div className="flex gap-2.5 mb-3">
             <div className="flex-1 flex items-center gap-2 px-3.5 py-2.5 rounded-2xl" style={{ background: "var(--color-surface)" }}>
@@ -487,48 +546,20 @@ export default function Profile() {
               </div>
             </div>
           </div>
-          {rangeStart != null && (
-            <div className="flex items-center gap-2.5 px-3.5 py-2.5 mb-2 rounded-2xl" style={{ background: "var(--color-accent-900)", color: "var(--color-accent-200)" }}>
-              <span className="flex-1 text-[13px]">{t("profile.showing")} {formatRangeLabel(rangeStart, rangeEnd, monthShort)}</span>
-              <button
-                onClick={() => {
-                  setRangeStart(null);
-                  setRangeEnd(null);
-                }}
-                className="text-[13px] font-semibold"
-                style={{ color: "var(--color-accent)" }}
-              >
-                {t("profile.showAll")}
-              </button>
-            </div>
-          )}
-          <RangeCalendar
+          <DateRangeFilterCard
             workoutDates={workoutDateKeys}
-            start={draftRangeStart}
-            end={draftRangeEnd}
-            onChange={(s, e) => {
-              setDraftRangeStart(s);
-              setDraftRangeEnd(e);
-            }}
+            start={rangeStart}
+            end={rangeEnd}
+            expanded={rangeCardExpanded}
+            onToggleExpanded={() => setRangeCardExpanded((v) => !v)}
+            onChange={handleRangeChange}
+            placeholder={t("home.anyDate")}
           />
         </Collapsible>
       </div>
+      )}
 
-      {calendarOpen &&
-        draftRangeChanged &&
-        createPortal(
-          <div className="fixed bottom-[86px] inset-x-3 z-[25] max-w-lg mx-auto animate-gt-rise">
-            <button
-              onClick={() => handleRangeChange(draftRangeStart, draftRangeEnd)}
-              className="w-full h-11 rounded-2xl text-sm font-semibold"
-              style={{ background: "var(--neon)", color: "#0a0a0a", boxShadow: "var(--shadow-md)" }}
-            >
-              {t("common.apply")}
-            </button>
-          </div>,
-          document.body
-        )}
-
+      {!hiddenSections.has("gallery") && (
       <div className="mx-4" ref={galleryScroll.ref}>
         <Collapsible
           title={t("profile.gallery")}
@@ -562,7 +593,9 @@ export default function Profile() {
           )}
         </Collapsible>
       </div>
+      )}
 
+      {!hiddenSections.has("bodyweight") && (
       <div className="mx-4" ref={bodyweightScroll.ref}>
         <Collapsible
           title={t("profile.bodyweight")}
@@ -573,6 +606,7 @@ export default function Profile() {
           <WeightChart logs={visibleLogs} unit={weightUnit} onChanged={refreshMetrics} extraComparePhotos={workoutComparePhotos} />
         </Collapsible>
       </div>
+      )}
 
       {/* Locked on hold pending a rework (2026-10-23) — same treatment as
           Full Block in WorkoutHub.tsx: feature works, but shown disabled
@@ -593,7 +627,7 @@ export default function Profile() {
         </div>
       </div>
 
-      {user && (
+      {user && !hiddenSections.has("personalRecords") && (
         <div className="mx-4" ref={prTableScroll.ref}>
           <Collapsible
             title={t("profile.personalRecords")}
@@ -741,12 +775,13 @@ export default function Profile() {
       </div>
 
       {dialog}
-      {promptDialog}
+      {promptPairDialog}
       {addingToRoutineSession && (
         <AddToRoutineModal
           onConfirm={handleConfirmAddToRoutine}
           onCreateNew={handleCreateRoutineFromSession}
           onCancel={() => setAddingToRoutineSession(null)}
+          defaultWorkoutName={getWorkoutName(addingToRoutineSession)}
         />
       )}
       {toast && <Toast message={toast} onDone={() => setToast(null)} />}
