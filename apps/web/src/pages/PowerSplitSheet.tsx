@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
-import { CaretDown, Info, Lock, Moon, TrendUp } from "@phosphor-icons/react";
+import { CaretDown, Lock, Moon, TrendUp } from "@phosphor-icons/react";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import { BackButton } from "../components/BackButton";
@@ -69,6 +69,23 @@ const SPLIT_ROLE_STYLE: Record<SplitRole, { background: string; color: string }>
   Accessory: { background: "var(--color-neutral-700)", color: "var(--color-text)" },
 };
 
+// Equipment words that eat the most horizontal space in a narrow name
+// column, swapped for the shorthand any lifter already reads on a gym
+// whiteboard — whole-word only, so "Barbell" shortens but "Barbellish"
+// (hypothetically) wouldn't.
+const NAME_ABBREVIATIONS: [RegExp, string][] = [
+  [/\bBarbell\b/gi, "BB"],
+  [/\bDumbbells?\b/gi, "DB"],
+  [/\bBodyweight\b/gi, "BW"],
+  [/\bKettlebell\b/gi, "KB"],
+  [/\bMachine\b/gi, "Mach"],
+  [/\bSmith Mach\b/gi, "Smith"],
+  [/\bCable\b/gi, "Cbl"],
+];
+function abbreviateExerciseName(name: string): string {
+  return NAME_ABBREVIATIONS.reduce((acc, [pattern, short]) => acc.replace(pattern, short), name);
+}
+
 const REFERENCE_COLLAPSED_KEY = "gym-tracker-power-split-sheet-reference-collapsed";
 
 // Full-page, read-only "program sheet" for one Power Split block - laid out
@@ -87,8 +104,9 @@ export default function PowerSplitSheet() {
   const [block, setBlock] = useState<PsBlock | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [weekNumber, setWeekNumber] = useState<number | null>(requestedWeek);
-  const [openRowKey, setOpenRowKey] = useState<string | null>(null);
   const [referenceCollapsed, setReferenceCollapsed] = useState(() => localStorage.getItem(REFERENCE_COLLAPSED_KEY) === "1");
+  const [hideWarmups, setHideWarmups] = useState(false);
+  const [hideAccessories, setHideAccessories] = useState(false);
 
   useEffect(() => {
     localStorage.setItem(REFERENCE_COLLAPSED_KEY, referenceCollapsed ? "1" : "0");
@@ -143,12 +161,15 @@ export default function PowerSplitSheet() {
         </div>
       </div>
 
+      {/* ---- View controls ---- */}
+      <div className="rounded-2xl flex flex-col animate-gt-rise" style={{ background: "var(--color-neutral-900)" }}>
+        <ControlToggle label="Hide warmup sets" on={hideWarmups} onClick={() => setHideWarmups((v) => !v)} />
+        <ControlToggle label="Hide accessory exercises" on={hideAccessories} onClick={() => setHideAccessories((v) => !v)} last />
+      </div>
+
       {/* ---- Reference ---- */}
-      <div className="rounded-2xl p-3.5 flex flex-col gap-4 animate-gt-rise" style={{ background: "var(--color-neutral-900)" }}>
-        <button
-          onClick={() => setReferenceCollapsed((c) => !c)}
-          className="flex items-center justify-between"
-        >
+      <div className="rounded-2xl p-3.5 flex flex-col gap-4 animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s" }}>
+        <button onClick={() => setReferenceCollapsed((c) => !c)} className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
             Reference
           </span>
@@ -168,148 +189,146 @@ export default function PowerSplitSheet() {
             overflow: "hidden",
           }}
         >
-        <div className="flex flex-col gap-4" style={{ minHeight: 0 }}>
+          <div className="flex flex-col gap-4" style={{ minHeight: 0 }}>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+                Training maxes
+                <ChartInfoButton
+                  title="Training maxes"
+                  description="Your training max, not your true 1-rep max — typically ~90% of a true 1RM. Every percentage prescribed anywhere in this sheet works off these four numbers."
+                />
+              </span>
+              <table className="text-[12px]" style={{ borderCollapse: "collapse", width: "100%" }}>
+                <thead>
+                  <tr style={{ color: "var(--color-neutral-500)" }}>
+                    <th className="text-left font-semibold pb-1" />
+                    <th className="text-right font-semibold pb-1">{unitLabel}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    { label: "Bench", half: block.maxes.benchHalf },
+                    { label: "Squat", half: block.maxes.squatHalf },
+                    { label: "Deadlift", half: block.maxes.deadliftHalf },
+                    { label: "OHP", half: block.maxes.ohpHalf },
+                  ].map((lift) => (
+                    <tr key={lift.label} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
+                      <td className="py-1 font-medium">{lift.label}</td>
+                      <td className="py-1 text-right tabular-nums">{toDisplayWeight(Number(formatKg(lift.half)), weightUnit)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
-            Training maxes
-            <ChartInfoButton
-              title="Training maxes"
-              description="Your training max, not your true 1-rep max — typically ~90% of a true 1RM. Every percentage prescribed anywhere in this sheet works off these four numbers."
-            />
-          </span>
-          <table className="text-[12px]" style={{ borderCollapse: "collapse", width: "100%" }}>
-            <thead>
-              <tr style={{ color: "var(--color-neutral-500)" }}>
-                <th className="text-left font-semibold pb-1" />
-                <th className="text-right font-semibold pb-1">{unitLabel}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                { label: "Bench", half: block.maxes.benchHalf },
-                { label: "Squat", half: block.maxes.squatHalf },
-                { label: "Deadlift", half: block.maxes.deadliftHalf },
-                { label: "OHP", half: block.maxes.ohpHalf },
-              ].map((lift) => (
-                <tr key={lift.label} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
-                  <td className="py-1 font-medium">{lift.label}</td>
-                  <td className="py-1 text-right tabular-nums">{toDisplayWeight(Number(formatKg(lift.half)), weightUnit)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+                Estimated 1RM formula
+                <ChartInfoButton
+                  title="Estimated 1RM"
+                  description="A true 1-rep max is rarely tested every week, so any set gets converted to one comparable number via the Epley formula: weight x (1 + reps / 30)."
+                />
+              </span>
+              <span className="self-start text-[12px] font-semibold px-2.5 py-1 rounded-full tabular-nums" style={{ background: "var(--color-surface)", color: "var(--color-text)" }}>
+                e1RM = weight × (1 + reps ÷ 30)
+              </span>
+            </div>
 
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
-            Estimated 1RM formula
-            <ChartInfoButton
-              title="Estimated 1RM"
-              description="A true 1-rep max is rarely tested every week, so any set gets converted to one comparable number via the Epley formula: weight x (1 + reps / 30)."
-            />
-          </span>
-          <span className="self-start text-[12px] font-semibold px-2.5 py-1 rounded-full tabular-nums" style={{ background: "var(--color-surface)", color: "var(--color-text)" }}>
-            e1RM = weight × (1 + reps ÷ 30)
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
-            RPE Rating
-            <ChartInfoButton
-              title="RPE Rating"
-              description="RPE (Rate of Perceived Exertion) is how hard a set felt, 6-10. This sheet prescribes RIR (Reps In Reserve) instead, which is just RPE flipped: RIR = 10 - RPE. Use this table to translate between the two."
-            />
-          </span>
-          <table className="text-[11px]" style={{ borderCollapse: "collapse", width: "100%" }}>
-            <tbody>
-              {RPE_TABLE.map((r) => (
-                <tr key={r.rpe} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
-                  <td className="py-1 pr-2 font-semibold tabular-nums align-top" style={{ width: 28, color: "var(--color-accent)" }}>
-                    {r.rpe}
-                  </td>
-                  <td className="py-1 leading-snug" style={{ color: "var(--color-neutral-300)" }}>
-                    {r.def}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
-            %1RM → approx rep max
-            <ChartInfoButton
-              title="%1RM → rep max"
-              description="A standard strength-training reference: roughly how many reps most lifters can get at a given percentage of their true 1-rep max. A general guide, not a guarantee — it varies by lift and by lifter."
-            />
-          </span>
-          <div className="grid grid-cols-4 gap-1">
-            {PERCENT_REP_TABLE.map((r) => (
-              <div key={r.pct} className="rounded-lg p-1.5 flex flex-col items-center" style={{ background: "var(--color-surface)" }}>
-                <span className="text-[12px] font-semibold tabular-nums">{r.pct}%</span>
-                <span className="text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
-                  ~{r.reps}RM
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
-            Recommended split
-            <ChartInfoButton
-              title="Recommended split"
-              description="Which day trains each lift, and how: Main is that lift's heaviest work for the week, Top is a lighter top single/ramp later in the week, Accessory is a variation tied to that lift but not driving its own training max. The exercise rows below are tinted with these same colors."
-            />
-          </span>
-          <table className="text-[11px]" style={{ borderCollapse: "collapse", width: "100%" }}>
-            <thead>
-              <tr>
-                <th className="text-left font-semibold pb-1" style={{ color: "var(--color-neutral-500)" }} />
-                {([1, 2, 3, 4] as PsDayId[]).map((d) => (
-                  <th key={d} className="text-center font-semibold pb-1" style={{ color: "var(--color-neutral-500)" }}>
-                    D{d}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {SPLIT_LIFT_LABELS.map((lift) => (
-                <tr key={lift.key} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
-                  <td className="py-1 pr-2 font-medium whitespace-nowrap">{lift.label}</td>
-                  {([1, 2, 3, 4] as PsDayId[]).map((d) => {
-                    const role = SPLIT_GRID[lift.key][d];
-                    return (
-                      <td key={d} className="py-1 px-0.5">
-                        {role ? (
-                          <span
-                            className="block text-center rounded-md py-1 text-[9px] font-semibold"
-                            style={{ background: SPLIT_ROLE_STYLE[role].background, color: SPLIT_ROLE_STYLE[role].color }}
-                          >
-                            {role}
-                          </span>
-                        ) : (
-                          <span className="block text-center rounded-md py-1" style={{ background: "var(--color-surface)" }} />
-                        )}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+                RPE Rating
+                <ChartInfoButton
+                  title="RPE Rating"
+                  description="RPE (Rate of Perceived Exertion) is how hard a set felt, 6-10. This sheet prescribes RIR (Reps In Reserve) instead, which is just RPE flipped: RIR = 10 - RPE. Use this table to translate between the two."
+                />
+              </span>
+              <table className="text-[11px]" style={{ borderCollapse: "collapse", width: "100%" }}>
+                <tbody>
+                  {RPE_TABLE.map((r) => (
+                    <tr key={r.rpe} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
+                      <td className="py-1 pr-2 font-semibold tabular-nums align-top" style={{ width: 28, color: "var(--color-accent)" }}>
+                        {r.rpe}
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                      <td className="py-1 leading-snug" style={{ color: "var(--color-neutral-300)" }}>
+                        {r.def}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-        </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+                %1RM → approx rep max
+                <ChartInfoButton
+                  title="%1RM → rep max"
+                  description="A standard strength-training reference: roughly how many reps most lifters can get at a given percentage of their true 1-rep max. A general guide, not a guarantee — it varies by lift and by lifter."
+                />
+              </span>
+              <div className="grid grid-cols-4 gap-1">
+                {PERCENT_REP_TABLE.map((r) => (
+                  <div key={r.pct} className="rounded-lg p-1.5 flex flex-col items-center" style={{ background: "var(--color-surface)" }}>
+                    <span className="text-[12px] font-semibold tabular-nums">{r.pct}%</span>
+                    <span className="text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
+                      ~{r.reps}RM
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+                Recommended split
+                <ChartInfoButton
+                  title="Recommended split"
+                  description="Which day trains each lift, and how: Main is that lift's heaviest work for the week, Top is a lighter top single/ramp later in the week, Accessory is a variation tied to that lift but not driving its own training max. The exercise rows below are tinted with these same colors."
+                />
+              </span>
+              <table className="text-[11px]" style={{ borderCollapse: "collapse", width: "100%" }}>
+                <thead>
+                  <tr>
+                    <th className="text-left font-semibold pb-1" style={{ color: "var(--color-neutral-500)" }} />
+                    {([1, 2, 3, 4] as PsDayId[]).map((d) => (
+                      <th key={d} className="text-center font-semibold pb-1" style={{ color: "var(--color-neutral-500)" }}>
+                        D{d}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {SPLIT_LIFT_LABELS.map((lift) => (
+                    <tr key={lift.key} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
+                      <td className="py-1 pr-2 font-medium whitespace-nowrap">{lift.label}</td>
+                      {([1, 2, 3, 4] as PsDayId[]).map((d) => {
+                        const role = SPLIT_GRID[lift.key][d];
+                        return (
+                          <td key={d} className="py-1 px-0.5">
+                            {role ? (
+                              <span
+                                className="block text-center rounded-md py-1 text-[9px] font-semibold"
+                                style={{ background: SPLIT_ROLE_STYLE[role].background, color: SPLIT_ROLE_STYLE[role].color }}
+                              >
+                                {role}
+                              </span>
+                            ) : (
+                              <span className="block text-center rounded-md py-1" style={{ background: "var(--color-surface)" }} />
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
 
       {/* ---- Week switcher ---- */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 animate-gt-rise" style={{ scrollbarWidth: "none", animationDelay: "0.07s" }}>
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 animate-gt-rise" style={{ scrollbarWidth: "none", animationDelay: "0.08s" }}>
         {nonDeloadWeeks.map((w) => (
           <WeekChip key={w.weekNumber} label={`W${w.weekNumber}`} locked={w.locked} active={w.weekNumber === weekNumber} onClick={() => setWeekNumber(w.weekNumber)} />
         ))}
@@ -317,12 +336,40 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- Per-day spreadsheet tables for the selected week ---- */}
-      <div key={weekNumber} className="flex flex-col gap-5 animate-gt-rise" style={{ animationDelay: "0.12s" }}>
+      <div key={weekNumber} className="flex flex-col gap-5 animate-gt-rise" style={{ animationDelay: "0.13s" }}>
         {([1, 2, 3, 4] as PsDayId[]).map((dayId) => (
-          <DayTable key={dayId} dayId={dayId} exercises={week.days[dayId]} unit={weightUnit} openRowKey={openRowKey} setOpenRowKey={setOpenRowKey} />
+          <DayTable
+            key={dayId}
+            dayId={dayId}
+            exercises={week.days[dayId]}
+            unit={weightUnit}
+            hideWarmups={hideWarmups}
+            hideAccessories={hideAccessories}
+          />
         ))}
       </div>
     </div>
+  );
+}
+
+function ControlToggle({ label, on, onClick, last }: { label: string; on: boolean; onClick: () => void; last?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex items-center justify-between px-3.5 py-2.5 text-left"
+      style={{ borderBottom: last ? undefined : "1px solid var(--color-neutral-800)" }}
+    >
+      <span className="text-[13px] font-medium">{label}</span>
+      <ToggleSwitch on={on} />
+    </button>
+  );
+}
+
+function ToggleSwitch({ on }: { on: boolean }) {
+  return (
+    <span className="shrink-0 w-10 h-6 rounded-full relative transition-colors" style={{ background: on ? "var(--neon)" : "var(--color-neutral-700)" }}>
+      <span className="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-transform" style={{ transform: on ? "translateX(18px)" : "translateX(2px)" }} />
+    </span>
   );
 }
 
@@ -350,8 +397,9 @@ interface SheetSubRow {
   sets: number;
   reps: string;
   weightDisplay: number;
+  pct: number | null;
   rir: { prescribed: number; estimated: number | null } | null;
-  calc: string;
+  isWarmup: boolean;
 }
 interface SheetExerciseGroup {
   key: string;
@@ -364,7 +412,7 @@ interface SheetExerciseGroup {
 function buildGroups(exercises: PsExerciseBlock[], dayId: PsDayId, unit: "kg" | "lbs"): SheetExerciseGroup[] {
   return exercises.map((ex, i) => ({
     key: `${ex.exerciseName}-${ex.lineId}-${i}`,
-    exerciseName: ex.exerciseName,
+    exerciseName: abbreviateExerciseName(ex.exerciseName),
     note: ex.note,
     role: ex.liftId ? SPLIT_GRID[ex.liftId][dayId] ?? null : null,
     rows: ex.groups.map((g) => ({
@@ -372,8 +420,9 @@ function buildGroups(exercises: PsExerciseBlock[], dayId: PsDayId, unit: "kg" | 
       sets: g.sets,
       reps: `${g.reps}${g.repRangeMax ? `-${g.repRangeMax}` : ""}${g.isAmrap ? "+" : ""}`,
       weightDisplay: toDisplayWeight(Number(formatKg(g.weightHalf)), unit),
+      pct: g.actualPercent ?? g.targetPercent,
       rir: g.prescribedRir != null ? { prescribed: g.prescribedRir, estimated: g.estimatedRir } : null,
-      calc: [g.calcChain, g.flatNote, g.staggeredNote].filter(Boolean).join(" · "),
+      isWarmup: !!g.isWarmup,
     })),
   }));
 }
@@ -382,16 +431,22 @@ function DayTable({
   dayId,
   exercises,
   unit,
-  openRowKey,
-  setOpenRowKey,
+  hideWarmups,
+  hideAccessories,
 }: {
   dayId: PsDayId;
   exercises: PsExerciseBlock[];
   unit: "kg" | "lbs";
-  openRowKey: string | null;
-  setOpenRowKey: (key: string | null) => void;
+  hideWarmups: boolean;
+  hideAccessories: boolean;
 }) {
-  const groups = useMemo(() => buildGroups(exercises, dayId, unit), [exercises, dayId, unit]);
+  const groups = useMemo(() => {
+    const all = buildGroups(exercises, dayId, unit);
+    return all
+      .filter((g) => !(hideAccessories && g.role === "Accessory"))
+      .map((g) => ({ ...g, rows: hideWarmups ? g.rows.filter((r) => !r.isWarmup) : g.rows }))
+      .filter((g) => g.rows.length > 0);
+  }, [exercises, dayId, unit, hideWarmups, hideAccessories]);
   if (groups.length === 0) return null;
 
   return (
@@ -402,86 +457,67 @@ function DayTable({
         </span>
         <ChartInfoButton
           title="Table columns"
-          description={`Sets x Reps is how many times to repeat that weight. Weight is in ${unit}. RIR is Reps In Reserve the set is programmed for ('est' is a rough estimate from how far today's weight is below your max). Tap the (i) on a row for exactly how its weight was calculated.`}
+          description={`Sets x Reps is how many times to repeat that weight, in ${unit}. % is how much of your training max that weight is (blank for accessories, which have no training max). RIR is Reps In Reserve the set is programmed for; the number in parentheses is an estimated RIR recalculated from how far the actual, plate-rounded weight sits from your max, which can read slightly different from the plain prescribed number before it.`}
         />
       </div>
       <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
-        <table className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 360 }}>
+        <table className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 400 }}>
           <thead>
             <tr style={{ background: "var(--color-neutral-800)" }}>
-              <th className="sticky left-0 text-left font-semibold px-1.5 py-1.5" style={{ background: "var(--color-neutral-800)", minWidth: 44, maxWidth: 44 }}>
-                Ex.
+              <th className="sticky left-0 text-left font-semibold px-1.5 py-1.5" style={{ background: "var(--color-neutral-800)", minWidth: 64, maxWidth: 64 }}>
+                Exercise
               </th>
               <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Sets</th>
               <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Reps</th>
-              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Weight ({unit})</th>
+              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Wt ({unit})</th>
+              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">%</th>
               <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">RIR</th>
-              <th className="text-center font-semibold px-1.5 py-1.5" />
             </tr>
           </thead>
           <tbody>
             {groups.map((group, groupIndex) => {
               const style = group.role ? SPLIT_ROLE_STYLE[group.role] : null;
               const nameBg = style ? `color-mix(in oklab, ${style.background} 20%, var(--color-neutral-900))` : "var(--color-neutral-900)";
-              const openInGroup = group.rows.some((r) => r.key === openRowKey);
-              const rowSpan = group.rows.length + (openInGroup ? 1 : 0);
               return (
                 <Fragment key={group.key}>
                   {group.rows.map((row, rowIndex) => {
                     const status = row.rir?.estimated != null ? rirStatus(row.rir.estimated) : null;
-                    const open = openRowKey === row.key;
                     // A visibly thicker line only between two different
                     // exercises, not between one exercise's own set-group
                     // rows, so the table reads as grouped blocks instead of
                     // one undifferentiated stream of rows.
                     const borderTop = rowIndex === 0 ? (groupIndex === 0 ? "none" : "2px solid var(--color-neutral-700)") : "1px dashed var(--color-neutral-800)";
                     return (
-                      <Fragment key={row.key}>
-                        <tr style={{ borderTop }}>
-                          {rowIndex === 0 && (
-                            <td
-                              rowSpan={rowSpan}
-                              className="sticky left-0 px-1.5 py-1.5 align-top"
-                              style={{ background: nameBg, borderLeft: style ? `3px solid ${style.background}` : undefined, width: 44, maxWidth: 44 }}
-                            >
-                              <span className="text-[8.5px] font-medium leading-[1.15] block break-words">{group.exerciseName}</span>
-                              {group.note && (
-                                <span className="text-[8px] block leading-tight" style={{ color: "var(--color-neutral-500)" }}>
-                                  ({group.note})
-                                </span>
-                              )}
-                              {group.role && (
-                                <span className="text-[7.5px] font-semibold uppercase tracking-wide block mt-0.5" style={{ color: style!.background }}>
-                                  {group.role}
-                                </span>
-                              )}
-                            </td>
-                          )}
-                          <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.sets}</td>
-                          <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.reps}</td>
-                          <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.weightDisplay}</td>
-                          <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
-                            {row.rir ? `${row.rir.prescribed}${row.rir.estimated != null ? ` (${row.rir.estimated})` : ""}` : "—"}
+                      <tr key={row.key} style={{ borderTop }}>
+                        {rowIndex === 0 && (
+                          <td
+                            rowSpan={group.rows.length}
+                            className="sticky left-0 px-1.5 py-1.5 align-top"
+                            style={{ background: nameBg, borderLeft: style ? `3px solid ${style.background}` : undefined, width: 64, maxWidth: 64 }}
+                          >
+                            <span className="text-[10px] font-medium leading-[1.2] block break-words">{group.exerciseName}</span>
+                            {group.note && (
+                              <span className="text-[8.5px] block leading-tight" style={{ color: "var(--color-neutral-500)" }}>
+                                ({group.note})
+                              </span>
+                            )}
+                            {group.role && (
+                              <span className="text-[8px] font-semibold uppercase tracking-wide block mt-0.5" style={{ color: style!.background }}>
+                                {group.role}
+                              </span>
+                            )}
                           </td>
-                          <td className="text-center px-1 py-1.5">
-                            <button
-                              onClick={() => setOpenRowKey(open ? null : row.key)}
-                              aria-label="Show calculation"
-                              className="w-5 h-5 rounded-full flex items-center justify-center"
-                              style={{ color: "var(--color-neutral-600)" }}
-                            >
-                              <Info size={12} />
-                            </button>
-                          </td>
-                        </tr>
-                        {open && (
-                          <tr style={{ borderTop: "1px dashed var(--color-neutral-800)" }}>
-                            <td colSpan={5} className="px-2.5 py-1.5 animate-gt-fade" style={{ color: "var(--color-neutral-500)" }}>
-                              {row.calc}
-                            </td>
-                          </tr>
                         )}
-                      </Fragment>
+                        <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.sets}</td>
+                        <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.reps}</td>
+                        <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.weightDisplay}</td>
+                        <td className="text-center px-1.5 py-1.5 text-[13px] font-semibold tabular-nums" style={{ color: "var(--color-neutral-400)" }}>
+                          {row.pct != null ? `${Math.round(row.pct)}%` : "—"}
+                        </td>
+                        <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
+                          {row.rir ? `${row.rir.prescribed}${row.rir.estimated != null ? ` (${row.rir.estimated})` : ""}` : "—"}
+                        </td>
+                      </tr>
                     );
                   })}
                 </Fragment>
