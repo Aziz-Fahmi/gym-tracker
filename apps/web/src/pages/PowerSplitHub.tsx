@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Barbell, CaretRight, CheckCircle, GearSix, Lightning, Minus, TrendDown, TrendUp } from "@phosphor-icons/react";
-import type { Exercise } from "@gym-tracker/shared";
+import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, Lightning, Minus, Scales, TrendDown, TrendUp } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { Nav } from "../components/Nav";
-import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsHistoryEntry, PsLiftId, setPowerSplitHeldAccessories } from "../api";
-import { AccessorySettingsSheet } from "./PowerSplitBlock";
+import { createPowerSplitBlock, getPowerSplitBlock, getPowerSplitHistory, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsHistoryEntry, PsLiftId, PsOverride } from "../api";
 
 const MAIN_LIFTS = [
   { key: "bench" as const, label: "Bench" },
@@ -42,12 +40,11 @@ export default function PowerSplitHub() {
   const navigate = useNavigate();
   const location = useLocation();
   const prefill = (location.state as { prefillMaxes?: PrefillMaxes } | null)?.prefillMaxes ?? null;
+  const prefillOverrides = (location.state as { prefillOverrides?: PsOverride[] } | null)?.prefillOverrides ?? null;
 
   const [blocks, setBlocks] = useState<PsBlockSummary[] | null>(null);
   const [history, setHistory] = useState<PsHistoryEntry[]>([]);
   const [openBlockDetail, setOpenBlockDetail] = useState<PsBlock | null>(null);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [accessorySettingsOpen, setAccessorySettingsOpen] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
 
   useEffect(() => {
@@ -65,9 +62,9 @@ export default function PowerSplitHub() {
   const closedBlocks = blocks?.filter((b) => b.closedAt) ?? [];
 
   // The hub's list view only needs a lightweight summary per block (that's
-  // all /blocks returns) - but the current block's progress dots and
-  // accessory-settings shortcut need the full computed week list, so it's
-  // fetched separately, once, only for whichever block is actually open.
+  // all /blocks returns) - but the current block's progress dots need the
+  // full computed week list, so it's fetched separately, once, only for
+  // whichever block is actually open.
   useEffect(() => {
     if (!openBlock) {
       setOpenBlockDetail(null);
@@ -77,10 +74,6 @@ export default function PowerSplitHub() {
       .then(setOpenBlockDetail)
       .catch(() => {});
   }, [openBlock?.id]);
-
-  useEffect(() => {
-    getExercises().then(setExercises).catch(() => {});
-  }, []);
 
   const historyByBlockId = useMemo(() => new Map(history.map((h) => [h.blockId, h])), [history]);
 
@@ -122,15 +115,6 @@ export default function PowerSplitHub() {
                     {currentWeekInfo ? `Week ${currentWeekInfo.pos} of ${currentWeekInfo.total}` : "Loading…"}
                   </span>
                 </button>
-                <button
-                  onClick={() => setAccessorySettingsOpen(true)}
-                  aria-label="Accessory weight settings"
-                  disabled={!openBlockDetail}
-                  className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 disabled:opacity-30"
-                  style={{ color: "var(--color-neutral-400)" }}
-                >
-                  <GearSix size={17} />
-                </button>
                 <button onClick={() => navigate(`/workout/power-split/${openBlock.id}`)} aria-label="Open block">
                   <CaretRight size={14} color="var(--color-neutral-600)" />
                 </button>
@@ -165,16 +149,20 @@ export default function PowerSplitHub() {
           )}
 
           {!openBlock && blocks.length === 0 && (
-            <div className="rounded-2xl p-4 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
+            <div className="rounded-2xl p-4 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
               <div className="flex items-center gap-2">
                 <Barbell size={18} weight="bold" style={{ color: "var(--neon)" }} />
                 <span className="text-sm font-semibold">What this is</span>
               </div>
               <p className="text-xs leading-relaxed" style={{ color: "var(--color-neutral-400)" }}>
-                A fixed 4-day powerlifting split (squat, bench, deadlift, OHP) built around your training maxes. Each week's weights are
-                generated for you automatically, with a deload built into every block and the option to extend before it. Enter your plates and
-                current training maxes once to generate Day 1 - Day 4.
+                A fixed 4-day powerlifting split (squat, bench, deadlift, OHP) built around your training maxes. Enter your plates and current
+                training maxes once and every week's weights are generated for you, with a deload built into every block.
               </p>
+              <div className="flex flex-col gap-2.5 pt-1" style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
+                <OnboardingPoint icon={<FileText size={15} />} text="Two ways to view a block: Day view for logging sets as you train, Sheet view for the whole week at a glance. Switch between them anytime." />
+                <OnboardingPoint icon={<Scales size={15} />} text="Accessory and bodybuilding weights stay fixed for the whole block — only your main lifts (squat/bench/deadlift/OHP) progress week to week." />
+                <OnboardingPoint icon={<CalendarCheck size={15} />} text="When you close a block, you'll rate each accessory (too easy / too hard) and that's what decides its starting weight next block." />
+              </div>
             </div>
           )}
 
@@ -235,22 +223,10 @@ export default function PowerSplitHub() {
         </div>
       )}
 
-      {accessorySettingsOpen && openBlockDetail && (
-        <AccessorySettingsSheet
-          block={openBlockDetail}
-          exercises={exercises}
-          onClose={() => setAccessorySettingsOpen(false)}
-          onSave={async (names) => {
-            const updated = await setPowerSplitHeldAccessories(openBlockDetail.id, names, currentWeekInfo?.weekNumber ?? 1);
-            setOpenBlockDetail(updated);
-            setAccessorySettingsOpen(false);
-          }}
-        />
-      )}
-
       {showSetup && (
         <SetupForm
           prefill={prefill}
+          prefillOverrides={prefillOverrides}
           onCancel={() => setShowSetup(false)}
           onCreated={(id) => navigate(`/workout/power-split/${id}`)}
         />
@@ -259,12 +235,27 @@ export default function PowerSplitHub() {
   );
 }
 
+function OnboardingPoint({ icon, text }: { icon: ReactNode; text: string }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)", color: "var(--neon)" }}>
+        {icon}
+      </span>
+      <p className="text-xs leading-relaxed flex-1" style={{ color: "var(--color-neutral-400)" }}>
+        {text}
+      </p>
+    </div>
+  );
+}
+
 function SetupForm({
   prefill,
+  prefillOverrides,
   onCancel,
   onCreated,
 }: {
   prefill: PrefillMaxes | null;
+  prefillOverrides: PsOverride[] | null;
   onCancel: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -285,6 +276,7 @@ function SetupForm({
       const block = await createPowerSplitBlock({
         plates: { unit: "kg", barKg, smallestPlateKg, dumbbellStepKg, cableStepKg },
         maxesKg: maxes,
+        overrides: prefillOverrides ?? undefined,
       });
       onCreated(block.id);
     } catch (e) {
@@ -355,6 +347,13 @@ function SetupForm({
           ))}
         </div>
       </div>
+
+      {prefillOverrides && prefillOverrides.length > 0 && (
+        <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+          {prefillOverrides.length} accessory weight adjustment{prefillOverrides.length === 1 ? "" : "s"} from your last block's close-out
+          feedback will carry over to this one.
+        </p>
+      )}
 
       {error && (
         <p className="text-sm" style={{ color: "var(--danger)" }}>

@@ -12,7 +12,7 @@ import {
   PlateSettings,
   removeLastExtensionWeek,
 } from "@gym-tracker/shared";
-import { materializeWeeks, parseHeldAccessories, parseLockedWeeks, parseMaxes, parseOverrides, parsePlates, PowerSplitBlockRow, toClientBlock } from "../lib/powerSplit";
+import { materializeWeeks, parseLockedWeeks, parseMaxes, parseOverrides, parsePlates, PowerSplitBlockRow, toClientBlock } from "../lib/powerSplit";
 
 export const powerSplitRouter = Router();
 
@@ -88,10 +88,15 @@ powerSplitRouter.delete(
 powerSplitRouter.post(
   "/blocks",
   asyncHandler(async (req, res) => {
-    const { plates, maxesKg, bumps } = req.body as {
+    const { plates, maxesKg, bumps, overrides: seedOverrides } = req.body as {
       plates: { unit: "kg" | "lb"; barKg: number; smallestPlateKg: number; dumbbellStepKg: number; cableStepKg: number };
       maxesKg: { bench: number; squat: number; deadlift: number; ohp: number };
       bumps?: BumpSettings;
+      // Seeds the new block with starting overrides — used for the
+      // accessory/bodybuilding "too easy / too hard" feedback collected when
+      // closing the previous block, carried forward as whole-block,
+      // from-week-1 overrides so this block starts at the adjusted weight.
+      overrides?: Override[];
     };
 
     const fieldErrors: Record<string, string> = {};
@@ -117,10 +122,12 @@ powerSplitRouter.post(
       ohpHalf: Math.round(maxesKg.ohp * 2),
     };
     const bumpSettings = bumps ?? DEFAULT_BUMPS;
+    const overrides = Array.isArray(seedOverrides) ? seedOverrides : [];
 
-    // Validates the inputs actually generate before writing anything
-    // (atomic — nothing is written on a thrown error here).
-    generateBlock({ plates: plateSettings, maxes, overrides: [] });
+    // Validates the inputs (including any seeded overrides) actually
+    // generate before writing anything (atomic — nothing is written on a
+    // thrown error here).
+    generateBlock({ plates: plateSettings, maxes, overrides });
 
     const lastBlock = await prisma.powerSplitBlock.findFirst({ where: { userId: req.user!.id }, orderBy: { blockNumber: "desc" } });
     const blockNumber = (lastBlock?.blockNumber ?? 0) + 1;
@@ -132,14 +139,10 @@ powerSplitRouter.post(
         plates: JSON.stringify(plateSettings),
         maxes: JSON.stringify(maxes),
         bumps: JSON.stringify(bumpSettings),
-        // "Hold this accessory's weight" is a lifter preference about THAT
-        // exercise, not a one-block setting — carries forward from the
-        // previous block so it doesn't need to be re-set every time a new
-        // block is generated.
-        heldAccessories: lastBlock?.heldAccessories ?? "[]",
+        overrides: JSON.stringify(overrides),
       },
     });
-    await audit(row.id, "generate", { maxes, plates: plateSettings });
+    await audit(row.id, "generate", { maxes, plates: plateSettings, overrides });
     res.status(201).json(toClientBlock(row as PowerSplitBlockRow));
   })
 );
@@ -258,40 +261,6 @@ powerSplitRouter.post(
   })
 );
 
-// POST /api/power-split/blocks/:id/held-accessories — sets the full list of
-// accessory exercise names the lifter wants frozen, each pinned to the week
-// they were currently viewing when they turned it on (`currentWeek`) — the
-// freeze starts from there (including the rest of weeks 2-4), never
-// retroactively from week 1. Toggling the same name back on later re-pins it
-// to whatever week is current at that time; untouched already-held names
-// keep their original sinceWeek.
-powerSplitRouter.post(
-  "/blocks/:id/held-accessories",
-  asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
-    if (!row) return res.status(404).json({ error: "Block not found" });
-
-    const { heldAccessoryNames, currentWeek } = req.body as { heldAccessoryNames: unknown; currentWeek: unknown };
-    if (!Array.isArray(heldAccessoryNames) || !heldAccessoryNames.every((n) => typeof n === "string")) {
-      return res.status(400).json({ error: "heldAccessoryNames must be a string array" });
-    }
-    if (typeof currentWeek !== "number" || currentWeek <= 0) {
-      return res.status(400).json({ error: "currentWeek is required" });
-    }
-
-    const from = parseHeldAccessories(row);
-    const existingByName = new Map(from.map((h) => [h.name, h.sinceWeek]));
-    const to = heldAccessoryNames.map((name) => ({ name, sinceWeek: existingByName.get(name) ?? currentWeek }));
-
-    const updated = await prisma.powerSplitBlock.update({
-      where: { id: row.id, version: row.version },
-      data: { heldAccessories: JSON.stringify(to), version: { increment: 1 } },
-    });
-    await audit(row.id, "heldAccessories", { from, to });
-    res.json(toClientBlock(updated as PowerSplitBlockRow));
-  })
-);
-
 // POST /api/power-split/blocks/:id/plate-change — recalculates every
 // unlocked week; overrides that become unloadable snap to the nearest
 // loadable weight (flagged in the response's `snappedOverrides`).
@@ -388,8 +357,6 @@ powerSplitRouter.post(
       data.overrides = JSON.stringify(overrides);
     } else if (last.action === "plateChange") {
       data.plates = JSON.stringify(payload.from);
-    } else if (last.action === "heldAccessories") {
-      data.heldAccessories = JSON.stringify(payload.from);
     } else if (last.action === "closeBlock") {
       data.closedAt = null;
       await prisma.powerSplitBlockHistory.deleteMany({ where: { blockId: row.id } });
@@ -425,8 +392,6 @@ powerSplitRouter.post(
       data.overrides = JSON.stringify(overrides);
     } else if (lastUndone.action === "plateChange") {
       data.plates = JSON.stringify(payload.to);
-    } else if (lastUndone.action === "heldAccessories") {
-      data.heldAccessories = JSON.stringify(payload.to);
     } else if (lastUndone.action === "closeBlock") {
       data.closedAt = new Date();
       await prisma.powerSplitBlockHistory.create({

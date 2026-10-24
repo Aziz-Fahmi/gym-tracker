@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, GearSix, ListChecks, Lock, Moon, Percent, Sliders, Trash, TrendUp } from "@phosphor-icons/react";
-import type { Exercise } from "@gym-tracker/shared";
+import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, ListChecks, Lock, Moon, Percent, Sliders, Trash, TrendUp } from "@phosphor-icons/react";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import {
@@ -23,8 +22,7 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
-import { AccessorySettingsSheet } from "./PowerSplitBlock";
-import { deletePowerSplitBlock, getExercises, getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock, setPowerSplitHeldAccessories } from "../api";
+import { deletePowerSplitBlock, getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock } from "../api";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 
@@ -130,21 +128,8 @@ export default function PowerSplitSheet() {
   const [hideBodybuilding, setHideBodybuilding] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideBodybuilding, false);
   const [hideTM, setHideTM] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideTM, false);
   const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [accessorySettingsOpen, setAccessorySettingsOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { confirm, dialog } = useConfirm();
-
-  useEffect(() => {
-    getExercises().then(setExercises).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    document.body.style.overflow = accessorySettingsOpen ? "hidden" : "";
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [accessorySettingsOpen]);
 
   useEffect(() => {
     if (!id) return;
@@ -224,9 +209,6 @@ export default function PowerSplitSheet() {
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Block #{block.blockNumber}
         </div>
-        <button onClick={() => setAccessorySettingsOpen(true)} aria-label="Accessory weight settings" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
-          <GearSix size={17} />
-        </button>
         <DropdownMenu
           items={[
             {
@@ -553,18 +535,6 @@ export default function PowerSplitSheet() {
         ))}
       </div>
       {dialog}
-      {accessorySettingsOpen && (
-        <AccessorySettingsSheet
-          block={block}
-          exercises={exercises}
-          onClose={() => setAccessorySettingsOpen(false)}
-          onSave={async (names) => {
-            const updated = await setPowerSplitHeldAccessories(blockId, names, weekNumber ?? 1);
-            setBlock(updated);
-            setAccessorySettingsOpen(false);
-          }}
-        />
-      )}
     </div>
   );
 }

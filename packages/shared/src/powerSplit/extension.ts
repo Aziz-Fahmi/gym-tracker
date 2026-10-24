@@ -2,7 +2,7 @@ import { barbellIncrementHalf, isCoarsePlates, DayId, ExerciseBlock, LiftId, Pla
 import { formatKg } from "./units";
 import { recomputeDerived, warmupGroups } from "./engine";
 import { accessoryWarmup } from "./warmups";
-import { ACCESSORIES, stepAccessoryGroups } from "./accessories";
+import { ACCESSORIES, holdAccessoryGroups } from "./accessories";
 
 const TOP_LIKE: SetGroupKey[] = ["work", "top", "ramp2"];
 const BACKOFF_LIKE: SetGroupKey[] = ["backoff", "ramp1"];
@@ -96,10 +96,10 @@ export function buildExtensionWeek(weeks: Week[], inputs: ExtensionInputs): Week
         const spec = ACCESSORIES.find((a) => a.exerciseName === ex.exerciseName && a.dayId === ex.dayId);
         if (!spec) return ex; // shouldn't happen; fail open rather than throw mid-generation
         const prevWorking = ex.groups.filter((g) => !g.isWarmup);
-        // Holds are applied as a post-process over the whole block
-        // (applyAccessoryHolds in accessories.ts), not here — this always
-        // steps normally, same as every other accessory.
-        const newWorking = stepAccessoryGroups(prevWorking, spec, inputs.plates.dumbbellStepHalf, inputs.plates.cableStepHalf);
+        // Accessory/bodybuilding weight never moves within a block, extension
+        // weeks included — only the lifter's close-out feedback changes it,
+        // for the next block.
+        const newWorking = holdAccessoryGroups(prevWorking);
         const incrementHalfForWarmup = spec.stepKind === "dumbbell" ? inputs.plates.dumbbellStepHalf : spec.stepKind === "cableMachine" ? inputs.plates.cableStepHalf : 1;
         const wuHalf = accessoryWarmup(newWorking[0]?.weightHalf ?? null, incrementHalfForWarmup);
         const wuGroups: SetGroup[] = wuHalf != null ? [{ ...newWorking[0], sets: 1, weightHalf: wuHalf, isWarmup: true, prescribedRir: null, estimatedRir: null, calcChain: `~50% of first working load → ${formatKg(wuHalf)} kg` }] : [];

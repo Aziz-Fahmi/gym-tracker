@@ -7,12 +7,10 @@
 // every GET without a cache.
 import {
   addExtensionWeek,
-  applyAccessoryHolds,
   applyOverrides,
   Block as EngineBlock,
   BumpSettings,
   generateBlock,
-  HeldAccessory,
   Maxes,
   Override,
   PlateSettings,
@@ -30,7 +28,6 @@ export interface PowerSplitBlockRow {
   extensionWeeksTaken: number;
   overrides: string;
   lockedWeekNumbers: string;
-  heldAccessories: string;
   version: number;
   startedAt: Date;
   closedAt: Date | null;
@@ -51,13 +48,11 @@ export function materializeWeeks(row: PowerSplitBlockRow): Week[] {
   const maxes: Maxes = JSON.parse(row.maxes);
   const overrides: Override[] = JSON.parse(row.overrides);
   const lockedWeekNumbers: number[] = JSON.parse(row.lockedWeekNumbers);
-  const heldAccessories: HeldAccessory[] = parseHeldAccessories(row);
 
   let weeks = generateBlock({ plates, maxes, overrides: [] }).weeks;
   for (let i = 0; i < row.extensionWeeksTaken; i++) {
     weeks = addExtensionWeek(weeks, { plates, maxes });
   }
-  weeks = applyAccessoryHolds(weeks, heldAccessories);
   weeks = weeks.map((w) => (lockedWeekNumbers.includes(w.weekNumber) ? { ...w, locked: true } : w));
   weeks = applyOverrides(weeks, overrides, maxHalfForLift(maxes));
   return weeks;
@@ -78,9 +73,6 @@ export function parseOverrides(row: PowerSplitBlockRow): Override[] {
 export function parseLockedWeeks(row: PowerSplitBlockRow): number[] {
   return JSON.parse(row.lockedWeekNumbers);
 }
-export function parseHeldAccessories(row: PowerSplitBlockRow): HeldAccessory[] {
-  return JSON.parse(row.heldAccessories);
-}
 
 export function toClientBlock(row: PowerSplitBlockRow) {
   return {
@@ -94,7 +86,6 @@ export function toClientBlock(row: PowerSplitBlockRow) {
     extensionWeeksTaken: row.extensionWeeksTaken,
     overrides: parseOverrides(row),
     lockedWeekNumbers: parseLockedWeeks(row),
-    heldAccessories: parseHeldAccessories(row),
     version: row.version,
     startedAt: row.startedAt,
     closedAt: row.closedAt,

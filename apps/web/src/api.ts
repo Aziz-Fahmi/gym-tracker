@@ -1394,10 +1394,6 @@ export interface PsOverride {
   includeDeload?: boolean;
   createdAt: string;
 }
-export interface PsHeldAccessory {
-  name: string;
-  sinceWeek: number;
-}
 export interface PsBlock {
   id: string;
   blockNumber: number;
@@ -1409,7 +1405,6 @@ export interface PsBlock {
   extensionWeeksTaken: number;
   overrides: PsOverride[];
   lockedWeekNumbers: number[];
-  heldAccessories: PsHeldAccessory[];
   version: number;
   startedAt: string;
   closedAt: string | null;
@@ -1445,13 +1440,15 @@ export const createPowerSplitBlock = (body: {
   plates: { unit: "kg" | "lb"; barKg: number; smallestPlateKg: number; dumbbellStepKg: number; cableStepKg: number };
   maxesKg: { bench: number; squat: number; deadlift: number; ohp: number };
   bumps?: PsBumpSettings;
+  // Seeds the new block with starting overrides — e.g. the accessory/
+  // bodybuilding "too easy/too hard" feedback collected when closing the
+  // previous block (see CloseSheet in PowerSplitBlock.tsx).
+  overrides?: PsOverride[];
 }) => request<PsBlock>("/power-split/blocks", { method: "POST", body: JSON.stringify(body) });
 export const addPowerSplitWeek = (id: string, expectedVersion?: number) =>
   request<PsBlock>(`/power-split/blocks/${id}/add-week`, { method: "POST", body: JSON.stringify({ expectedVersion }) });
 export const removePowerSplitWeek = (id: string) =>
   request<PsBlock>(`/power-split/blocks/${id}/remove-week`, { method: "POST" });
-export const setPowerSplitHeldAccessories = (id: string, heldAccessoryNames: string[], currentWeek: number) =>
-  request<PsBlock>(`/power-split/blocks/${id}/held-accessories`, { method: "POST", body: JSON.stringify({ heldAccessoryNames, currentWeek }) });
 export const editPowerSplitSet = (
   id: string,
   body: {

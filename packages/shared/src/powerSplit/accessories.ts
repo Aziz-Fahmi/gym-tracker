@@ -148,8 +148,13 @@ function stepHalfFor(kind: AccessoryStepKind, dumbbellStepHalf: number, cableSte
 }
 
 export function buildAccessoryWaveWeek(spec: AccessorySpec, weekIndex: number, weekNumber: number, dumbbellStepHalf: number, cableStepHalf: number): SetGroup[] {
-  const loads = spec.weekLoadsKg[weekIndex];
-  const repsThisWeek = spec.repsPerWeek?.[weekIndex] ?? spec.reps;
+  // Accessory/bodybuilding weight never moves within a block — the only
+  // progression happens between blocks, decided by the lifter's close-out
+  // feedback (see ROLE_LEGEND/CloseSheet). `weekIndex` is still threaded
+  // through for RIR tightening below, but load/reps always read week 1's
+  // row of the table, regardless of which week this actually is.
+  const loads = spec.weekLoadsKg[0];
+  const repsThisWeek = spec.repsPerWeek?.[0] ?? spec.reps;
   const nSets = spec.reps.length;
   const incrementHalf = stepHalfFor(spec.stepKind, dumbbellStepHalf, cableStepHalf);
   return Array.from({ length: nSets }, (_, setIdx) => {
@@ -201,82 +206,10 @@ export function buildAccessoryDeload(spec: AccessorySpec, dumbbellStepHalf: numb
   });
 }
 
-// Extension week: previous final load + this exercise's step. Bodyweight
-// reps/seconds types progress by +1 rep / +15s until their cap, then switch
-// to the capped load step instead of holding.
-export function stepAccessoryGroups(prevGroups: SetGroup[], spec: AccessorySpec, dumbbellStepHalf: number, cableStepHalf: number): SetGroup[] {
-  const incrementHalf = stepHalfFor(spec.stepKind, dumbbellStepHalf, cableStepHalf);
-  return prevGroups.map((g, idx) => {
-    if (spec.stepKind === "bodyweightReps" || spec.stepKind === "bodyweightSeconds") {
-      const cap = spec.cap!;
-      if (g.weightHalf > 0 || g.reps >= cap.atValue) {
-        // Already past the cap (or already carrying load) — keep stepping by load.
-        const loadStepHalf = kgToHalf(cap.thenStepKg);
-        return { ...g, weightHalf: g.weightHalf + loadStepHalf, calcChain: `previous ${g.weightHalf / 2}kg load + step ${cap.thenStepKg}kg` };
-      }
-      const nextReps = Math.min(cap.atValue, g.reps + (spec.stepKind === "bodyweightSeconds" ? 15 : 1));
-      return { ...g, reps: nextReps, calcChain: `previous ${g.reps} + step → ${nextReps}` };
-    }
-    const step = idx === prevGroups.length - 1 || spec.stepKind !== "bodyweightLoad" ? incrementHalf : incrementHalf;
-    // Weighted-bodyweight exercises whose week-1 table already fixes a set at
-    // 0 (pure bodyweight, no added load) stay at 0 forever — that set was
-    // never a loaded line to begin with (e.g. Weighted Pull-Up's 3rd set).
-    if (spec.stepKind === "bodyweightLoad" && g.weightHalf === 0 && spec.weekLoadsKg.every((wk) => wk && wk[idx] === 0)) {
-      return { ...g, calcChain: "bodyweight only, no added load" };
-    }
-    const newWeight = g.weightHalf + step;
-    return { ...g, weightHalf: newWeight, calcChain: `previous ${g.weightHalf / 2}kg + step ${step / 2}kg = ${newWeight / 2}kg` };
-  });
-}
-
-export interface HeldAccessory {
-  name: string;
-  // Week number whose weight this accessory is frozen at — every later
-  // non-deload week (whether a wave week 2-4 or an extension week) is
-  // overwritten with that week's working weight/reps instead of following
-  // its own literal table or step. A lifter can start holding mid-block, so
-  // this is "since this week", not "since week 1".
-  sinceWeek: number;
-}
-
-// Post-processes already-generated weeks (wave + extension) to freeze held
-// accessories from their `sinceWeek` onward. Deliberately NOT folded into
-// generateBlock/buildExtensionWeek — those stay pure functions of the
-// literal table, and this is a separate, optional overlay applied by the
-// server after the fact, so the 70+ existing engine tests (which never pass
-// a hold list) are unaffected.
-export function applyAccessoryHolds(weeks: Week[], held: HeldAccessory[]): Week[] {
-  if (held.length === 0) return weeks;
-  const sinceWeekByName = new Map(held.map((h) => [h.name, h.sinceWeek]));
-  return weeks.map((week) => {
-    if (week.type === "deload") return week; // deload keeps its own 75%-of-week1 rule regardless of hold
-    let changedAnyDay = false;
-    const days = {} as Record<DayId, ExerciseBlock[]>;
-    for (const dayId of [1, 2, 3, 4] as DayId[]) {
-      days[dayId] = week.days[dayId].map((ex): ExerciseBlock => {
-        if (ex.lineId !== null) return ex; // only accessories can be held
-        const sinceWeek = sinceWeekByName.get(ex.exerciseName);
-        if (sinceWeek == null || week.weekNumber <= sinceWeek) return ex;
-        const sourceWeek = weeks.find((w) => w.weekNumber === sinceWeek);
-        const sourceEx = sourceWeek?.days[dayId].find((e) => e.exerciseName === ex.exerciseName && e.lineId === null);
-        const sourceWorking = sourceEx?.groups.filter((g) => !g.isWarmup);
-        if (!sourceWorking) return ex;
-        changedAnyDay = true;
-        const warmups = ex.groups.filter((g) => g.isWarmup);
-        const working = ex.groups.filter((g) => !g.isWarmup).map((g, idx): SetGroup => {
-          const src = sourceWorking[idx];
-          if (!src) return g;
-          return {
-            ...g,
-            weightHalf: src.weightHalf,
-            reps: src.reps,
-            flatNote: `held at week ${sinceWeek}'s weight — not incrementing (your setting)`,
-            calcChain: `held since week ${sinceWeek}: ${src.weightHalf / 2} kg`,
-          };
-        });
-        return { ...ex, groups: [...warmups, ...working] };
-      });
-    }
-    return changedAnyDay ? { ...week, days } : week;
-  });
+// Extension week: accessory/bodybuilding weight stays flat (same as every
+// other week in the block — see buildAccessoryWaveWeek above). Only the
+// calcChain note changes to make that explicit; bodyweight reps/seconds
+// types also hold at their week-1 count rather than continuing to climb.
+export function holdAccessoryGroups(prevGroups: SetGroup[]): SetGroup[] {
+  return prevGroups.map((g) => ({ ...g, calcChain: `held flat for this block → ${g.weightHalf / 2} kg` }));
 }

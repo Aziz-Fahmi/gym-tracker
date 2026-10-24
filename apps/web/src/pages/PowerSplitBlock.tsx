@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, FileText, GearSix, Lock, Moon, Plus, Minus, Sliders, Trash, TrendUp, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, FileText, Lock, Moon, Plus, Minus, Sliders, Trash, TrendUp, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
@@ -23,10 +23,10 @@ import {
   PsExerciseBlock,
   PsLiftId,
   PsLiftSummary,
+  PsOverride,
   PsSetGroup,
   redoPowerSplit,
   removePowerSplitWeek,
-  setPowerSplitHeldAccessories,
   undoPowerSplit,
 } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
@@ -55,7 +55,6 @@ export default function PowerSplitBlockPage() {
   const [dayId, setDayId] = useState<PsDayId>(1);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [closing, setClosing] = useState(false);
-  const [accessorySettingsOpen, setAccessorySettingsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
   const [exercises, setExercises] = useState<Exercise[]>([]);
@@ -101,12 +100,12 @@ export default function PowerSplitBlockPage() {
   // behind it keep scrolling on a touch drag — same idea as MuscleRecovery's
   // pinch-zoom lock, just gated on "is any sheet open" instead of "is zoomed".
   useEffect(() => {
-    const anySheetOpen = !!editTarget || closing || accessorySettingsOpen;
+    const anySheetOpen = !!editTarget || closing;
     document.body.style.overflow = anySheetOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
-  }, [editTarget, closing, accessorySettingsOpen]);
+  }, [editTarget, closing]);
 
   const week = useMemo(() => block?.weeks.find((w) => w.weekNumber === weekNumber) ?? null, [block, weekNumber]);
 
@@ -204,9 +203,6 @@ export default function PowerSplitBlockPage() {
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Block #{block.blockNumber}
         </div>
-        <button onClick={() => setAccessorySettingsOpen(true)} aria-label="Accessory weight settings" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
-          <GearSix size={17} />
-        </button>
         {!isClosed && (
           <>
             <button onClick={handleUndo} disabled={busy} aria-label="Undo" className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30" style={{ color: "var(--color-neutral-400)" }}>
@@ -403,7 +399,7 @@ export default function PowerSplitBlockPage() {
         <CloseSheet
           block={block}
           onClose={() => setClosing(false)}
-          onConfirm={async (summaries) => {
+          onConfirm={async (summaries, accessoryOverrides) => {
             await refresh(() => closePowerSplitBlock(blockId, summaries));
             setClosing(false);
             const suggestedMaxes = {
@@ -412,22 +408,11 @@ export default function PowerSplitBlockPage() {
               deadlift: halfToKg(summaries.find((s) => s.lift === "deadlift")!.newMaxHalf),
               ohp: halfToKg(summaries.find((s) => s.lift === "ohp")!.newMaxHalf),
             };
-            navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes } });
+            navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides } });
           }}
         />
       )}
 
-      {accessorySettingsOpen && (
-        <AccessorySettingsSheet
-          block={block}
-          exercises={exercises}
-          onClose={() => setAccessorySettingsOpen(false)}
-          onSave={async (names) => {
-            await refresh(() => setPowerSplitHeldAccessories(blockId, names, week?.weekNumber ?? 1));
-            setAccessorySettingsOpen(false);
-          }}
-        />
-      )}
       {dialog}
     </div>
   );
@@ -649,7 +634,45 @@ function firstWeekPercentFor(block: PsBlock, lift: (typeof LIFTS)[number]): numb
   return group?.targetPercent ?? 70;
 }
 
-function CloseSheet({ block, onClose, onConfirm }: { block: PsBlock; onClose: () => void; onConfirm: (summaries: PsLiftSummary[]) => Promise<void> }) {
+interface AccessoryFeedbackCandidate {
+  name: string;
+  deltaHalf: number; // this exercise's own week-1→week-2 table step, reused as "one notch"
+}
+
+// Accessory/bodybuilding weight never moves during a block (it's frozen —
+// see powerSplitDisplay.ts/buildAccessoryWaveWeek) — this is the only place
+// it can move at all: a 3-way call per exercise at close time, turned into
+// whole-block overrides seeded into the next block at creation.
+function accessoryFeedbackCandidates(block: PsBlock): AccessoryFeedbackCandidate[] {
+  const week1 = block.weeks.find((w) => w.weekNumber === 1);
+  const week2 = block.weeks.find((w) => w.weekNumber === 2);
+  if (!week1) return [];
+  const seen = new Set<string>();
+  const list: AccessoryFeedbackCandidate[] = [];
+  for (const dayId of [1, 2, 3, 4] as PsDayId[]) {
+    for (const ex of week1.days[dayId] ?? []) {
+      const role = roleForExercise(ex);
+      if (role !== "Accessory" && role !== "Bodybuilding") continue;
+      if (seen.has(ex.exerciseName)) continue;
+      seen.add(ex.exerciseName);
+      const ex2 = week2?.days[dayId]?.find((e) => e.exerciseName === ex.exerciseName && e.lineId === null);
+      const g1 = ex.groups.find((g) => !g.isWarmup);
+      const g2 = ex2?.groups.find((g) => !g.isWarmup);
+      list.push({ name: ex.exerciseName, deltaHalf: g1 && g2 ? g2.weightHalf - g1.weightHalf : 0 });
+    }
+  }
+  return list;
+}
+
+function CloseSheet({
+  block,
+  onClose,
+  onConfirm,
+}: {
+  block: PsBlock;
+  onClose: () => void;
+  onConfirm: (summaries: PsLiftSummary[], accessoryOverrides: PsOverride[]) => Promise<void>;
+}) {
   const incrementHalf = barbellIncrementHalf(block.plates);
   const [decisions, setDecisions] = useState<Record<PsLiftId, "clean" | "grind" | "missed">>({ bench: "clean", squat: "clean", deadlift: "clean", ohp: "clean" });
   const [topSets, setTopSets] = useState<Record<PsLiftId, { weightKg: number; reps: number; rir: number | null }>>({
@@ -660,6 +683,9 @@ function CloseSheet({ block, onClose, onConfirm }: { block: PsBlock; onClose: ()
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const accessoryCandidates = useMemo(() => accessoryFeedbackCandidates(block), [block]);
+  const [accessoryFeedback, setAccessoryFeedback] = useState<Record<string, "easier" | "same" | "harder">>({});
 
   const maxHalf = (lift: PsLiftId) =>
     lift === "bench" ? block.maxes.benchHalf : lift === "squat" ? block.maxes.squatHalf : lift === "deadlift" ? block.maxes.deadliftHalf : block.maxes.ohpHalf;
@@ -676,11 +702,28 @@ function CloseSheet({ block, onClose, onConfirm }: { block: PsBlock; onClose: ()
     return { lift: lift.key, decision, oldMaxHalf, newMaxHalf: decision === "clean" ? newMaxHalf : oldMaxHalf, e1rmHalf, warning: decision === "clean" ? warning : false };
   });
 
+  function buildAccessoryOverrides(): PsOverride[] {
+    const now = new Date().toISOString();
+    return accessoryCandidates
+      .filter((c) => c.deltaHalf !== 0 && (accessoryFeedback[c.name] ?? "same") !== "same")
+      .map((c) => ({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        exerciseName: c.name,
+        lineId: null,
+        setGroup: "all groups",
+        fromWeek: 1,
+        deltaHalf: accessoryFeedback[c.name] === "easier" ? c.deltaHalf : -c.deltaHalf,
+        scope: "whole-block",
+        includeDeload: true,
+        createdAt: now,
+      }));
+  }
+
   async function handleConfirm() {
     setSaving(true);
     setErr(null);
     try {
-      await onConfirm(summaries);
+      await onConfirm(summaries, buildAccessoryOverrides());
     } catch (e) {
       setErr((e as Error).message);
       setSaving(false);
@@ -744,6 +787,43 @@ function CloseSheet({ block, onClose, onConfirm }: { block: PsBlock; onClose: ()
           );
         })}
 
+        {accessoryCandidates.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              Accessories and bodybuilding never moved during this block. For each one, how did it feel? This decides the starting weight next
+              block, not this one.
+            </p>
+            {accessoryCandidates.map((c) => {
+              const feedback = accessoryFeedback[c.name] ?? "same";
+              return (
+                <div key={c.name} className="rounded-2xl p-3 flex items-center gap-2" style={{ background: "var(--color-neutral-900)" }}>
+                  <span className="flex-1 text-sm font-medium min-w-0 truncate">{c.name}</span>
+                  <div className="flex gap-1.5 shrink-0">
+                    {([
+                      ["easier", "Too easy"],
+                      ["same", "Just right"],
+                      ["harder", "Too hard"],
+                    ] as const).map(([val, label]) => (
+                      <button
+                        key={val}
+                        onClick={() => setAccessoryFeedback((prev) => ({ ...prev, [c.name]: val }))}
+                        className="h-8 px-2.5 rounded-full text-[11px] font-semibold whitespace-nowrap"
+                        style={{
+                          border: `1px solid ${feedback === val ? "var(--neon)" : "var(--color-neutral-700)"}`,
+                          background: feedback === val ? "var(--neon)" : "transparent",
+                          color: feedback === val ? "#0a0a0a" : "var(--color-text)",
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {err && (
           <p className="text-sm" style={{ color: "var(--danger)" }}>
             {err}
@@ -779,136 +859,3 @@ function MiniNumberField({ label, value, onChange, step = 0.5 }: { label: string
   );
 }
 
-// Lets the lifter opt specific accessories out of the "Add week" weight
-// increment (e.g. an elbow that doesn't want the curl going up every week) —
-// the accessory still appears every week at whatever weight it's already at,
-// just never steps further. Only affects extension weeks; weeks 1-4 and the
-// deload follow the spec's fixed per-week table regardless.
-export function AccessorySettingsSheet({
-  block,
-  exercises,
-  onClose,
-  onSave,
-}: {
-  block: PsBlock;
-  exercises: Exercise[];
-  onClose: () => void;
-  onSave: (heldAccessoryNames: string[]) => Promise<void>;
-}) {
-  const accessoryNames = useMemo(() => {
-    const seen = new Set<string>();
-    const names: string[] = [];
-    const week1 = block.weeks?.[0];
-    if (!week1) return names;
-    for (const dayId of [1, 2, 3, 4] as PsDayId[]) {
-      for (const ex of week1.days?.[dayId] ?? []) {
-        if (ex.lineId === null && !seen.has(ex.exerciseName)) {
-          seen.add(ex.exerciseName);
-          names.push(ex.exerciseName);
-        }
-      }
-    }
-    return names;
-  }, [block]);
-
-  const [held, setHeld] = useState<Set<string>>(new Set((block.heldAccessories ?? []).map((h) => h.name)));
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const allHeld = accessoryNames.length > 0 && accessoryNames.every((n) => held.has(n));
-
-  function toggle(name: string) {
-    setHeld((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-  }
-
-  function toggleAll() {
-    setHeld(allHeld ? new Set() : new Set(accessoryNames));
-  }
-
-  async function handleSave() {
-    setSaving(true);
-    setErr(null);
-    try {
-      await onSave([...held]);
-    } catch (e) {
-      setErr((e as Error).message);
-      setSaving(false);
-    }
-  }
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={onClose}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg mx-auto flex flex-col max-h-[85vh] animate-gt-sheet"
-        style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}
-      >
-        <div className="flex flex-col gap-3 p-4 pb-2 shrink-0">
-          <div className="w-9 h-1 rounded-full mx-auto mb-1" style={{ background: "var(--color-neutral-700)" }} />
-          <div className="flex items-center gap-2">
-            <span className="flex-1 text-base font-semibold">Accessory weight settings</span>
-            <button onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
-              <X size={14} />
-            </button>
-          </div>
-          <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-            Turn this on for any accessory you don't want getting heavier. It freezes at this week's weight from now on (including the rest of this block and any added weeks). Never affects the deload.
-          </p>
-
-          <button onClick={toggleAll} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-left" style={{ background: "var(--color-neutral-900)" }}>
-            <span className="flex-1 text-sm font-semibold">{allHeld ? "Release all" : "Hold all"}</span>
-            <ToggleSwitch on={allHeld} />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-4 flex flex-col gap-1.5">
-          {accessoryNames.map((name) => {
-            const isHeld = held.has(name);
-            const image = exercises.find((e) => e.name === name);
-            return (
-              <button
-                key={name}
-                onClick={() => toggle(name)}
-                className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-left"
-                style={{ background: "var(--color-neutral-900)" }}
-              >
-                <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
-                  <EntityImage name={name} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
-                </span>
-                <span className="flex-1 text-sm font-medium">{name}</span>
-                <ToggleSwitch on={isHeld} />
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Sticky footer — stays visible at the bottom of the sheet
-            regardless of scroll position in the list above, instead of
-            requiring a scroll-to-bottom to find Save. */}
-        <div className="flex flex-col gap-2 p-4 pt-2 shrink-0" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
-          {err && (
-            <p className="text-sm" style={{ color: "var(--danger)" }}>
-              {err}
-            </p>
-          )}
-          <button onClick={handleSave} disabled={saving} className="btn-primary h-12 text-[15px] disabled:opacity-40">
-            {saving ? "Saving..." : "Save"}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body
-  );
-}
-
-function ToggleSwitch({ on }: { on: boolean }) {
-  return (
-    <span className="shrink-0 w-10 h-6 rounded-full relative transition-colors" style={{ background: on ? "var(--neon)" : "var(--color-neutral-700)" }}>
-      <span className="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-transform" style={{ transform: on ? "translateX(18px)" : "translateX(2px)" }} />
-    </span>
-  );
-}
