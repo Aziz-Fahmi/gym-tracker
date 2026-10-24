@@ -35,6 +35,7 @@ const ProgramGenerator = lazy(() => import("./pages/ProgramGenerator"));
 const BlockBuilder = lazy(() => import("./pages/BlockBuilder"));
 const PowerSplitHub = lazy(() => import("./pages/PowerSplitHub"));
 const PowerSplitBlockPage = lazy(() => import("./pages/PowerSplitBlock"));
+const PowerSplitSheet = lazy(() => import("./pages/PowerSplitSheet"));
 const WorkoutBuilderPage = lazy(() => import("./pages/WorkoutBuilderPage"));
 const Profile = lazy(() => import("./pages/Profile"));
 const Progress = lazy(() => import("./pages/Progress"));
@@ -133,6 +134,7 @@ export default function App() {
         <Route path="/workout/block" element={<BlockBuilder />} />
         <Route path="/workout/power-split" element={<PowerSplitHub />} />
         <Route path="/workout/power-split/:id" element={<PowerSplitBlockPage />} />
+        <Route path="/workout/power-split/:id/sheet" element={<PowerSplitSheet />} />
         <Route path="/workout/routines" element={<RoutinesManage />} />
         <Route path="/workout/activities" element={<ActivitiesPicker />} />
         <Route path="/workout/library" element={<ExerciseLibraryPage />} />

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CheckCircle, GearSix, Info, Lock, Moon, Plus, Minus, Trash, TrendUp, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, Barbell, CheckCircle, FileText, GearSix, Info, Lock, Moon, Plus, Minus, Trash, TrendUp, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
@@ -183,6 +183,14 @@ export default function PowerSplitBlockPage() {
             description={`RIR means "Reps In Reserve" — how many more reps you could've done before failing. "Prescribed" is the RIR this set is programmed for; "est" is a rough estimate (it can land on an odd number like 7.9) calculated purely from how far today's weight is below your max — ignore it when it's far from 0-3, it just means the set isn't near your limit yet.`}
           />
         </div>
+        <button
+          onClick={() => navigate(`/workout/power-split/${blockId}/sheet`, { state: { weekNumber } })}
+          aria-label="View program sheet"
+          className="w-8 h-8 rounded-full flex items-center justify-center"
+          style={{ color: "var(--color-neutral-400)" }}
+        >
+          <FileText size={17} />
+        </button>
         <button onClick={() => setAccessorySettingsOpen(true)} aria-label="Accessory weight settings" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
           <GearSix size={17} />
         </button>
