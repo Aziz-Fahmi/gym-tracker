@@ -49,10 +49,12 @@ type SplitRole = "Main" | "Top" | "PracticeBench" | "Accessory" | "Bodybuilding"
 // Day 1's incline bench, Day 2's paused bench, Day 3's top set, and Day 4's
 // close-grip bench — so role can't be derived from (lift, day) alone the
 // way squat/deadlift/OHP can; it has to come from the specific line.
-const LINE_META: Record<PsLineId, { label: string; role: SplitRole }> = {
+// Note: Incline Bench (d1_incline_bench) is intentionally absent here —
+// it's treated as an Accessory, not a line, so it falls through to the
+// NAMED_ACCESSORIES check below instead of getting its own chip.
+const LINE_META: Record<string, { label: string; role: SplitRole }> = {
   d1_squat_work: { label: "Squat", role: "Main" },
   d1_bench_work: { label: "Bench", role: "Main" },
-  d1_incline_bench: { label: "Incline Bench", role: "PracticeBench" },
   d2_deadlift_work: { label: "Deadlift", role: "Main" },
   d2_paused_bench: { label: "Paused Bench", role: "PracticeBench" },
   d3_squat_top: { label: "Squat", role: "Top" },
@@ -62,7 +64,7 @@ const LINE_META: Record<PsLineId, { label: string; role: SplitRole }> = {
   d4_close_grip_bench: { label: "Close-Grip Bench", role: "PracticeBench" },
 };
 const DAY_LINE_ORDER: Record<PsDayId, PsLineId[]> = {
-  1: ["d1_squat_work", "d1_bench_work", "d1_incline_bench"],
+  1: ["d1_squat_work", "d1_bench_work"],
   2: ["d2_deadlift_work", "d2_paused_bench"],
   3: ["d3_squat_top", "d3_bench_top", "d3_ohp"],
   4: ["d4_deadlift_top", "d4_close_grip_bench"],
@@ -72,7 +74,14 @@ const DAY_LINE_ORDER: Record<PsDayId, PsLineId[]> = {
 // accessories.ts) — it never records which main lift they support. These
 // are the ones that clearly do, by name, confirmed against this block's
 // fixed exercise list; everything else liftId-less falls to Bodybuilding.
-const NAMED_ACCESSORIES = new Set(["Lever Leg Extension", "Dumbbell Bench Press", "Weighted Tricep Dips", "Lever Chest Press", "Dumbbell One Arm Bent-Over Row"]);
+const NAMED_ACCESSORIES = new Set([
+  "Lever Leg Extension",
+  "Barbell Incline Bench Press",
+  "Dumbbell Bench Press",
+  "Weighted Tricep Dips",
+  "Lever Chest Press",
+  "Dumbbell One Arm Bent-Over Row",
+]);
 
 function roleForExercise(ex: PsExerciseBlock): SplitRole {
   if (ex.lineId && LINE_META[ex.lineId]) return LINE_META[ex.lineId].role;
@@ -103,6 +112,13 @@ const ROLE_LEGEND: { role: SplitRole; label: string }[] = [
   { role: "PracticeBench", label: "Practice Bench" },
   { role: "Accessory", label: "Accessory" },
   { role: "Bodybuilding", label: "Bodybuilding" },
+];
+const ROLE_EXPLANATIONS: { role: SplitRole; text: string }[] = [
+  { role: "Main", text: "That lift's heaviest work for the week." },
+  { role: "Top", text: "A lighter top single/ramp later in the week." },
+  { role: "PracticeBench", text: "Other bench variations using the same training max without being the main or top set: Paused Bench (Day 2), Close-Grip Bench (Day 4)." },
+  { role: "Accessory", text: "Tied to a lift without driving its training max: Leg Extension for squat; Incline Bench Press, DB Bench Press, Weighted Tricep Dips and Lever Chest Press for bench; DB One-Arm Row for back." },
+  { role: "Bodybuilding", text: "Everything else — isolation and conditioning work not tied to any lift's training max." },
 ];
 
 // Equipment words that eat the most horizontal space in a narrow name
@@ -182,6 +198,18 @@ export default function PowerSplitSheet() {
   const deloadWeek = block.weeks[block.weeks.length - 1];
   const nonDeloadWeeks = block.weeks.slice(0, -1);
   const unitLabel = weightUnit === "lbs" ? "LB" : "KG";
+
+  // Accessory/Bodybuilding exercises don't get their own named chip in the
+  // split overview below (there can be several per day and they'd crowd
+  // it out) — a count bubble per day is how they stay visible there.
+  const dayCounts: Record<PsDayId, { accessory: number; bodybuilding: number }> = { 1: { accessory: 0, bodybuilding: 0 }, 2: { accessory: 0, bodybuilding: 0 }, 3: { accessory: 0, bodybuilding: 0 }, 4: { accessory: 0, bodybuilding: 0 } };
+  ([1, 2, 3, 4] as PsDayId[]).forEach((d) => {
+    for (const ex of week.days[d]) {
+      const role = roleForExercise(ex);
+      if (role === "Accessory") dayCounts[d].accessory += 1;
+      else if (role === "Bodybuilding") dayCounts[d].bodybuilding += 1;
+    }
+  });
 
   return (
     <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
@@ -316,10 +344,30 @@ export default function PowerSplitSheet() {
             <div className="flex flex-col gap-1.5">
               <span className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
                 <ListChecks size={13} weight="bold" color="var(--color-accent)" />
-                Recommended split
+                Current split
                 <ChartInfoButton
-                  title="Recommended split"
-                  description="Main is that lift's heaviest work for the week. Top is a lighter top single/ramp later in the week. Practice Bench covers the other bench variations that use the same training max without being the main or top set: Incline Bench (Day 1), Paused Bench (Day 2), Close-Grip Bench (Day 4). Accessory exercises are tied to a lift without driving its training max: Leg Extension for squat; DB Bench Press, Weighted Tricep Dips and Lever Chest Press for bench; DB One-Arm Row for back. Bodybuilding is everything else — isolation and conditioning work not tied to any lift's training max. The day tables below are tinted with these same five colors."
+                  title="Current split"
+                  description="What each colored role means — the day tables below are tinted with these same five colors."
+                  extra={
+                    <div className="flex flex-col gap-2 mt-1">
+                      {ROLE_EXPLANATIONS.map((r) => {
+                        const style = SPLIT_ROLE_STYLE[r.role];
+                        return (
+                          <div key={r.role} className="flex items-start gap-2">
+                            <span
+                              className="shrink-0 text-[10px] font-semibold px-2 py-1 rounded-full whitespace-nowrap"
+                              style={{ background: style.background, color: style.color }}
+                            >
+                              {ROLE_LEGEND.find((l) => l.role === r.role)?.label}
+                            </span>
+                            <span className="text-[12px] leading-snug" style={{ color: "var(--color-neutral-300)" }}>
+                              {r.text}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  }
                 />
               </span>
               <div className="flex flex-col gap-2">
@@ -337,6 +385,8 @@ export default function PowerSplitSheet() {
                         </span>
                       );
                     })}
+                    {dayCounts[d].accessory > 0 && <CountBubble role="Accessory" count={dayCounts[d].accessory} />}
+                    {dayCounts[d].bodybuilding > 0 && <CountBubble role="Bodybuilding" count={dayCounts[d].bodybuilding} />}
                   </div>
                 ))}
               </div>
@@ -396,6 +446,19 @@ function ControlToggle({ label, on, onClick, last }: { label: string; on: boolea
       <span className="text-[13px] font-medium">{label}</span>
       <ToggleSwitch on={on} />
     </button>
+  );
+}
+
+function CountBubble({ role, count }: { role: SplitRole; count: number }) {
+  const style = SPLIT_ROLE_STYLE[role];
+  return (
+    <span
+      className="text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center shrink-0"
+      style={{ background: style.background, color: style.color }}
+      title={`${count} ${ROLE_LEGEND.find((r) => r.role === role)?.label}`}
+    >
+      {count}
+    </span>
   );
 }
 
@@ -510,11 +573,11 @@ function DayTable({
               <th className="sticky left-0 text-left font-semibold px-1.5 py-1.5" style={{ background: "var(--color-neutral-800)", minWidth: 64, maxWidth: 64 }}>
                 Exercise
               </th>
-              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Sets</th>
-              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Reps</th>
-              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Wt ({unit})</th>
-              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">%</th>
-              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">RIR</th>
+              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Sets</th>
+              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Reps</th>
+              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Wt ({unit})</th>
+              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">%</th>
+              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">RIR</th>
             </tr>
           </thead>
           <tbody>
@@ -549,13 +612,13 @@ function DayTable({
                             </span>
                           </td>
                         )}
-                        <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.sets}</td>
-                        <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.reps}</td>
-                        <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.weightDisplay}</td>
-                        <td className="text-center px-1.5 py-1.5 text-[13px] font-semibold tabular-nums" style={{ color: "var(--color-neutral-400)" }}>
+                        <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums">{row.sets}</td>
+                        <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums">{row.reps}</td>
+                        <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums">{row.weightDisplay}</td>
+                        <td className="text-center px-1 py-1.5 text-[13px] font-semibold tabular-nums" style={{ color: "var(--color-neutral-400)" }}>
                           {row.pct != null ? `${Math.round(row.pct)}%` : "—"}
                         </td>
-                        <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
+                        <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
                           {row.rir ? `${row.rir.prescribed}${row.rir.estimated != null ? ` (${row.rir.estimated})` : ""}` : "—"}
                         </td>
                       </tr>
