@@ -34,6 +34,11 @@ export default function ExercisePickerPage() {
   const { t, tRaw } = useT();
   const returnTo = (location.state as { returnTo?: string } | null)?.returnTo ?? "/workout/builder";
   const excludeIds = (location.state as { excludeIds?: string[] } | null)?.excludeIds ?? [];
+  // Seeds the muscle-group filter when arriving fresh from the "ready
+  // muscles" workout builder — ignored once a draft exists (e.g. coming
+  // back from "View in library") so it never clobbers a filter the user
+  // already set themselves.
+  const initialMuscleGroups = (location.state as { initialMuscleGroups?: string[] } | null)?.initialMuscleGroups;
 
   const restoredDraft = loadDraft<Draft>(DRAFT_KEY);
   const [exercises, setExercises] = useState<Exercise[]>([]);
@@ -83,7 +88,7 @@ export default function ExercisePickerPage() {
     availableEquipment,
     filteredExercises,
   } = useExerciseFilters(exercises, {
-    muscleGroups: restoredDraft?.muscleGroups,
+    muscleGroups: restoredDraft?.muscleGroups ?? initialMuscleGroups,
     equipment: restoredDraft?.equipment,
     favoritesOnly: restoredDraft?.favoritesOnly,
   });

@@ -605,7 +605,7 @@ export default function WorkoutBuilderPage() {
               setPlan([]);
               setMode("plan");
               preservingRef.current = true;
-              navigate("/workout/library/pick", { state: { returnTo: "/workout/builder" } });
+              navigate("/workout/library/pick", { state: { returnTo: "/workout/builder", initialMuscleGroups: readyTags } });
             }}
             className="flex items-center gap-3.5 p-[18px] rounded-[24px] text-left animate-gt-rise"
             style={{
@@ -644,7 +644,7 @@ export default function WorkoutBuilderPage() {
                     key={p.exercise.id}
                     ref={(el) => (rowRefs.current[i] = el)}
                     className="flex items-center gap-2.5 py-2.5 pl-2 pr-1.5 rounded-2xl animate-gt-rise"
-                    style={{ background: "var(--color-surface)", position: "relative" }}
+                    style={{ background: "var(--color-surface)", position: "relative", minHeight: 92 }}
                   >
                     <div
                       role="button"
@@ -664,7 +664,7 @@ export default function WorkoutBuilderPage() {
                       <EntityImage name={p.exercise.name} imageUrl={p.exercise.imageUrl} thumbPath={p.exercise.thumbPath} demoImageUrl={p.exercise.demoImageUrl} />
                     </span>
                     <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                      <span className="text-[15px] font-medium leading-snug line-clamp-2">{p.exercise.name}</span>
+                      <span className="text-[15px] font-medium leading-snug line-clamp-2 min-h-[2.4em]">{p.exercise.name}</span>
                       <span className="text-xs capitalize" style={{ color: "var(--color-neutral-500)" }}>
                         {tRaw(`muscles.${p.exercise.muscleGroups[0]?.toLowerCase() ?? "Unassigned"}`)}
                       </span>
@@ -740,10 +740,10 @@ export default function WorkoutBuilderPage() {
           </div>
           <button
             onClick={() => setMode("choose")}
-            className="self-center flex items-center gap-1.5 h-10 px-4 rounded-full text-sm font-semibold"
+            className="w-full flex items-center justify-center gap-1.5 h-11 rounded-full text-sm font-semibold"
             style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)", background: "color-mix(in oklab, var(--neon) 10%, transparent)" }}
           >
-            <ArrowLeft size={14} weight="bold" /> {t("builder.backToOptions")}
+            <ArrowLeft size={15} weight="bold" /> {t("builder.backToOptions")}
           </button>
 
           {/* Floating so the primary action is always reachable without
