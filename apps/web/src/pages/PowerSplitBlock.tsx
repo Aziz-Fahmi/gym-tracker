@@ -6,6 +6,7 @@ import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
 import { useConfirm } from "../components/ConfirmDialog";
+import { DropdownMenu } from "../components/DropdownMenu";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
 import {
@@ -178,14 +179,6 @@ export default function PowerSplitBlockPage() {
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Block #{block.blockNumber}
         </div>
-        <button
-          onClick={() => navigate(`/workout/power-split/${blockId}/sheet`, { state: { weekNumber } })}
-          aria-label="View program sheet"
-          className="w-8 h-8 rounded-full flex items-center justify-center"
-          style={{ color: "var(--color-neutral-400)" }}
-        >
-          <FileText size={17} />
-        </button>
         <button onClick={() => setAccessorySettingsOpen(true)} aria-label="Accessory weight settings" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
           <GearSix size={17} />
         </button>
@@ -199,8 +192,39 @@ export default function PowerSplitBlockPage() {
             </button>
           </>
         )}
-        <button onClick={handleDeleteBlock} disabled={deleting} aria-label="Delete block" className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30" style={{ color: "var(--danger)" }}>
-          <Trash size={17} />
+        {/* Delete lives behind the overflow menu, not as its own always-
+            visible button — it was one accidental tap away from undo/redo
+            otherwise, right next to buttons people tap constantly. */}
+        <DropdownMenu
+          items={[
+            {
+              label: deleting ? "Deleting..." : "Delete block",
+              danger: true,
+              icon: <Trash size={18} />,
+              onSelect: () => {
+                if (!deleting) handleDeleteBlock();
+              },
+            },
+          ]}
+        />
+      </div>
+
+      {/* ---- Day view / Sheet view switcher ---- */}
+      <div className="flex items-center gap-1 p-1 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
+        <button
+          className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
+          style={{ background: "var(--neon)", color: "#0a0a0a" }}
+        >
+          <Barbell size={14} weight="bold" />
+          Day view
+        </button>
+        <button
+          onClick={() => navigate(`/workout/power-split/${blockId}/sheet`, { state: { weekNumber } })}
+          className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
+          style={{ color: "var(--color-neutral-400)" }}
+        >
+          <FileText size={14} weight="bold" />
+          Sheet view
         </button>
       </div>
 
