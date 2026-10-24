@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
-import { CaretDown, Lock, Moon, TrendUp } from "@phosphor-icons/react";
+import { Barbell, Calculator, CalendarBlank, CaretDown, Gauge, ListChecks, Lock, Moon, Percent, TrendUp } from "@phosphor-icons/react";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { Nav } from "../components/Nav";
-import { getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock, PsLiftId } from "../api";
+import { getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock, PsLineId } from "../api";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 const RIR_COLOR = { green: "var(--neon)", amber: "#e8b84b", red: "var(--danger)" } as const;
@@ -41,33 +41,69 @@ const RPE_TABLE: { rpe: number; def: string }[] = [
   { rpe: 6, def: "Definitely had 4 more reps left in the tank" },
 ];
 
-type SplitRole = "Main" | "Top" | "Accessory";
+type SplitRole = "Main" | "Top" | "PracticeBench" | "Accessory" | "Bodybuilding";
 
-// The program's day/lift structure is fixed by the engine (see PowerSplitBlock.tsx's
-// own LIFTS const + the PsLineId union) - not derived per block, since every
-// block follows the same split. "Main" = that lift's heaviest work sets for
-// the week, "Top" = a top single/ramp later in the week, "Accessory" = a
-// variation exercise tied to that lift but not driving its own e1RM.
-const SPLIT_GRID: Record<PsLiftId, Partial<Record<PsDayId, SplitRole>>> = {
-  squat: { 1: "Main", 3: "Top" },
-  bench: { 1: "Main", 2: "Accessory", 3: "Top", 4: "Accessory" },
-  deadlift: { 2: "Main", 4: "Top" },
-  ohp: { 3: "Main" },
+// Every barbell line the engine actually generates (see engine.ts's
+// `dayExercise` calls / the PsLineId union) mapped to its display role.
+// Bench shows up 4 different ways across the week — Day 1's main work set,
+// Day 1's incline bench, Day 2's paused bench, Day 3's top set, and Day 4's
+// close-grip bench — so role can't be derived from (lift, day) alone the
+// way squat/deadlift/OHP can; it has to come from the specific line.
+const LINE_META: Record<PsLineId, { label: string; role: SplitRole }> = {
+  d1_squat_work: { label: "Squat", role: "Main" },
+  d1_bench_work: { label: "Bench", role: "Main" },
+  d1_incline_bench: { label: "Incline Bench", role: "PracticeBench" },
+  d2_deadlift_work: { label: "Deadlift", role: "Main" },
+  d2_paused_bench: { label: "Paused Bench", role: "PracticeBench" },
+  d3_squat_top: { label: "Squat", role: "Top" },
+  d3_bench_top: { label: "Bench", role: "Top" },
+  d3_ohp: { label: "OHP", role: "Main" },
+  d4_deadlift_top: { label: "Deadlift", role: "Top" },
+  d4_close_grip_bench: { label: "Close-Grip Bench", role: "PracticeBench" },
 };
-const SPLIT_LIFT_LABELS: { key: PsLiftId; label: string }[] = [
-  { key: "squat", label: "Squat" },
-  { key: "bench", label: "Bench" },
-  { key: "deadlift", label: "Deadlift" },
-  { key: "ohp", label: "OHP" },
-];
-// Reused for both the Recommended Split reference grid and to highlight
-// each exercise row in the day tables below it by the same role, so the
-// color means the same thing everywhere on the sheet.
+const DAY_LINE_ORDER: Record<PsDayId, PsLineId[]> = {
+  1: ["d1_squat_work", "d1_bench_work", "d1_incline_bench"],
+  2: ["d2_deadlift_work", "d2_paused_bench"],
+  3: ["d3_squat_top", "d3_bench_top", "d3_ohp"],
+  4: ["d4_deadlift_top", "d4_close_grip_bench"],
+};
+
+// The engine's accessory exercises all carry `liftId: null` (see
+// accessories.ts) — it never records which main lift they support. These
+// are the ones that clearly do, by name, confirmed against this block's
+// fixed exercise list; everything else liftId-less falls to Bodybuilding.
+const NAMED_ACCESSORIES = new Set(["Lever Leg Extension", "Dumbbell Bench Press", "Weighted Tricep Dips", "Lever Chest Press", "Dumbbell One Arm Bent-Over Row"]);
+
+function roleForExercise(ex: PsExerciseBlock): SplitRole {
+  if (ex.lineId && LINE_META[ex.lineId]) return LINE_META[ex.lineId].role;
+  if (NAMED_ACCESSORIES.has(ex.exerciseName)) return "Accessory";
+  return "Bodybuilding";
+}
+
+// Reused for both the Recommended Split reference list and to tint each
+// exercise row in the day tables below it by the same role, so the color
+// means the same thing everywhere on the sheet.
 const SPLIT_ROLE_STYLE: Record<SplitRole, { background: string; color: string }> = {
   Main: { background: "var(--neon)", color: "#0a0a0a" },
   Top: { background: "#e8b84b", color: "#0a0a0a" },
+  PracticeBench: { background: "#5b9bf7", color: "#0a0a0a" },
   Accessory: { background: "var(--color-neutral-700)", color: "var(--color-text)" },
+  Bodybuilding: { background: "#a78bfa", color: "#0a0a0a" },
 };
+const ROLE_BADGE_LABEL: Record<SplitRole, string> = {
+  Main: "Main",
+  Top: "Top",
+  PracticeBench: "Practice",
+  Accessory: "Access.",
+  Bodybuilding: "BB",
+};
+const ROLE_LEGEND: { role: SplitRole; label: string }[] = [
+  { role: "Main", label: "Main" },
+  { role: "Top", label: "Top" },
+  { role: "PracticeBench", label: "Practice Bench" },
+  { role: "Accessory", label: "Accessory" },
+  { role: "Bodybuilding", label: "Bodybuilding" },
+];
 
 // Equipment words that eat the most horizontal space in a narrow name
 // column, swapped for the shorthand any lifter already reads on a gym
@@ -107,6 +143,7 @@ export default function PowerSplitSheet() {
   const [referenceCollapsed, setReferenceCollapsed] = useState(() => localStorage.getItem(REFERENCE_COLLAPSED_KEY) === "1");
   const [hideWarmups, setHideWarmups] = useState(false);
   const [hideAccessories, setHideAccessories] = useState(false);
+  const [hideBodybuilding, setHideBodybuilding] = useState(false);
 
   useEffect(() => {
     localStorage.setItem(REFERENCE_COLLAPSED_KEY, referenceCollapsed ? "1" : "0");
@@ -147,7 +184,7 @@ export default function PowerSplitSheet() {
   const unitLabel = weightUnit === "lbs" ? "LB" : "KG";
 
   return (
-    <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-5 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="flex items-center gap-3 pt-3">
         <BackButton variant="plain" />
@@ -161,14 +198,8 @@ export default function PowerSplitSheet() {
         </div>
       </div>
 
-      {/* ---- View controls ---- */}
-      <div className="rounded-2xl flex flex-col animate-gt-rise" style={{ background: "var(--color-neutral-900)" }}>
-        <ControlToggle label="Hide warmup sets" on={hideWarmups} onClick={() => setHideWarmups((v) => !v)} />
-        <ControlToggle label="Hide accessory exercises" on={hideAccessories} onClick={() => setHideAccessories((v) => !v)} last />
-      </div>
-
       {/* ---- Reference ---- */}
-      <div className="rounded-2xl p-3.5 flex flex-col gap-4 animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s" }}>
+      <div className="rounded-2xl p-3.5 flex flex-col gap-4 animate-gt-rise" style={{ background: "var(--color-neutral-900)" }}>
         <button onClick={() => setReferenceCollapsed((c) => !c)} className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
             Reference
@@ -191,7 +222,8 @@ export default function PowerSplitSheet() {
         >
           <div className="flex flex-col gap-4" style={{ minHeight: 0 }}>
             <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+              <span className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
+                <Barbell size={13} weight="bold" color="var(--color-accent)" />
                 Training maxes
                 <ChartInfoButton
                   title="Training maxes"
@@ -222,7 +254,8 @@ export default function PowerSplitSheet() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+              <span className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
+                <Calculator size={13} weight="bold" color="var(--color-accent)" />
                 Estimated 1RM formula
                 <ChartInfoButton
                   title="Estimated 1RM"
@@ -235,7 +268,8 @@ export default function PowerSplitSheet() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+              <span className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
+                <Gauge size={13} weight="bold" color="var(--color-accent)" />
                 RPE Rating
                 <ChartInfoButton
                   title="RPE Rating"
@@ -259,7 +293,8 @@ export default function PowerSplitSheet() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+              <span className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
+                <Percent size={13} weight="bold" color="var(--color-accent)" />
                 %1RM → approx rep max
                 <ChartInfoButton
                   title="%1RM → rep max"
@@ -279,52 +314,50 @@ export default function PowerSplitSheet() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
+              <span className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
+                <ListChecks size={13} weight="bold" color="var(--color-accent)" />
                 Recommended split
                 <ChartInfoButton
                   title="Recommended split"
-                  description="Which day trains each lift, and how: Main is that lift's heaviest work for the week, Top is a lighter top single/ramp later in the week, Accessory is a variation tied to that lift but not driving its own training max. The exercise rows below are tinted with these same colors."
+                  description="Main is that lift's heaviest work for the week. Top is a lighter top single/ramp later in the week. Practice Bench covers the other bench variations that use the same training max without being the main or top set: Incline Bench (Day 1), Paused Bench (Day 2), Close-Grip Bench (Day 4). Accessory exercises are tied to a lift without driving its training max: Leg Extension for squat; DB Bench Press, Weighted Tricep Dips and Lever Chest Press for bench; DB One-Arm Row for back. Bodybuilding is everything else — isolation and conditioning work not tied to any lift's training max. The day tables below are tinted with these same five colors."
                 />
               </span>
-              <table className="text-[11px]" style={{ borderCollapse: "collapse", width: "100%" }}>
-                <thead>
-                  <tr>
-                    <th className="text-left font-semibold pb-1" style={{ color: "var(--color-neutral-500)" }} />
-                    {([1, 2, 3, 4] as PsDayId[]).map((d) => (
-                      <th key={d} className="text-center font-semibold pb-1" style={{ color: "var(--color-neutral-500)" }}>
-                        D{d}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {SPLIT_LIFT_LABELS.map((lift) => (
-                    <tr key={lift.key} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
-                      <td className="py-1 pr-2 font-medium whitespace-nowrap">{lift.label}</td>
-                      {([1, 2, 3, 4] as PsDayId[]).map((d) => {
-                        const role = SPLIT_GRID[lift.key][d];
-                        return (
-                          <td key={d} className="py-1 px-0.5">
-                            {role ? (
-                              <span
-                                className="block text-center rounded-md py-1 text-[9px] font-semibold"
-                                style={{ background: SPLIT_ROLE_STYLE[role].background, color: SPLIT_ROLE_STYLE[role].color }}
-                              >
-                                {role}
-                              </span>
-                            ) : (
-                              <span className="block text-center rounded-md py-1" style={{ background: "var(--color-surface)" }} />
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="flex flex-col gap-2">
+                {([1, 2, 3, 4] as PsDayId[]).map((d) => (
+                  <div key={d} className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-semibold shrink-0" style={{ color: "var(--color-neutral-500)", width: 34 }}>
+                      D{d}
+                    </span>
+                    {DAY_LINE_ORDER[d].map((lineId) => {
+                      const meta = LINE_META[lineId];
+                      const style = SPLIT_ROLE_STYLE[meta.role];
+                      return (
+                        <span key={lineId} className="text-[9px] font-semibold px-2 py-1 rounded-full" style={{ background: style.background, color: style.color }}>
+                          {meta.label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-2.5 flex-wrap mt-1">
+                {ROLE_LEGEND.map((r) => (
+                  <span key={r.role} className="flex items-center gap-1 text-[9px]" style={{ color: "var(--color-neutral-400)" }}>
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: SPLIT_ROLE_STYLE[r.role].background }} />
+                    {r.label}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         </div>
+      </div>
+
+      {/* ---- View controls ---- */}
+      <div className="rounded-2xl flex flex-col animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s" }}>
+        <ControlToggle label="Hide warmup sets" on={hideWarmups} onClick={() => setHideWarmups((v) => !v)} />
+        <ControlToggle label="Hide accessory exercises" on={hideAccessories} onClick={() => setHideAccessories((v) => !v)} />
+        <ControlToggle label="Hide bodybuilding exercises" on={hideBodybuilding} onClick={() => setHideBodybuilding((v) => !v)} last />
       </div>
 
       {/* ---- Week switcher ---- */}
@@ -345,6 +378,7 @@ export default function PowerSplitSheet() {
             unit={weightUnit}
             hideWarmups={hideWarmups}
             hideAccessories={hideAccessories}
+            hideBodybuilding={hideBodybuilding}
           />
         ))}
       </div>
@@ -405,16 +439,16 @@ interface SheetExerciseGroup {
   key: string;
   exerciseName: string;
   note?: string;
-  role: SplitRole | null;
+  role: SplitRole;
   rows: SheetSubRow[];
 }
 
-function buildGroups(exercises: PsExerciseBlock[], dayId: PsDayId, unit: "kg" | "lbs"): SheetExerciseGroup[] {
+function buildGroups(exercises: PsExerciseBlock[], unit: "kg" | "lbs"): SheetExerciseGroup[] {
   return exercises.map((ex, i) => ({
     key: `${ex.exerciseName}-${ex.lineId}-${i}`,
     exerciseName: abbreviateExerciseName(ex.exerciseName),
     note: ex.note,
-    role: ex.liftId ? SPLIT_GRID[ex.liftId][dayId] ?? null : null,
+    role: roleForExercise(ex),
     rows: ex.groups.map((g) => ({
       key: `${ex.exerciseName}-${ex.lineId}-${g.key}`,
       sets: g.sets,
@@ -433,31 +467,35 @@ function DayTable({
   unit,
   hideWarmups,
   hideAccessories,
+  hideBodybuilding,
 }: {
   dayId: PsDayId;
   exercises: PsExerciseBlock[];
   unit: "kg" | "lbs";
   hideWarmups: boolean;
   hideAccessories: boolean;
+  hideBodybuilding: boolean;
 }) {
   const groups = useMemo(() => {
-    const all = buildGroups(exercises, dayId, unit);
+    const all = buildGroups(exercises, unit);
     return all
       .filter((g) => !(hideAccessories && g.role === "Accessory"))
+      .filter((g) => !(hideBodybuilding && g.role === "Bodybuilding"))
       .map((g) => ({ ...g, rows: hideWarmups ? g.rows.filter((r) => !r.isWarmup) : g.rows }))
       .filter((g) => g.rows.length > 0);
-  }, [exercises, dayId, unit, hideWarmups, hideAccessories]);
+  }, [exercises, unit, hideWarmups, hideAccessories, hideBodybuilding]);
   if (groups.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1.5 px-0.5">
+        <CalendarBlank size={14} weight="bold" color="var(--color-accent)" />
         <span className="text-sm font-semibold" style={{ color: "var(--color-accent)" }}>
           {DAY_LABELS[String(dayId)]}
         </span>
         <ChartInfoButton
           title="Table columns"
-          description={`Sets x Reps is how many times to repeat that weight, in ${unit}. % is how much of your training max that weight is (blank for accessories, which have no training max). RIR is Reps In Reserve the set is programmed for; the number in parentheses is an estimated RIR recalculated from how far the actual, plate-rounded weight sits from your max, which can read slightly different from the plain prescribed number before it.`}
+          description={`Sets x Reps is how many times to repeat that weight, in ${unit}. % is how much of your training max that weight is (a dash for accessory/bodybuilding exercises, which have no training max). RIR is Reps In Reserve the set is programmed for; the number in parentheses is an estimated RIR recalculated from how far the actual, plate-rounded weight sits from your max, which can read slightly different from the plain prescribed number before it.`}
         />
       </div>
       <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
@@ -466,7 +504,7 @@ function DayTable({
             in place (rather than a clean remount) leaves stale rowSpan
             geometry behind in the browser's table layout, producing
             overlapping/ghosted rows. */}
-        <table key={`${hideWarmups}-${hideAccessories}`} className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 400 }}>
+        <table key={`${hideWarmups}-${hideAccessories}-${hideBodybuilding}`} className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 400 }}>
           <thead>
             <tr style={{ background: "var(--color-neutral-800)" }}>
               <th className="sticky left-0 text-left font-semibold px-1.5 py-1.5" style={{ background: "var(--color-neutral-800)", minWidth: 64, maxWidth: 64 }}>
@@ -481,8 +519,8 @@ function DayTable({
           </thead>
           <tbody>
             {groups.map((group, groupIndex) => {
-              const style = group.role ? SPLIT_ROLE_STYLE[group.role] : null;
-              const nameBg = style ? `color-mix(in oklab, ${style.background} 20%, var(--color-neutral-900))` : "var(--color-neutral-900)";
+              const style = SPLIT_ROLE_STYLE[group.role];
+              const nameBg = `color-mix(in oklab, ${style.background} 20%, var(--color-neutral-900))`;
               return (
                 <Fragment key={group.key}>
                   {group.rows.map((row, rowIndex) => {
@@ -498,7 +536,7 @@ function DayTable({
                           <td
                             rowSpan={group.rows.length}
                             className="sticky left-0 px-1.5 py-1.5 align-top"
-                            style={{ background: nameBg, borderLeft: style ? `3px solid ${style.background}` : undefined, width: 64, maxWidth: 64 }}
+                            style={{ background: nameBg, borderLeft: `3px solid ${style.background}`, width: 64, maxWidth: 64 }}
                           >
                             <span className="text-[10px] font-medium leading-[1.2] block break-words">{group.exerciseName}</span>
                             {group.note && (
@@ -506,11 +544,9 @@ function DayTable({
                                 ({group.note})
                               </span>
                             )}
-                            {group.role && (
-                              <span className="text-[8px] font-semibold uppercase tracking-wide block mt-0.5" style={{ color: style!.background }}>
-                                {group.role}
-                              </span>
-                            )}
+                            <span className="text-[8px] font-semibold uppercase tracking-wide block mt-0.5" style={{ color: style.background }}>
+                              {ROLE_BADGE_LABEL[group.role]}
+                            </span>
                           </td>
                         )}
                         <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.sets}</td>
