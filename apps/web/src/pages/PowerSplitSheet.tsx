@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
-import { Info, Lock, Moon, TrendUp } from "@phosphor-icons/react";
+import { CaretDown, Info, Lock, Moon, TrendUp } from "@phosphor-icons/react";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import { BackButton } from "../components/BackButton";
@@ -69,6 +69,8 @@ const SPLIT_ROLE_STYLE: Record<SplitRole, { background: string; color: string }>
   Accessory: { background: "var(--color-neutral-700)", color: "var(--color-text)" },
 };
 
+const REFERENCE_COLLAPSED_KEY = "gym-tracker-power-split-sheet-reference-collapsed";
+
 // Full-page, read-only "program sheet" for one Power Split block - laid out
 // like a real coaching spreadsheet (training maxes, RPE/formula/%1RM
 // reference, a split overview grid, then a per-week table of every set)
@@ -86,6 +88,11 @@ export default function PowerSplitSheet() {
   const [error, setError] = useState<string | null>(null);
   const [weekNumber, setWeekNumber] = useState<number | null>(requestedWeek);
   const [openRowKey, setOpenRowKey] = useState<string | null>(null);
+  const [referenceCollapsed, setReferenceCollapsed] = useState(() => localStorage.getItem(REFERENCE_COLLAPSED_KEY) === "1");
+
+  useEffect(() => {
+    localStorage.setItem(REFERENCE_COLLAPSED_KEY, referenceCollapsed ? "1" : "0");
+  }, [referenceCollapsed]);
 
   useEffect(() => {
     if (!id) return;
@@ -137,10 +144,31 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- Reference ---- */}
-      <div className="rounded-2xl p-3.5 flex flex-col gap-4" style={{ background: "var(--color-neutral-900)" }}>
-        <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
-          Reference
-        </span>
+      <div className="rounded-2xl p-3.5 flex flex-col gap-4 animate-gt-rise" style={{ background: "var(--color-neutral-900)" }}>
+        <button
+          onClick={() => setReferenceCollapsed((c) => !c)}
+          className="flex items-center justify-between"
+        >
+          <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
+            Reference
+          </span>
+          <CaretDown
+            size={14}
+            weight="bold"
+            color="var(--color-neutral-500)"
+            style={{ transform: referenceCollapsed ? "rotate(-90deg)" : "rotate(0deg)", transition: "transform 0.25s ease" }}
+          />
+        </button>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateRows: referenceCollapsed ? "0fr" : "1fr",
+            transition: "grid-template-rows 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)",
+            overflow: "hidden",
+          }}
+        >
+        <div className="flex flex-col gap-4" style={{ minHeight: 0 }}>
 
         <div className="flex flex-col gap-1.5">
           <span className="text-[11px] font-semibold flex items-center gap-1" style={{ color: "var(--color-neutral-400)" }}>
@@ -275,10 +303,13 @@ export default function PowerSplitSheet() {
             </tbody>
           </table>
         </div>
+
+        </div>
+        </div>
       </div>
 
       {/* ---- Week switcher ---- */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 animate-gt-rise" style={{ scrollbarWidth: "none", animationDelay: "0.07s" }}>
         {nonDeloadWeeks.map((w) => (
           <WeekChip key={w.weekNumber} label={`W${w.weekNumber}`} locked={w.locked} active={w.weekNumber === weekNumber} onClick={() => setWeekNumber(w.weekNumber)} />
         ))}
@@ -286,9 +317,11 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- Per-day spreadsheet tables for the selected week ---- */}
-      {([1, 2, 3, 4] as PsDayId[]).map((dayId) => (
-        <DayTable key={dayId} dayId={dayId} exercises={week.days[dayId]} unit={weightUnit} openRowKey={openRowKey} setOpenRowKey={setOpenRowKey} />
-      ))}
+      <div key={weekNumber} className="flex flex-col gap-5 animate-gt-rise" style={{ animationDelay: "0.12s" }}>
+        {([1, 2, 3, 4] as PsDayId[]).map((dayId) => (
+          <DayTable key={dayId} dayId={dayId} exercises={week.days[dayId]} unit={weightUnit} openRowKey={openRowKey} setOpenRowKey={setOpenRowKey} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -373,16 +406,16 @@ function DayTable({
         />
       </div>
       <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
-        <table className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 420 }}>
+        <table className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 360 }}>
           <thead>
             <tr style={{ background: "var(--color-neutral-800)" }}>
-              <th className="sticky left-0 text-left font-semibold px-2 py-1.5" style={{ background: "var(--color-neutral-800)", minWidth: 76, maxWidth: 76 }}>
-                Exercise
+              <th className="sticky left-0 text-left font-semibold px-1.5 py-1.5" style={{ background: "var(--color-neutral-800)", minWidth: 44, maxWidth: 44 }}>
+                Ex.
               </th>
-              <th className="text-center font-semibold px-1.5 py-1.5">Sets</th>
-              <th className="text-center font-semibold px-1.5 py-1.5">Reps</th>
-              <th className="text-center font-semibold px-1.5 py-1.5">Weight ({unit})</th>
-              <th className="text-center font-semibold px-1.5 py-1.5">RIR</th>
+              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Sets</th>
+              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Reps</th>
+              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">Weight ({unit})</th>
+              <th className="text-center font-semibold px-1.5 py-1.5 text-[12px]">RIR</th>
               <th className="text-center font-semibold px-1.5 py-1.5" />
             </tr>
           </thead>
@@ -408,26 +441,26 @@ function DayTable({
                           {rowIndex === 0 && (
                             <td
                               rowSpan={rowSpan}
-                              className="sticky left-0 px-2 py-1.5 align-top"
-                              style={{ background: nameBg, borderLeft: style ? `3px solid ${style.background}` : undefined }}
+                              className="sticky left-0 px-1.5 py-1.5 align-top"
+                              style={{ background: nameBg, borderLeft: style ? `3px solid ${style.background}` : undefined, width: 44, maxWidth: 44 }}
                             >
-                              <span className="text-[10px] font-medium leading-snug block">{group.exerciseName}</span>
+                              <span className="text-[8.5px] font-medium leading-[1.15] block break-words">{group.exerciseName}</span>
                               {group.note && (
-                                <span className="text-[9px] block" style={{ color: "var(--color-neutral-500)" }}>
+                                <span className="text-[8px] block leading-tight" style={{ color: "var(--color-neutral-500)" }}>
                                   ({group.note})
                                 </span>
                               )}
                               {group.role && (
-                                <span className="text-[8px] font-semibold uppercase tracking-wide block mt-0.5" style={{ color: style!.background }}>
+                                <span className="text-[7.5px] font-semibold uppercase tracking-wide block mt-0.5" style={{ color: style!.background }}>
                                   {group.role}
                                 </span>
                               )}
                             </td>
                           )}
-                          <td className="text-center px-1.5 py-1.5 text-[13px] font-bold tabular-nums">{row.sets}</td>
-                          <td className="text-center px-1.5 py-1.5 text-[13px] font-bold tabular-nums">{row.reps}</td>
-                          <td className="text-center px-1.5 py-1.5 text-[13px] font-bold tabular-nums">{row.weightDisplay}</td>
-                          <td className="text-center px-1.5 py-1.5 text-[13px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
+                          <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.sets}</td>
+                          <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.reps}</td>
+                          <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums">{row.weightDisplay}</td>
+                          <td className="text-center px-1.5 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
                             {row.rir ? `${row.rir.prescribed}${row.rir.estimated != null ? ` (${row.rir.estimated})` : ""}` : "—"}
                           </td>
                           <td className="text-center px-1 py-1.5">
@@ -443,7 +476,7 @@ function DayTable({
                         </tr>
                         {open && (
                           <tr style={{ borderTop: "1px dashed var(--color-neutral-800)" }}>
-                            <td colSpan={5} className="px-2.5 py-1.5" style={{ color: "var(--color-neutral-500)" }}>
+                            <td colSpan={5} className="px-2.5 py-1.5 animate-gt-fade" style={{ color: "var(--color-neutral-500)" }}>
                               {row.calc}
                             </td>
                           </tr>
