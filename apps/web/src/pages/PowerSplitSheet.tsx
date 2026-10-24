@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
-import { Barbell, Calculator, CalendarBlank, CaretDown, Gauge, ListChecks, Lock, Moon, Percent, TrendUp } from "@phosphor-icons/react";
+import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, Gauge, ListChecks, Lock, Moon, Percent, Sliders, TrendUp } from "@phosphor-icons/react";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import { BackButton } from "../components/BackButton";
@@ -158,6 +158,20 @@ function FormulaPill({ children }: { children: React.ReactNode }) {
 
 const REFERENCE_COLLAPSED_KEY = "gym-tracker-power-split-sheet-reference-collapsed";
 
+// Every display toggle on this page (Reference collapse + the five hide
+// toggles) persists per-device, so the sheet always opens the way the user
+// last left it rather than resetting to "show everything" every visit.
+function usePersistedToggle(key: string, defaultValue: boolean): [boolean, (value: boolean | ((prev: boolean) => boolean)) => void] {
+  const [value, setValue] = useState(() => {
+    const stored = localStorage.getItem(key);
+    return stored != null ? stored === "1" : defaultValue;
+  });
+  useEffect(() => {
+    localStorage.setItem(key, value ? "1" : "0");
+  }, [key, value]);
+  return [value, setValue];
+}
+
 // Full-page, read-only "program sheet" for one Power Split block - laid out
 // like a real coaching spreadsheet (training maxes, RPE/formula/%1RM
 // reference, a split overview grid, then a per-week table of every set)
@@ -174,14 +188,12 @@ export default function PowerSplitSheet() {
   const [block, setBlock] = useState<PsBlock | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [weekNumber, setWeekNumber] = useState<number | null>(requestedWeek);
-  const [referenceCollapsed, setReferenceCollapsed] = useState(() => localStorage.getItem(REFERENCE_COLLAPSED_KEY) === "1");
-  const [hideWarmups, setHideWarmups] = useState(false);
-  const [hideAccessories, setHideAccessories] = useState(false);
-  const [hideBodybuilding, setHideBodybuilding] = useState(false);
-
-  useEffect(() => {
-    localStorage.setItem(REFERENCE_COLLAPSED_KEY, referenceCollapsed ? "1" : "0");
-  }, [referenceCollapsed]);
+  const [referenceCollapsed, setReferenceCollapsed] = usePersistedToggle(REFERENCE_COLLAPSED_KEY, false);
+  const [hideWarmups, setHideWarmups] = usePersistedToggle("gym-tracker-power-split-sheet-hide-warmups", false);
+  const [hideAccessories, setHideAccessories] = usePersistedToggle("gym-tracker-power-split-sheet-hide-accessories", false);
+  const [hideBodybuilding, setHideBodybuilding] = usePersistedToggle("gym-tracker-power-split-sheet-hide-bodybuilding", false);
+  const [hideTM, setHideTM] = usePersistedToggle("gym-tracker-power-split-sheet-hide-tm", false);
+  const [hideRPE, setHideRPE] = usePersistedToggle("gym-tracker-power-split-sheet-hide-rpe", false);
 
   useEffect(() => {
     if (!id) return;
@@ -258,7 +270,8 @@ export default function PowerSplitSheet() {
       {/* ---- Reference ---- */}
       <div className="rounded-2xl p-3.5 flex flex-col gap-4 animate-gt-rise" style={{ background: "var(--color-neutral-900)" }}>
         <button onClick={() => setReferenceCollapsed((c) => !c)} className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
+          <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
+            <BookOpen size={14} weight="bold" />
             Reference
           </span>
           <CaretDown
@@ -485,10 +498,18 @@ export default function PowerSplitSheet() {
       </div>
 
       {/* ---- View controls ---- */}
-      <div className="rounded-2xl flex flex-col animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s" }}>
-        <ControlToggle label="Hide warmup sets" on={hideWarmups} onClick={() => setHideWarmups((v) => !v)} />
-        <ControlToggle label="Hide accessory exercises" on={hideAccessories} onClick={() => setHideAccessories((v) => !v)} />
-        <ControlToggle label="Hide bodybuilding exercises" on={hideBodybuilding} onClick={() => setHideBodybuilding((v) => !v)} last />
+      <div className="rounded-2xl p-3.5 flex flex-col gap-2 animate-gt-rise" style={{ background: "var(--color-neutral-900)", animationDelay: "0.04s" }}>
+        <span className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5" style={{ color: "var(--color-accent)" }}>
+          <Sliders size={14} weight="bold" />
+          Display options
+        </span>
+        <div className="flex flex-col -mx-3.5">
+          <ControlToggle label="Hide warmup sets" on={hideWarmups} onClick={() => setHideWarmups((v) => !v)} />
+          <ControlToggle label="Hide accessory exercises" on={hideAccessories} onClick={() => setHideAccessories((v) => !v)} />
+          <ControlToggle label="Hide bodybuilding exercises" on={hideBodybuilding} onClick={() => setHideBodybuilding((v) => !v)} />
+          <ControlToggle label="Hide %TM column" on={hideTM} onClick={() => setHideTM((v) => !v)} />
+          <ControlToggle label="Hide RPE column" on={hideRPE} onClick={() => setHideRPE((v) => !v)} last />
+        </div>
       </div>
 
       {/* ---- Week switcher ---- */}
@@ -510,6 +531,8 @@ export default function PowerSplitSheet() {
             hideWarmups={hideWarmups}
             hideAccessories={hideAccessories}
             hideBodybuilding={hideBodybuilding}
+            hideTM={hideTM}
+            hideRPE={hideRPE}
           />
         ))}
       </div>
@@ -612,6 +635,8 @@ function DayTable({
   hideWarmups,
   hideAccessories,
   hideBodybuilding,
+  hideTM,
+  hideRPE,
 }: {
   dayId: PsDayId;
   exercises: PsExerciseBlock[];
@@ -619,6 +644,8 @@ function DayTable({
   hideWarmups: boolean;
   hideAccessories: boolean;
   hideBodybuilding: boolean;
+  hideTM: boolean;
+  hideRPE: boolean;
 }) {
   const groups = useMemo(() => {
     const all = buildGroups(exercises, unit);
@@ -666,7 +693,7 @@ function DayTable({
             in place (rather than a clean remount) leaves stale rowSpan
             geometry behind in the browser's table layout, producing
             overlapping/ghosted rows. */}
-        <table key={`${hideWarmups}-${hideAccessories}-${hideBodybuilding}`} className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 400 }}>
+        <table key={`${hideWarmups}-${hideAccessories}-${hideBodybuilding}-${hideTM}-${hideRPE}`} className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 400 }}>
           <thead>
             <tr style={{ background: "var(--color-neutral-800)" }}>
               <th className="sticky left-0 text-left font-semibold px-1.5 py-1.5" style={{ background: "var(--color-neutral-800)", minWidth: 64, maxWidth: 64 }}>
@@ -675,8 +702,8 @@ function DayTable({
               <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Sets</th>
               <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Reps</th>
               <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Wt ({unit})</th>
-              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">%TM</th>
-              <th className="text-center font-semibold px-1 py-1.5 text-[12px]">RPE</th>
+              {!hideTM && <th className="text-center font-semibold px-1 py-1.5 text-[12px]">%TM</th>}
+              {!hideRPE && <th className="text-center font-semibold px-1 py-1.5 text-[12px]">RPE</th>}
             </tr>
           </thead>
           <tbody>
@@ -714,14 +741,18 @@ function DayTable({
                         <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums">{row.sets}</td>
                         <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums">{row.reps}</td>
                         <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums">{row.weightDisplay}</td>
-                        <td className="text-center px-1 py-1.5 text-[13px] font-semibold tabular-nums" style={{ color: "var(--color-neutral-400)" }}>
-                          {row.pct != null ? `${Math.round(row.pct)}%` : "—"}
-                        </td>
-                        <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
-                          {row.rir
-                            ? `${round1(10 - row.rir.prescribed)}${row.rir.estimated != null ? ` (${round1(10 - row.rir.estimated)})` : ""}`
-                            : "—"}
-                        </td>
+                        {!hideTM && (
+                          <td className="text-center px-1 py-1.5 text-[13px] font-semibold tabular-nums" style={{ color: "var(--color-neutral-400)" }}>
+                            {row.pct != null ? `${Math.round(row.pct)}%` : "—"}
+                          </td>
+                        )}
+                        {!hideRPE && (
+                          <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
+                            {row.rir
+                              ? `${round1(10 - row.rir.prescribed)}${row.rir.estimated != null ? ` (${round1(10 - row.rir.estimated)})` : ""}`
+                              : "—"}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}

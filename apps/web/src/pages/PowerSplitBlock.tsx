@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CheckCircle, FileText, GearSix, Info, Lock, Moon, Plus, Minus, Trash, TrendUp, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, Barbell, CheckCircle, FileText, GearSix, Lock, Moon, Plus, Minus, Trash, TrendUp, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, rirStatus, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
-import { ChartInfoButton } from "../components/ChartInfo";
 import { useConfirm } from "../components/ConfirmDialog";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
@@ -178,10 +177,6 @@ export default function PowerSplitBlockPage() {
         <BackButton variant="plain" />
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Block #{block.blockNumber}
-          <ChartInfoButton
-            title="RIR"
-            description={`RIR means "Reps In Reserve" — how many more reps you could've done before failing. "Prescribed" is the RIR this set is programmed for; "est" is a rough estimate (it can land on an odd number like 7.9) calculated purely from how far today's weight is below your max — ignore it when it's far from 0-3, it just means the set isn't near your limit yet.`}
-          />
         </div>
         <button
           onClick={() => navigate(`/workout/power-split/${blockId}/sheet`, { state: { weekNumber } })}
@@ -370,8 +365,14 @@ function WeekChip({ label, deload, locked, active, onClick }: { label: string; d
   );
 }
 
+// RIR (and so the converted RPE) can carry more than one decimal place for
+// an estimate — round for display, never for the color status, which still
+// reads the raw RIR.
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
 function ExerciseCard({ ex, image, locked, onEditGroup }: { ex: PsExerciseBlock; image?: Exercise; locked: boolean; onEditGroup: (group: PsSetGroup) => void }) {
-  const [openCalcKey, setOpenCalcKey] = useState<string | null>(null);
   return (
     <div className="rounded-2xl p-3.5 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
       <div className="flex items-center gap-2.5">
@@ -383,61 +384,38 @@ function ExerciseCard({ ex, image, locked, onEditGroup }: { ex: PsExerciseBlock;
           {ex.note && <span className="ml-1.5 text-xs font-normal" style={{ color: "var(--color-neutral-500)" }}>({ex.note})</span>}
         </div>
       </div>
+      {ex.groups.length > 0 && (
+        <div className="flex items-center gap-2 px-2.5 text-[10px] font-semibold" style={{ color: "var(--color-neutral-600)" }}>
+          <span className="w-14 shrink-0">Reps</span>
+          <span className="flex-1">Weight</span>
+          <span className="w-10 text-right">%TM</span>
+          <span className="w-14 text-right">RPE</span>
+        </div>
+      )}
       <div className="flex flex-col gap-1.5">
         {ex.groups.map((g) => {
           const editable = !locked && !g.isWarmup && g.targetPercent != null;
           const status = g.estimatedRir != null ? rirStatus(g.estimatedRir) : null;
           const repsLabel = `${g.sets}x${g.reps}${g.repRangeMax ? `-${g.repRangeMax}` : ""}${g.isAmrap ? "+" : ""}`;
-          const calcKey = `${ex.exerciseName}-${ex.lineId}-${g.key}`;
+          const rpePrescribed = g.prescribedRir != null ? round1(10 - g.prescribedRir) : null;
+          const rpeEstimated = g.estimatedRir != null ? round1(10 - g.estimatedRir) : null;
           return (
-            <div key={g.key} className="flex flex-col gap-0.5">
-              <div
-                onClick={() => editable && onEditGroup(g)}
-                className="flex flex-col gap-0.5 rounded-xl px-2.5 py-2"
-                style={{ background: g.isWarmup ? "transparent" : "var(--color-surface)", cursor: editable ? "pointer" : "default" }}
-              >
-                {/* Reps + weight always share one line, never wrapping — the
-                    %/RIR detail gets its own line below instead of fighting
-                    weight for width on narrow screens. */}
-                <div className="flex items-center gap-2">
-                  <span className="text-xs w-14 shrink-0 whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
-                    {repsLabel}
-                  </span>
-                  <span className="flex-1 text-sm font-semibold whitespace-nowrap">{formatKg(g.weightHalf)} kg</span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpenCalcKey((prev) => (prev === calcKey ? null : calcKey));
-                    }}
-                    aria-label="Show calculation"
-                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-                    style={{ color: "var(--color-neutral-600)" }}
-                  >
-                    <Info size={13} />
-                  </button>
-                </div>
-                {(g.targetPercent != null || (g.prescribedRir != null && status)) && (
-                  <div className="flex items-center gap-2 pl-[60px]">
-                    {g.targetPercent != null && (
-                      <span className="text-xs whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
-                        {g.targetPercent}% / {g.actualPercent}%
-                      </span>
-                    )}
-                    {g.prescribedRir != null && status && (
-                      <span className="text-xs font-semibold whitespace-nowrap" style={{ color: RIR_COLOR[status] }}>
-                        RIR {g.prescribedRir}{g.estimatedRir != null ? ` (est ${g.estimatedRir})` : ""}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-              {openCalcKey === calcKey && (
-                <div className="px-2.5 text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
-                  {g.calcChain}
-                  {g.flatNote && ` · ${g.flatNote}`}
-                  {g.staggeredNote && ` · ${g.staggeredNote}`}
-                </div>
-              )}
+            <div
+              key={g.key}
+              onClick={() => editable && onEditGroup(g)}
+              className="flex items-center gap-2 rounded-xl px-2.5 py-2"
+              style={{ background: g.isWarmup ? "transparent" : "var(--color-surface)", cursor: editable ? "pointer" : "default" }}
+            >
+              <span className="text-xs w-14 shrink-0 whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
+                {repsLabel}
+              </span>
+              <span className="flex-1 text-sm font-semibold whitespace-nowrap">{formatKg(g.weightHalf)} kg</span>
+              <span className="text-xs w-10 text-right whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
+                {g.actualPercent != null ? `${g.actualPercent}%` : "—"}
+              </span>
+              <span className="text-xs w-14 text-right font-semibold whitespace-nowrap" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
+                {rpePrescribed != null ? `${rpePrescribed}${rpeEstimated != null ? ` (${rpeEstimated})` : ""}` : "—"}
+              </span>
             </div>
           );
         })}
