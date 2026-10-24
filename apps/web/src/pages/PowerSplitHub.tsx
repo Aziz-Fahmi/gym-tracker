@@ -1,16 +1,28 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Barbell, CaretRight, CheckCircle, Lightning } from "@phosphor-icons/react";
+import { Barbell, CaretRight, CheckCircle, GearSix, Lightning, Minus, TrendDown, TrendUp } from "@phosphor-icons/react";
+import type { Exercise } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { Nav } from "../components/Nav";
-import { createPowerSplitBlock, listPowerSplitBlocks, PsBlockSummary } from "../api";
+import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsHistoryEntry, PsLiftId, setPowerSplitHeldAccessories } from "../api";
+import { AccessorySettingsSheet } from "./PowerSplitBlock";
 
 const MAIN_LIFTS = [
   { key: "bench" as const, label: "Bench" },
   { key: "squat" as const, label: "Squat" },
   { key: "deadlift" as const, label: "Deadlift" },
   { key: "ohp" as const, label: "OHP" },
+];
+
+// (lift key, display label, the half-unit field it reads off PsMaxes) — used
+// for both the current-block TM grid and the past-block trend badges so the
+// four lifts are always presented in the same order everywhere.
+const LIFT_FIELDS: { key: PsLiftId; label: string; abbr: string; half: keyof PsBlockSummary["maxes"] }[] = [
+  { key: "squat", label: "Squat", abbr: "Sq", half: "squatHalf" },
+  { key: "bench", label: "Bench", abbr: "Bn", half: "benchHalf" },
+  { key: "deadlift", label: "Deadlift", abbr: "Dl", half: "deadliftHalf" },
+  { key: "ohp", label: "OHP", abbr: "OH", half: "ohpHalf" },
 ];
 
 interface PrefillMaxes {
@@ -32,12 +44,17 @@ export default function PowerSplitHub() {
   const prefill = (location.state as { prefillMaxes?: PrefillMaxes } | null)?.prefillMaxes ?? null;
 
   const [blocks, setBlocks] = useState<PsBlockSummary[] | null>(null);
+  const [history, setHistory] = useState<PsHistoryEntry[]>([]);
+  const [openBlockDetail, setOpenBlockDetail] = useState<PsBlock | null>(null);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [accessorySettingsOpen, setAccessorySettingsOpen] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
 
   useEffect(() => {
     listPowerSplitBlocks()
       .then(setBlocks)
       .catch(() => setBlocks([]));
+    getPowerSplitHistory().then(setHistory).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -46,6 +63,34 @@ export default function PowerSplitHub() {
 
   const openBlock = blocks?.find((b) => !b.closedAt) ?? null;
   const closedBlocks = blocks?.filter((b) => b.closedAt) ?? [];
+
+  // The hub's list view only needs a lightweight summary per block (that's
+  // all /blocks returns) - but the current block's progress dots and
+  // accessory-settings shortcut need the full computed week list, so it's
+  // fetched separately, once, only for whichever block is actually open.
+  useEffect(() => {
+    if (!openBlock) {
+      setOpenBlockDetail(null);
+      return;
+    }
+    getPowerSplitBlock(openBlock.id)
+      .then(setOpenBlockDetail)
+      .catch(() => {});
+  }, [openBlock?.id]);
+
+  useEffect(() => {
+    getExercises().then(setExercises).catch(() => {});
+  }, []);
+
+  const historyByBlockId = useMemo(() => new Map(history.map((h) => [h.blockId, h])), [history]);
+
+  const currentWeekInfo = useMemo(() => {
+    if (!openBlockDetail) return null;
+    const idx = openBlockDetail.weeks.findIndex((w) => !w.locked);
+    const pos = idx === -1 ? openBlockDetail.weeks.length : idx + 1;
+    const weekNumber = idx === -1 ? openBlockDetail.weeks[openBlockDetail.weeks.length - 1].weekNumber : openBlockDetail.weeks[idx].weekNumber;
+    return { pos, total: openBlockDetail.weeks.length, weekNumber };
+  }, [openBlockDetail]);
 
   return (
     <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
@@ -66,22 +111,71 @@ export default function PowerSplitHub() {
       {blocks !== null && !showSetup && (
         <div className="flex flex-col gap-3">
           {openBlock && (
-            <button
-              onClick={() => navigate(`/workout/power-split/${openBlock.id}`)}
-              className="flex items-center gap-3 p-4 rounded-2xl text-left"
-              style={{ background: "var(--color-neutral-900)", border: "1.5px solid var(--neon)" }}
-            >
-              <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
-                <Lightning size={18} weight="duotone" />
-              </span>
-              <span className="flex-1 flex flex-col gap-0.5">
-                <span className="text-sm font-semibold">Continue Block #{openBlock.blockNumber}</span>
-                <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                  Bench {openBlock.maxes.benchHalf / 2} · Squat {openBlock.maxes.squatHalf / 2} · Deadlift {openBlock.maxes.deadliftHalf / 2} · OHP {openBlock.maxes.ohpHalf / 2} kg
+            <div className="rounded-2xl p-4 flex flex-col gap-3.5" style={{ background: "var(--color-neutral-900)", border: "1.5px solid var(--neon)" }}>
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
+                  <Lightning size={18} weight="duotone" />
                 </span>
-              </span>
-              <CaretRight size={14} color="var(--color-neutral-600)" />
-            </button>
+                <button onClick={() => navigate(`/workout/power-split/${openBlock.id}`)} className="flex-1 flex flex-col gap-0.5 text-left">
+                  <span className="text-sm font-semibold">Block #{openBlock.blockNumber}</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    {currentWeekInfo ? `Week ${currentWeekInfo.pos} of ${currentWeekInfo.total}` : "Loading…"}
+                  </span>
+                </button>
+                <button
+                  onClick={() => setAccessorySettingsOpen(true)}
+                  aria-label="Accessory weight settings"
+                  disabled={!openBlockDetail}
+                  className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 disabled:opacity-30"
+                  style={{ color: "var(--color-neutral-400)" }}
+                >
+                  <GearSix size={17} />
+                </button>
+                <button onClick={() => navigate(`/workout/power-split/${openBlock.id}`)} aria-label="Open block">
+                  <CaretRight size={14} color="var(--color-neutral-600)" />
+                </button>
+              </div>
+
+              {currentWeekInfo && (
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: currentWeekInfo.total }, (_, i) => i + 1).map((n) => (
+                    <span
+                      key={n}
+                      className="flex-1 h-1.5 rounded-full"
+                      style={{
+                        background: n <= currentWeekInfo.pos ? "var(--neon)" : "var(--color-neutral-800)",
+                        opacity: n === currentWeekInfo.pos ? 0.55 : 1,
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-4 gap-1.5">
+                {LIFT_FIELDS.map((l) => (
+                  <div key={l.key} className="flex flex-col items-center gap-0.5 rounded-xl py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+                    <span className="text-[10px] font-medium" style={{ color: "var(--color-neutral-500)" }}>
+                      {l.label}
+                    </span>
+                    <span className="text-[13px] font-semibold">{openBlock.maxes[l.half] / 2}kg</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!openBlock && blocks.length === 0 && (
+            <div className="rounded-2xl p-4 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
+              <div className="flex items-center gap-2">
+                <Barbell size={18} weight="bold" style={{ color: "var(--neon)" }} />
+                <span className="text-sm font-semibold">What this is</span>
+              </div>
+              <p className="text-xs leading-relaxed" style={{ color: "var(--color-neutral-400)" }}>
+                A fixed 4-day powerlifting split (squat, bench, deadlift, OHP) built around your training maxes. Each week's weights are
+                generated for you automatically, with a deload built into every block and the option to extend before it. Enter your plates and
+                current training maxes once to generate Day 1 - Day 4.
+              </p>
+            </div>
           )}
 
           {!openBlock && (
@@ -96,26 +190,62 @@ export default function PowerSplitHub() {
               <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-400)" }}>
                 Past blocks
               </span>
-              {closedBlocks.map((b) => (
-                <button
-                  key={b.id}
-                  onClick={() => navigate(`/workout/power-split/${b.id}`)}
-                  className="flex items-center gap-3 p-3.5 rounded-2xl text-left"
-                  style={{ background: "var(--color-neutral-900)" }}
-                >
-                  <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-400)" }}>
-                    <CheckCircle size={17} weight="duotone" />
-                  </span>
-                  <span className="flex-1 text-sm font-medium">Block #{b.blockNumber}</span>
-                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                    {b.extensionWeeksTaken} extension week{b.extensionWeeksTaken === 1 ? "" : "s"}
-                  </span>
-                  <CaretRight size={14} color="var(--color-neutral-600)" />
-                </button>
-              ))}
+              {closedBlocks.map((b) => {
+                const entry = historyByBlockId.get(b.id);
+                return (
+                  <button
+                    key={b.id}
+                    onClick={() => navigate(`/workout/power-split/${b.id}`)}
+                    className="flex items-center gap-3 p-3.5 rounded-2xl text-left"
+                    style={{ background: "var(--color-neutral-900)" }}
+                  >
+                    <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-400)" }}>
+                      <CheckCircle size={17} weight="duotone" />
+                    </span>
+                    <span className="flex-1 flex flex-col gap-1 min-w-0">
+                      <span className="text-sm font-medium">Block #{b.blockNumber}</span>
+                      {entry ? (
+                        <span className="flex items-center gap-1.5 flex-wrap">
+                          {LIFT_FIELDS.map((l) => {
+                            const s = entry.liftSummaries.find((ls) => ls.lift === l.key);
+                            if (!s) return null;
+                            const deltaKg = (s.newMaxHalf - s.oldMaxHalf) / 2;
+                            const color = s.decision === "clean" ? "var(--neon)" : s.decision === "grind" ? "#e8b84b" : "var(--danger)";
+                            const Icon = deltaKg > 0 ? TrendUp : deltaKg < 0 ? TrendDown : Minus;
+                            return (
+                              <span key={l.key} className="inline-flex items-center gap-0.5 text-[11px] font-semibold" style={{ color }}>
+                                <Icon size={11} weight="bold" />
+                                {l.abbr} {deltaKg > 0 ? "+" : ""}{deltaKg}
+                              </span>
+                            );
+                          })}
+                        </span>
+                      ) : (
+                        <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                          {b.extensionWeeksTaken} extension week{b.extensionWeeksTaken === 1 ? "" : "s"}
+                        </span>
+                      )}
+                    </span>
+                    <CaretRight size={14} color="var(--color-neutral-600)" />
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
+      )}
+
+      {accessorySettingsOpen && openBlockDetail && (
+        <AccessorySettingsSheet
+          block={openBlockDetail}
+          exercises={exercises}
+          onClose={() => setAccessorySettingsOpen(false)}
+          onSave={async (names) => {
+            const updated = await setPowerSplitHeldAccessories(openBlockDetail.id, names, currentWeekInfo?.weekNumber ?? 1);
+            setOpenBlockDetail(updated);
+            setAccessorySettingsOpen(false);
+          }}
+        />
       )}
 
       {showSetup && (
