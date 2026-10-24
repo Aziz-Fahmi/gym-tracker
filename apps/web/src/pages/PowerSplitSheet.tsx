@@ -114,8 +114,8 @@ const ROLE_LEGEND: { role: SplitRole; label: string }[] = [
   { role: "Bodybuilding", label: "Bodybuilding" },
 ];
 const ROLE_EXPLANATIONS: { role: SplitRole; text: string }[] = [
-  { role: "Main", text: "That lift's heaviest work for the week." },
-  { role: "Top", text: "A lighter top single/ramp later in the week." },
+  { role: "Main", text: "That lift's standard work for the week, at moderate weight for more reps." },
+  { role: "Top", text: "A heavier top single/ramp later in the week, lower reps at a higher percentage than the main work day." },
   { role: "PracticeBench", text: "Other bench variations using the same training max without being the main or top set: Paused Bench (Day 2), Close-Grip Bench (Day 4)." },
   { role: "Accessory", text: "Tied to a lift without driving its training max: Leg Extension for squat; Incline Bench Press, DB Bench Press, Weighted Tricep Dips and Lever Chest Press for bench; DB One-Arm Row for back." },
   { role: "Bodybuilding", text: "Everything else: isolation and conditioning work not tied to any lift's training max." },
@@ -136,6 +136,13 @@ const NAME_ABBREVIATIONS: [RegExp, string][] = [
 ];
 function abbreviateExerciseName(name: string): string {
   return NAME_ABBREVIATIONS.reduce((acc, [pattern, short]) => acc.replace(pattern, short), name);
+}
+
+// RIR (and so the converted RPE) can carry more than one decimal place for
+// an estimate — round for display, never for the color status, which still
+// reads the raw RIR.
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
 }
 
 // The one visual treatment for an actual math formula on the sheet (dark
@@ -239,7 +246,10 @@ export default function PowerSplitSheet() {
           <span className="text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
             Program Sheet
           </span>
-          <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+          <span
+            className="self-start text-[13px] font-bold px-2 py-0.5 rounded-full mt-1"
+            style={{ background: "var(--color-surface)", color: "var(--color-accent)" }}
+          >
             Block #{block.blockNumber}
           </span>
         </div>
@@ -434,6 +444,9 @@ export default function PowerSplitSheet() {
                           </div>
                         );
                       })}
+                      <span className="text-[11px] leading-snug mt-0.5" style={{ color: "var(--color-neutral-500)" }}>
+                        Main and Top lines almost always continue into backoff sets afterward, at a lighter weight for extra volume once the heavy work is done.
+                      </span>
                     </div>
                   }
                 />
@@ -706,7 +719,7 @@ function DayTable({
                         </td>
                         <td className="text-center px-1 py-1.5 text-[14px] font-bold tabular-nums" style={{ color: status ? RIR_COLOR[status] : "var(--color-neutral-500)" }}>
                           {row.rir
-                            ? `${10 - row.rir.prescribed}${row.rir.estimated != null ? ` (${10 - row.rir.estimated})` : ""}`
+                            ? `${round1(10 - row.rir.prescribed)}${row.rir.estimated != null ? ` (${round1(10 - row.rir.estimated)})` : ""}`
                             : "—"}
                         </td>
                       </tr>
