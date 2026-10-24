@@ -185,6 +185,12 @@ model Exercise {
   // matches, ahead of secondary-only matches.
   starredMuscles   String?  // JSON-encoded string[] of muscle tags this exercise is a top pick for
 
+  // Admin's manual "get rid of this" tag for the library-cleanup pass — set
+  // via the multi-select mode on the Exercise Library page, reviewed later
+  // before anything is actually deleted. Purely a flag; doesn't hide the
+  // exercise from pickers/search on its own.
+  markedForRemoval Boolean  @default(false)
+
   programSets            ProgramSet[]
   programExerciseSlots   ProgramExerciseSlot[]
   workoutExerciseEntries WorkoutExerciseEntry[]

@@ -1,8 +1,18 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Exercise } from "@gym-tracker/shared";
-import { MagnifyingGlass, SlidersHorizontal, Plus, X, ArrowLeft, Barbell, PencilSimple, Star, Trash } from "@phosphor-icons/react";
-import { createExercise, deleteExercise, favoriteExercise, getExercises, getUser, unfavoriteExercise, updateExercise, UserDto } from "../api";
+import { MagnifyingGlass, SlidersHorizontal, Plus, X, ArrowLeft, Barbell, Check, PencilSimple, Star, Tag, Trash } from "@phosphor-icons/react";
+import {
+  createExercise,
+  deleteExercise,
+  favoriteExercise,
+  getExercises,
+  getUser,
+  setExerciseMarkedForRemoval,
+  unfavoriteExercise,
+  updateExercise,
+  UserDto,
+} from "../api";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { DropdownMenu } from "../components/DropdownMenu";
@@ -211,6 +221,11 @@ export default function ExerciseLibraryPage() {
   const [error, setError] = useState<string | null>(null);
   const scrollRestoredRef = useRef(false);
   const [user, setUser] = useState<UserDto | null>(null);
+  // Admin-only "mark exercises for a later cleanup pass" mode — tapping a
+  // card tags/untags it instead of opening its detail page. Nothing gets
+  // deleted here; this just builds the list to review later.
+  const [selectMode, setSelectMode] = useState(false);
+  const [markedOnly, setMarkedOnly] = useState(false);
 
   useEffect(() => {
     getUser()
@@ -320,6 +335,17 @@ export default function ExerciseLibraryPage() {
     }
   }
 
+  async function handleToggleMark(ex: Exercise) {
+    const next = !ex.markedForRemoval;
+    setExercises((prev) => prev.map((e) => (e.id === ex.id ? { ...e, markedForRemoval: next } : e)));
+    try {
+      await setExerciseMarkedForRemoval(ex.id, next);
+    } catch (e) {
+      setExercises((prev) => prev.map((x) => (x.id === ex.id ? { ...x, markedForRemoval: !next } : x)));
+      setError((e as Error).message);
+    }
+  }
+
   async function handleDelete(ex: Exercise) {
     const ok = await confirm(t("library.confirmDeleteExercise").replace("{name}", ex.name));
     if (!ok) return;
@@ -342,8 +368,10 @@ export default function ExerciseLibraryPage() {
   // designated exercise even while search/equipment filters are active.
   const exerciseByName = new Map(exercises.map((e) => [e.name.toLowerCase(), e]));
 
+  const markedCount = exercises.filter((e) => e.markedForRemoval).length;
   const byMusclePrimary = new Map<string, Exercise[]>();
   for (const ex of filteredExercises) {
+    if (markedOnly && !ex.markedForRemoval) continue;
     const m = primaryMuscleOf(ex);
     if (!byMusclePrimary.has(m)) byMusclePrimary.set(m, []);
     byMusclePrimary.get(m)!.push(ex);
@@ -382,6 +410,21 @@ export default function ExerciseLibraryPage() {
           <div className="flex-1 min-w-0 text-[28px] font-semibold truncate" style={{ fontFamily: "var(--font-display)" }}>
             {t("library.title")}
           </div>
+          {user?.isAdmin && (
+            <button
+              onClick={() => setSelectMode((v) => !v)}
+              aria-label={selectMode ? "Done marking" : "Mark exercises for removal"}
+              title={selectMode ? "Done marking" : "Mark exercises for removal"}
+              className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center"
+              style={{
+                background: selectMode ? "var(--neon)" : "transparent",
+                color: selectMode ? "#0a0a0a" : "var(--color-text)",
+                border: selectMode ? "none" : "1px solid var(--color-neutral-700)",
+              }}
+            >
+              {selectMode ? <Check size={16} weight="bold" /> : <Tag size={16} />}
+            </button>
+          )}
           <button
             onClick={() => (form ? setForm(null) : setForm(emptyForm))}
             aria-label={t("library.addExercise")}
@@ -391,6 +434,20 @@ export default function ExerciseLibraryPage() {
             {form ? <X size={16} /> : <Plus size={16} />}
           </button>
         </div>
+        {selectMode && (
+          <div
+            className="flex items-center gap-2.5 h-10 px-3.5 rounded-2xl animate-gt-rise"
+            style={{ background: "color-mix(in oklab, var(--danger) 12%, var(--color-surface))", color: "var(--danger)" }}
+          >
+            <Tag size={14} weight="bold" />
+            <span className="flex-1 text-[13px] font-semibold">
+              Tap exercises to mark them · {markedCount} marked
+            </span>
+            <button onClick={() => setMarkedOnly((v) => !v)} className="text-[12px] font-semibold underline">
+              {markedOnly ? "Show all" : "Show marked"}
+            </button>
+          </div>
+        )}
         <div className="flex gap-2">
           <div className="relative flex-1 min-w-0">
             <MagnifyingGlass size={16} style={{ position: "absolute", left: 16, top: 15, color: "var(--color-neutral-500)" }} />
@@ -519,12 +576,28 @@ export default function ExerciseLibraryPage() {
                 return (
                 <Fragment key={ex.id}>
                   <div
-                    onClick={() => navigate(`/exercise/${ex.id}`)}
-                    className="rounded-2xl p-2.5 flex flex-col gap-2 min-w-0 cursor-pointer animate-gt-rise active:scale-95 transition-transform duration-150"
-                    style={{ background: "var(--color-surface)", animationDelay: `${Math.min(i, 12) * 25}ms` }}
+                    onClick={() => (selectMode ? handleToggleMark(ex) : navigate(`/exercise/${ex.id}`))}
+                    className="relative rounded-2xl p-2.5 flex flex-col gap-2 min-w-0 cursor-pointer animate-gt-rise active:scale-95 transition-transform duration-150"
+                    style={{
+                      background: "var(--color-surface)",
+                      animationDelay: `${Math.min(i, 12) * 25}ms`,
+                      outline: ex.markedForRemoval ? "2px solid var(--danger)" : undefined,
+                      outlineOffset: ex.markedForRemoval ? -2 : undefined,
+                    }}
                   >
                     <div className="relative w-full aspect-square mb-0 rounded-xl overflow-hidden">
                       <EntityImage name={ex.name} imageUrl={ex.imageUrl} thumbPath={ex.thumbPath} demoImageUrl={ex.demoImageUrl} />
+                      {ex.markedForRemoval && (
+                        <span
+                          className="absolute inset-0 flex items-center justify-center"
+                          style={{ background: "rgba(0,0,0,0.45)" }}
+                        >
+                          <span className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: "var(--danger)" }}>
+                            <Tag size={18} weight="fill" color="#fff" />
+                          </span>
+                        </span>
+                      )}
+                      {!selectMode && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -536,7 +609,8 @@ export default function ExerciseLibraryPage() {
                       >
                         <Star size={14} weight={showGold ? "fill" : "regular"} color={showGold ? "#facc15" : "#fff"} />
                       </button>
-                      {canManage(ex) && (
+                      )}
+                      {!selectMode && canManage(ex) && (
                       <div className="absolute top-1.5 right-1.5">
                         <DropdownMenu
                           items={[

@@ -31,6 +31,7 @@ function toDto(
     instructions: string | null;
     instructionSteps: string | null;
     starredMuscles?: string | null;
+    markedForRemoval?: boolean;
   },
   favoriteIds?: Set<string>
 ) {
@@ -238,6 +239,25 @@ exercisesRouter.patch(
     });
 
     res.json(toDto(exercise));
+  })
+);
+
+// PATCH /api/exercises/:id/mark-removal — admin-only "tag for cleanup review"
+// toggle, set via the Exercise Library page's multi-select mode. Separate
+// from the general edit route above since it's an admin curation flag on
+// the shared library, not something a custom exercise's owner ever touches.
+exercisesRouter.patch(
+  "/:id/mark-removal",
+  asyncHandler(async (req, res) => {
+    if (!req.user!.isAdmin) return res.status(403).json({ error: "Admin only" });
+    const { marked } = req.body as { marked?: boolean };
+    if (typeof marked !== "boolean") return res.status(400).json({ error: "marked must be a boolean" });
+
+    const existing = await prisma.exercise.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ error: "Exercise not found" });
+
+    const exercise = await prisma.exercise.update({ where: { id: req.params.id }, data: { markedForRemoval: marked } });
+    res.json({ id: exercise.id, markedForRemoval: exercise.markedForRemoval });
   })
 );
 

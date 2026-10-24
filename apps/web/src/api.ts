@@ -156,6 +156,11 @@ export const deleteExercise = (id: string) => request<void>(`/exercises/${id}`, 
 export const favoriteExercise = (id: string) => request<void>(`/exercises/${id}/favorite`, { method: "POST" });
 export const unfavoriteExercise = (id: string) => request<void>(`/exercises/${id}/favorite`, { method: "DELETE" });
 
+// Admin-only "tag for cleanup review" toggle, set via the Exercise Library
+// page's multi-select mode — see schema.prisma's Exercise.markedForRemoval.
+export const setExerciseMarkedForRemoval = (id: string, marked: boolean) =>
+  request<{ id: string; markedForRemoval: boolean }>(`/exercises/${id}/mark-removal`, { method: "PATCH", body: JSON.stringify({ marked }) });
+
 // ---- Activities (cardio: distance/time based) ----
 export interface ActivityDto {
   id: string;

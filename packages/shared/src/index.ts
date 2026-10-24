@@ -39,6 +39,7 @@ export interface Exercise {
   instructionSteps: Record<string, string[]> | null;
   isFavorite: boolean; // per-user — see ExerciseFavorite; always sorted first in library/search lists
   starredMuscles: string[]; // admin-curated "top pick for this muscle" tags — see schema.prisma comment
+  markedForRemoval: boolean; // admin's "get rid of this" tag from the library-cleanup multi-select, see schema.prisma comment
 }
 
 export interface Activity {
