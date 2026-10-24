@@ -268,7 +268,12 @@ export const PRTable = memo(function PRTable({
                     <span className="flex-1 min-w-0 text-[13px] font-medium leading-tight line-clamp-2">{ex?.name ?? "Unknown exercise"}</span>
                   </div>
                   <span className="text-[13px] font-semibold text-right" style={{ color: "var(--color-accent)" }}>
-                    {loading ? "…" : formatMax(r?.oneRMActual ?? null, unit)}
+                    {/* Falls back to the Epley estimate when there's no logged
+                        literal single yet — a program that never schedules a
+                        true 1-rep set (e.g. the Power Split, whose heaviest
+                        sets are triples/fives) would otherwise show "-"
+                        forever despite the lifter clearly getting stronger. */}
+                    {loading ? "…" : r?.oneRMActual == null && r?.oneRM != null ? `~${formatMax(r.oneRM, unit)}` : formatMax(r?.oneRMActual ?? null, unit)}
                   </span>
                   <span className="text-[13px] text-right" style={{ color: "var(--color-neutral-300)" }}>
                     {loading ? "…" : formatMax(r?.threeRM ?? null, unit)}

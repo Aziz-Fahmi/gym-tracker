@@ -10,7 +10,7 @@ import { DropdownMenu } from "../components/DropdownMenu";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
-import { DISPLAY_TOGGLE_KEYS, RIR_COLOR, roleForExercise, round1, SPLIT_ROLE_STYLE, usePersistedToggle } from "../lib/powerSplitDisplay";
+import { DISPLAY_TOGGLE_KEYS, getPersistedWeek, RIR_COLOR, roleForExercise, round1, setPersistedWeek, SPLIT_ROLE_STYLE, usePersistedToggle } from "../lib/powerSplitDisplay";
 import {
   addPowerSplitWeek,
   closePowerSplitBlock,
@@ -83,11 +83,16 @@ export default function PowerSplitBlockPage() {
     getPowerSplitBlock(id)
       .then((b) => {
         setBlock(b);
-        const firstUnlocked = b.weeks.find((w) => !w.locked);
-        setWeekNumber((firstUnlocked ?? b.weeks[b.weeks.length - 1]).weekNumber);
+        const persisted = getPersistedWeek(id);
+        const fallback = b.weeks.find((w) => !w.locked) ?? b.weeks[b.weeks.length - 1];
+        setWeekNumber(persisted != null && b.weeks.some((w) => w.weekNumber === persisted) ? persisted : fallback.weekNumber);
       })
       .catch((e) => setError((e as Error).message));
   }, [id]);
+
+  useEffect(() => {
+    if (id && weekNumber != null) setPersistedWeek(id, weekNumber);
+  }, [id, weekNumber]);
 
   // Needed up front for the picture icons on every exercise row/card, not
   // just lazily when starting a workout — same cached GET as every other
@@ -297,19 +302,21 @@ export default function PowerSplitBlockPage() {
         {nonDeloadWeeks.map((w) => (
           <WeekChip key={w.weekNumber} label={`W${w.weekNumber}`} locked={w.locked} active={w.weekNumber === weekNumber} onClick={() => setWeekNumber(w.weekNumber)} />
         ))}
-        {/* Only offered once the lifter has actually reached week 4 (or
-            later) — there's no way to know you want to push for another
-            week before you've lived through the base 4, so the button
-            doesn't even appear while viewing weeks 1-3. */}
-        {!isClosed && (week?.weekNumber ?? 0) >= 4 && (
+        {/* Only offered once the base 4 weeks exist (always true) and the
+            lifter hasn't already moved on to the deload — extending from
+            an earlier week wouldn't make sense while later weeks are still
+            ahead of you. Labeled (not just an icon) since a bare "+" circle
+            at the end of a scrolling chip row is easy to miss entirely. */}
+        {!isClosed && (
           <button
             onClick={handleAddWeek}
             disabled={busy}
-            aria-label="Add week"
-            className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
+            aria-label="Add another week before the deload"
+            className="shrink-0 h-8 px-3 rounded-full text-[13px] font-semibold flex items-center gap-1 whitespace-nowrap"
             style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)", border: "1px dashed var(--color-neutral-700)" }}
           >
-            <Plus size={14} weight="bold" />
+            <Plus size={13} weight="bold" />
+            Add week
           </button>
         )}
         {!isClosed && block.extensionWeeksTaken > 0 && (

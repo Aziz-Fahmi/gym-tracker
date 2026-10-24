@@ -1,14 +1,16 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, ListChecks, Lock, Moon, Percent, Sliders, Trash, TrendUp } from "@phosphor-icons/react";
+import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, ListChecks, Lock, Moon, Percent, Plus, Sliders, Trash, TrendUp } from "@phosphor-icons/react";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import {
   DISPLAY_TOGGLE_KEYS,
+  getPersistedWeek,
   LINE_META,
   RIR_COLOR,
   ROLE_BADGE_LABEL,
   ROLE_LEGEND,
+  setPersistedWeek,
   SPLIT_ROLE_STYLE,
   SplitRole,
   DAY_LINE_ORDER,
@@ -22,7 +24,7 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
-import { deletePowerSplitBlock, getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock } from "../api";
+import { addPowerSplitWeek, deletePowerSplitBlock, getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock } from "../api";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 
@@ -129,6 +131,7 @@ export default function PowerSplitSheet() {
   const [hideTM, setHideTM] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideTM, false);
   const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
   const [deleting, setDeleting] = useState(false);
+  const [addingWeek, setAddingWeek] = useState(false);
   const { confirm, dialog } = useConfirm();
 
   useEffect(() => {
@@ -137,13 +140,18 @@ export default function PowerSplitSheet() {
       .then((b) => {
         setBlock(b);
         if (weekNumber == null) {
-          const firstUnlocked = b.weeks.find((w) => !w.locked);
-          setWeekNumber((firstUnlocked ?? b.weeks[b.weeks.length - 1]).weekNumber);
+          const persisted = getPersistedWeek(id);
+          const fallback = b.weeks.find((w) => !w.locked) ?? b.weeks[b.weeks.length - 1];
+          setWeekNumber(persisted != null && b.weeks.some((w) => w.weekNumber === persisted) ? persisted : fallback.weekNumber);
         }
       })
       .catch((e) => setError((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  useEffect(() => {
+    if (id && weekNumber != null) setPersistedWeek(id, weekNumber);
+  }, [id, weekNumber]);
 
   const week = useMemo(() => block?.weeks.find((w) => w.weekNumber === weekNumber) ?? null, [block, weekNumber]);
 
@@ -173,6 +181,18 @@ export default function PowerSplitSheet() {
     } catch (e) {
       setError((e as Error).message);
       setDeleting(false);
+    }
+  }
+
+  async function handleAddWeek() {
+    setAddingWeek(true);
+    try {
+      const updated = await addPowerSplitWeek(blockId, currentBlock.version);
+      setBlock(updated);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAddingWeek(false);
     }
   }
 
@@ -515,6 +535,18 @@ export default function PowerSplitSheet() {
         {nonDeloadWeeks.map((w) => (
           <WeekChip key={w.weekNumber} label={`W${w.weekNumber}`} locked={w.locked} active={w.weekNumber === weekNumber} onClick={() => setWeekNumber(w.weekNumber)} />
         ))}
+        {!isClosed && (
+          <button
+            onClick={handleAddWeek}
+            disabled={addingWeek}
+            aria-label="Add another week before the deload"
+            className="shrink-0 h-8 px-3 rounded-full text-[13px] font-semibold flex items-center gap-1 whitespace-nowrap"
+            style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)", border: "1px dashed var(--color-neutral-700)" }}
+          >
+            <Plus size={13} weight="bold" />
+            Add week
+          </button>
+        )}
         <WeekChip label="Deload" deload locked={deloadWeek.locked} active={deloadWeek.weekNumber === weekNumber} onClick={() => setWeekNumber(deloadWeek.weekNumber)} />
       </div>
 

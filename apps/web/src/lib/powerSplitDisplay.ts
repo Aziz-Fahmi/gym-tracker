@@ -106,3 +106,21 @@ export const DISPLAY_TOGGLE_KEYS = {
   hideTM: "gym-tracker-power-split-hide-tm",
   hideRPE: "gym-tracker-power-split-hide-rpe",
 } as const;
+
+// `PsWeek.locked` is only ever true via `lockedWeekNumbers`, which nothing
+// in the app currently writes to — every week reports unlocked forever, so
+// "first unlocked week" can't be used as a stand-in for "the week the
+// lifter is actually on". Persisting last-viewed week per block (set by
+// Day/Sheet view, read by both of them plus the hub's progress indicator)
+// is a real signal instead.
+function currentWeekKey(blockId: string): string {
+  return `gym-tracker-power-split-${blockId}-current-week`;
+}
+export function getPersistedWeek(blockId: string): number | null {
+  const raw = localStorage.getItem(currentWeekKey(blockId));
+  const n = raw != null ? Number(raw) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+export function setPersistedWeek(blockId: string, weekNumber: number): void {
+  localStorage.setItem(currentWeekKey(blockId), String(weekNumber));
+}

@@ -1,10 +1,14 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, Lightning, Minus, Scales, TrendDown, TrendUp } from "@phosphor-icons/react";
+import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, Info, Lightning, Minus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { Nav } from "../components/Nav";
 import { createPowerSplitBlock, getPowerSplitBlock, getPowerSplitHistory, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsHistoryEntry, PsLiftId, PsOverride } from "../api";
+import { getPersistedWeek } from "../lib/powerSplitDisplay";
+
+const ONBOARDING_SEEN_KEY = "gym-tracker-power-split-onboarding-seen";
 
 const MAIN_LIFTS = [
   { key: "bench" as const, label: "Bench" },
@@ -46,13 +50,24 @@ export default function PowerSplitHub() {
   const [history, setHistory] = useState<PsHistoryEntry[]>([]);
   const [openBlockDetail, setOpenBlockDetail] = useState<PsBlock | null>(null);
   const [showSetup, setShowSetup] = useState(false);
+  // Shown automatically the very first time this page is ever opened
+  // (regardless of whether a block already exists), and reopenable anytime
+  // via the header's info icon — so an existing user can pull it up without
+  // needing to be in a fresh, block-less state to see it.
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   useEffect(() => {
     listPowerSplitBlocks()
       .then(setBlocks)
       .catch(() => setBlocks([]));
     getPowerSplitHistory().then(setHistory).catch(() => {});
+    if (!localStorage.getItem(ONBOARDING_SEEN_KEY)) setOnboardingOpen(true);
   }, []);
+
+  function closeOnboarding() {
+    localStorage.setItem(ONBOARDING_SEEN_KEY, "1");
+    setOnboardingOpen(false);
+  }
 
   useEffect(() => {
     if (prefill) setShowSetup(true);
@@ -79,9 +94,15 @@ export default function PowerSplitHub() {
 
   const currentWeekInfo = useMemo(() => {
     if (!openBlockDetail) return null;
-    const idx = openBlockDetail.weeks.findIndex((w) => !w.locked);
-    const pos = idx === -1 ? openBlockDetail.weeks.length : idx + 1;
-    const weekNumber = idx === -1 ? openBlockDetail.weeks[openBlockDetail.weeks.length - 1].weekNumber : openBlockDetail.weeks[idx].weekNumber;
+    // `PsWeek.locked` has no writer anywhere in the app yet (see
+    // powerSplitDisplay.ts) — every week reports unlocked, so it can't tell
+    // us which week the lifter is actually on. The last-viewed week
+    // persisted by Day/Sheet view is the only real signal available;
+    // defaults to week 1 for a block that's never been opened yet.
+    const persisted = getPersistedWeek(openBlockDetail.id);
+    const idx = persisted != null ? openBlockDetail.weeks.findIndex((w) => w.weekNumber === persisted) : -1;
+    const pos = idx === -1 ? 1 : idx + 1;
+    const weekNumber = idx === -1 ? openBlockDetail.weeks[0].weekNumber : openBlockDetail.weeks[idx].weekNumber;
     return { pos, total: openBlockDetail.weeks.length, weekNumber };
   }, [openBlockDetail]);
 
@@ -93,6 +114,9 @@ export default function PowerSplitHub() {
         <div className="flex-1 text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           4-Day Powerlifting Split
         </div>
+        <button onClick={() => setOnboardingOpen(true)} aria-label="How this works" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+          <Info size={19} />
+        </button>
       </div>
 
       {blocks === null && (
@@ -149,21 +173,18 @@ export default function PowerSplitHub() {
           )}
 
           {!openBlock && blocks.length === 0 && (
-            <div className="rounded-2xl p-4 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
-              <div className="flex items-center gap-2">
-                <Barbell size={18} weight="bold" style={{ color: "var(--neon)" }} />
+            <button onClick={() => setOnboardingOpen(true)} className="rounded-2xl p-4 flex items-center gap-3 text-left" style={{ background: "var(--color-neutral-900)" }}>
+              <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)", color: "var(--neon)" }}>
+                <Info size={18} />
+              </span>
+              <span className="flex-1 flex flex-col gap-0.5">
                 <span className="text-sm font-semibold">What this is</span>
-              </div>
-              <p className="text-xs leading-relaxed" style={{ color: "var(--color-neutral-400)" }}>
-                A fixed 4-day powerlifting split (squat, bench, deadlift, OHP) built around your training maxes. Enter your plates and current
-                training maxes once and every week's weights are generated for you, with a deload built into every block.
-              </p>
-              <div className="flex flex-col gap-2.5 pt-1" style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
-                <OnboardingPoint icon={<FileText size={15} />} text="Two ways to view a block: Day view for logging sets as you train, Sheet view for the whole week at a glance. Switch between them anytime." />
-                <OnboardingPoint icon={<Scales size={15} />} text="Accessory and bodybuilding weights stay fixed for the whole block — only your main lifts (squat/bench/deadlift/OHP) progress week to week." />
-                <OnboardingPoint icon={<CalendarCheck size={15} />} text="When you close a block, you'll rate each accessory (too easy / too hard) and that's what decides its starting weight next block." />
-              </div>
-            </div>
+                <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                  Tap to see how the split, the two views, and accessory progression work.
+                </span>
+              </span>
+              <CaretRight size={14} color="var(--color-neutral-600)" />
+            </button>
           )}
 
           {!openBlock && (
@@ -231,6 +252,8 @@ export default function PowerSplitHub() {
           onCreated={(id) => navigate(`/workout/power-split/${id}`)}
         />
       )}
+
+      {onboardingOpen && <OnboardingSheet onClose={closeOnboarding} />}
     </div>
   );
 }
@@ -245,6 +268,40 @@ function OnboardingPoint({ icon, text }: { icon: ReactNode; text: string }) {
         {text}
       </p>
     </div>
+  );
+}
+
+function OnboardingSheet({ onClose }: { onClose: () => void }) {
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg mx-auto flex flex-col gap-4 p-4 pb-5 max-h-[85vh] overflow-y-auto animate-gt-sheet"
+        style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}
+      >
+        <div className="w-9 h-1 rounded-full mx-auto mb-1 shrink-0" style={{ background: "var(--color-neutral-700)" }} />
+        <div className="flex items-center gap-2">
+          <span className="flex-1 text-base font-semibold">How the 4-Day Powerlifting Split works</span>
+          <button onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
+            <X size={14} />
+          </button>
+        </div>
+        <p className="text-xs leading-relaxed" style={{ color: "var(--color-neutral-400)" }}>
+          A fixed 4-day split (squat, bench, deadlift, OHP) built around your training maxes. Enter your plates and current training maxes once
+          and every week's weights are generated for you, with a deload built into every block.
+        </p>
+        <div className="flex flex-col gap-3 pt-1" style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
+          <OnboardingPoint icon={<FileText size={15} />} text="Two ways to view a block: Day view for logging sets as you train, Sheet view for the whole week at a glance. Switch between them anytime from either page." />
+          <OnboardingPoint icon={<Scales size={15} />} text="Accessory and bodybuilding weights stay fixed for the whole block — only your main lifts (squat/bench/deadlift/OHP) progress week to week." />
+          <OnboardingPoint icon={<CalendarCheck size={15} />} text="When you close a block, you'll rate each accessory/bodybuilding exercise (too easy / just right / too hard) — that's what decides its starting weight next block." />
+          <OnboardingPoint icon={<Barbell size={15} />} text="Feeling strong at the end of week 4? Add another week before the deload right from the week switcher, instead of being forced into it." />
+        </div>
+        <button onClick={onClose} className="btn-primary h-12 text-[15px] mt-1 shrink-0">
+          Got it
+        </button>
+      </div>
+    </div>,
+    document.body
   );
 }
 
