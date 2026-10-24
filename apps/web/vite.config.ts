@@ -14,6 +14,23 @@ const hasCert = fs.existsSync(certPath) && fs.existsSync(keyPath);
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        // Day view and Sheet view statically import from each other
+        // (PowerSplitSheet pulls AccessorySettingsSheet from PowerSplitBlock)
+        // and the in-app switcher bounces between them constantly — force
+        // them into one chunk so switching never waits on a second lazy
+        // fetch (that race was the remaining cause of the blank-flash on
+        // slower connections, e.g. over the Tailscale Funnel).
+        manualChunks(id) {
+          if (id.includes("/pages/PowerSplitBlock") || id.includes("/pages/PowerSplitSheet")) {
+            return "power-split-view";
+          }
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     // Fail loudly if the port's taken instead of silently moving to 5174 —

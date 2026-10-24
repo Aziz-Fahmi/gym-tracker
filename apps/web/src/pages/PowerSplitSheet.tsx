@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, ListChecks, Lock, Moon, Percent, Sliders, TrendUp } from "@phosphor-icons/react";
+import { Barbell, BookOpen, Calculator, CalendarBlank, CaretDown, FileText, Gauge, GearSix, ListChecks, Lock, Moon, Percent, Sliders, Trash, TrendUp } from "@phosphor-icons/react";
+import type { Exercise } from "@gym-tracker/shared";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import {
@@ -18,9 +19,12 @@ import {
 } from "../lib/powerSplitDisplay";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
+import { useConfirm } from "../components/ConfirmDialog";
+import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
 import { ToggleRow } from "../components/ToggleRow";
-import { getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock } from "../api";
+import { AccessorySettingsSheet } from "./PowerSplitBlock";
+import { deletePowerSplitBlock, getExercises, getPowerSplitBlock, PsBlock, PsDayId, PsExerciseBlock, setPowerSplitHeldAccessories } from "../api";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 
@@ -126,12 +130,21 @@ export default function PowerSplitSheet() {
   const [hideBodybuilding, setHideBodybuilding] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideBodybuilding, false);
   const [hideTM, setHideTM] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideTM, false);
   const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [accessorySettingsOpen, setAccessorySettingsOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { confirm, dialog } = useConfirm();
 
-  // Mirror of Day view's own preload — warms the Day view chunk as soon as
-  // Sheet view mounts, so switching back has nothing left to download.
   useEffect(() => {
-    import("./PowerSplitBlock");
+    getExercises().then(setExercises).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    document.body.style.overflow = accessorySettingsOpen ? "hidden" : "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [accessorySettingsOpen]);
 
   useEffect(() => {
     if (!id) return;
@@ -161,7 +174,22 @@ export default function PowerSplitSheet() {
       </div>
     );
   }
-  if (!block || !week) return null;
+  if (!block || !week || !id) return null;
+  const blockId = id;
+  const currentBlock = block;
+
+  async function handleDeleteBlock() {
+    const ok = await confirm(`Delete block #${currentBlock.blockNumber}? This removes it completely, including its history. This can't be undone.`);
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      await deletePowerSplitBlock(blockId);
+      navigate("/workout/power-split");
+    } catch (e) {
+      setError((e as Error).message);
+      setDeleting(false);
+    }
+  }
 
   const deloadWeek = block.weeks[block.weeks.length - 1];
   const nonDeloadWeeks = block.weeks.slice(0, -1);
@@ -196,6 +224,21 @@ export default function PowerSplitSheet() {
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Block #{block.blockNumber}
         </div>
+        <button onClick={() => setAccessorySettingsOpen(true)} aria-label="Accessory weight settings" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+          <GearSix size={17} />
+        </button>
+        <DropdownMenu
+          items={[
+            {
+              label: deleting ? "Deleting..." : "Delete block",
+              danger: true,
+              icon: <Trash size={18} />,
+              onSelect: () => {
+                if (!deleting) handleDeleteBlock();
+              },
+            },
+          ]}
+        />
       </div>
 
       {isClosed && (
@@ -509,6 +552,19 @@ export default function PowerSplitSheet() {
           />
         ))}
       </div>
+      {dialog}
+      {accessorySettingsOpen && (
+        <AccessorySettingsSheet
+          block={block}
+          exercises={exercises}
+          onClose={() => setAccessorySettingsOpen(false)}
+          onSave={async (names) => {
+            const updated = await setPowerSplitHeldAccessories(blockId, names, weekNumber ?? 1);
+            setBlock(updated);
+            setAccessorySettingsOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

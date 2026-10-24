@@ -784,7 +784,7 @@ function MiniNumberField({ label, value, onChange, step = 0.5 }: { label: string
 // the accessory still appears every week at whatever weight it's already at,
 // just never steps further. Only affects extension weeks; weeks 1-4 and the
 // deload follow the spec's fixed per-week table regardless.
-function AccessorySettingsSheet({
+export function AccessorySettingsSheet({
   block,
   exercises,
   onClose,
