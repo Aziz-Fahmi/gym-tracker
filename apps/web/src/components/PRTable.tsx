@@ -262,7 +262,7 @@ export const PRTable = memo(function PRTable({
             const r = rows.get(id);
             const dragging = draggingId === id;
             return (
-              <SwipeToDelete key={id} rounded={false} onDelete={() => removeExercise(id)} onClick={() => !draggingId && navigate(`/exercise/${id}`)}>
+              <SwipeToDelete key={id} rounded={false} onDelete={() => removeExercise(id)}>
                 <div
                   ref={(el) => {
                     if (el) rowRefs.current.set(id, el);
@@ -281,7 +281,11 @@ export const PRTable = memo(function PRTable({
                     transition: dragging ? "none" : "transform 0.15s ease",
                   }}
                 >
-                  <div className="flex items-center gap-2 min-w-0 pr-1">
+                  <div
+                    className="flex items-center gap-2 min-w-0 pr-1"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => !draggingId && navigate(`/exercise/${id}`)}
+                  >
                     {order.length > 1 && (
                       <span
                         onPointerDown={(e) => handleDragPointerDown(id, e)}

@@ -51,8 +51,8 @@ export function usePrompt() {
             if (e.key === "Enter") respond(value.trim() || null);
             if (e.key === "Escape") respond(null);
           }}
-          className="w-full h-12 px-4 rounded-2xl text-sm outline-none"
-          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+          className="w-full h-12 px-4 rounded-2xl text-sm"
+          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)", outline: "none" }}
         />
         <div className="flex flex-col items-center gap-2 pt-1">
           <button onClick={() => respond(value.trim() || null)} className="btn-primary h-11 w-full max-w-[220px] text-sm">
@@ -144,8 +144,8 @@ export function usePromptPair() {
                     if (e.key === "Enter") respond([values[0].trim(), values[1].trim()]);
                     if (e.key === "Escape") respond(null);
                   }}
-                  className="flex-1 h-full bg-transparent outline-none text-sm"
-                  style={{ color: "var(--color-text)" }}
+                  className="flex-1 h-full bg-transparent text-sm"
+                  style={{ color: "var(--color-text)", outline: "none" }}
                 />
               </div>
             </div>
