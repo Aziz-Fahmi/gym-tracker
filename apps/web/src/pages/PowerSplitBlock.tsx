@@ -18,6 +18,7 @@ import {
   editPowerSplitSet,
   getExercises,
   getPowerSplitBlock,
+  listSessions,
   PsBlock,
   PsDayId,
   PsExerciseBlock,
@@ -100,6 +101,38 @@ export default function PowerSplitBlockPage() {
   useEffect(() => {
     getExercises().then(setExercises).catch(() => {});
   }, []);
+
+  // Which of this week's 4 days already have a completed workout logged —
+  // sessions are matched by the exact name startPowerSplitDayWorkout gives
+  // them ("Day X — Block #N, Week W"), since that's the only link back to
+  // a block/week/day a session carries. Used to mark a day done and skip
+  // straight to the next undone one, instead of the lifter having to
+  // remember and manually click past what they already finished.
+  const [doneDays, setDoneDays] = useState<Set<PsDayId>>(new Set());
+  useEffect(() => {
+    if (!block || weekNumber == null) return;
+    listSessions()
+      .then((sessions) => {
+        const done = new Set<PsDayId>();
+        for (const d of [1, 2, 3, 4] as PsDayId[]) {
+          const name = `Day ${d} — Block #${block.blockNumber}, Week ${weekNumber}`;
+          if (sessions.some((s) => s.name === name && s.status === "completed")) done.add(d);
+        }
+        setDoneDays(done);
+      })
+      .catch(() => {});
+  }, [block?.blockNumber, weekNumber]);
+
+  // Land on the first undone day for this week rather than always day 1 —
+  // only on week/day-completion changes, not on every dayId click, so the
+  // lifter can still freely look back at a day they already finished.
+  useEffect(() => {
+    if (doneDays.size === 0) return;
+    if (doneDays.has(dayId) && doneDays.size < 4) {
+      const nextUndone = ([1, 2, 3, 4] as PsDayId[]).find((d) => !doneDays.has(d));
+      if (nextUndone) setDayId(nextUndone);
+    }
+  }, [doneDays]);
 
   // Any of this page's bottom sheets being open shouldn't let the page
   // behind it keep scrolling on a touch drag — same idea as MuscleRecovery's
@@ -210,11 +243,13 @@ export default function PowerSplitBlockPage() {
         </div>
         {!isClosed && (
           <>
-            <button onClick={handleUndo} disabled={busy} aria-label="Undo" className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30" style={{ color: "var(--color-neutral-400)" }}>
-              <ArrowCounterClockwise size={17} />
+            <button onClick={handleUndo} disabled={busy} aria-label="Undo last change" className="h-8 px-2 rounded-full flex items-center gap-1 text-xs font-semibold disabled:opacity-30" style={{ color: "var(--color-neutral-400)" }}>
+              <ArrowCounterClockwise size={15} />
+              Undo
             </button>
-            <button onClick={handleRedo} disabled={busy} aria-label="Redo" className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30" style={{ color: "var(--color-neutral-400)" }}>
-              <ArrowClockwise size={17} />
+            <button onClick={handleRedo} disabled={busy} aria-label="Redo last undone change" className="h-8 px-2 rounded-full flex items-center gap-1 text-xs font-semibold disabled:opacity-30" style={{ color: "var(--color-neutral-400)" }}>
+              <ArrowClockwise size={15} />
+              Redo
             </button>
           </>
         )}
@@ -336,18 +371,19 @@ export default function PowerSplitBlockPage() {
       <div className="flex justify-center gap-1.5">
         {([1, 2, 3, 4] as PsDayId[]).map((d) => {
           const on = d === dayId;
+          const done = doneDays.has(d);
           return (
             <button
               key={d}
               onClick={() => setDayId(d)}
               className="shrink-0 h-8 px-3 rounded-full text-[13px] font-semibold flex items-center gap-1 whitespace-nowrap"
               style={{
-                border: `1px solid ${on ? "var(--neon)" : "var(--color-neutral-700)"}`,
-                background: on ? "var(--neon)" : "transparent",
-                color: on ? "#0a0a0a" : "var(--color-text)",
+                border: `1px solid ${on ? "var(--neon)" : done ? "transparent" : "var(--color-neutral-700)"}`,
+                background: on ? "var(--neon)" : done ? "var(--color-neutral-900)" : "transparent",
+                color: on ? "#0a0a0a" : done ? "var(--color-neutral-600)" : "var(--color-text)",
               }}
             >
-              <Barbell size={12} weight={on ? "bold" : "regular"} />
+              {done ? <CheckCircle size={12} weight="fill" /> : <Barbell size={12} weight={on ? "bold" : "regular"} />}
               {DAY_LABELS[String(d)]}
             </button>
           );
@@ -357,11 +393,20 @@ export default function PowerSplitBlockPage() {
       {week && (
         <button
           onClick={() => handleStartWorkout(week)}
-          disabled={starting}
+          disabled={starting || doneDays.has(dayId)}
           className="btn-primary w-full h-11 text-sm flex items-center justify-center gap-2 disabled:opacity-40"
         >
-          <Barbell size={16} weight="bold" />
-          {starting ? "Starting..." : `Start Day ${dayId} workout`}
+          {doneDays.has(dayId) ? (
+            <>
+              <CheckCircle size={16} weight="bold" />
+              Day {dayId} done
+            </>
+          ) : (
+            <>
+              <Barbell size={16} weight="bold" />
+              {starting ? "Starting..." : `Start Day ${dayId} workout`}
+            </>
+          )}
         </button>
       )}
 

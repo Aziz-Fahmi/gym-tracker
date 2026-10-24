@@ -5,8 +5,15 @@ import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, Info, Lightn
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { Nav } from "../components/Nav";
-import { createPowerSplitBlock, getPowerSplitBlock, getPowerSplitHistory, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsHistoryEntry, PsLiftId, PsOverride } from "../api";
+import type { Exercise } from "@gym-tracker/shared";
+import { EXERCISE_NAMES } from "@gym-tracker/shared";
+import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
 import { getPersistedWeek } from "../lib/powerSplitDisplay";
+
+// A training max above this is never a typo-free real input for any of
+// these four lifts — guards against "1000" fat-fingered into a field with
+// no other sanity check.
+const MAX_REALISTIC_TM_KG = 400;
 
 const ONBOARDING_SEEN_KEY = "gym-tracker-power-split-onboarding-seen";
 
@@ -258,43 +265,44 @@ export default function PowerSplitHub() {
   );
 }
 
-function OnboardingPoint({ icon, text }: { icon: ReactNode; text: string }) {
-  return (
-    <div className="flex items-start gap-2.5">
-      <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)", color: "var(--neon)" }}>
-        {icon}
-      </span>
-      <p className="text-xs leading-relaxed flex-1" style={{ color: "var(--color-neutral-400)" }}>
-        {text}
-      </p>
-    </div>
-  );
-}
+const ONBOARDING_TILES: { icon: ReactNode; color: string; title: string; text: string }[] = [
+  { icon: <FileText size={18} />, color: "var(--neon)", title: "Day & Sheet view", text: "Log sets, or see the whole week" },
+  { icon: <Scales size={18} />, color: "#e8b84b", title: "Fixed within a block", text: "Accessories don't move until close" },
+  { icon: <CalendarCheck size={18} />, color: "#5b9bf7", title: "Close = feedback", text: "Rate each one, it sets next block" },
+  { icon: <Barbell size={18} />, color: "#a78bfa", title: "Push further", text: "+Add week before the deload" },
+];
 
 function OnboardingSheet({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg mx-auto flex flex-col gap-4 p-4 pb-5 max-h-[85vh] overflow-y-auto animate-gt-sheet"
+        className="w-full max-w-lg mx-auto flex flex-col gap-3 p-4 pb-5 animate-gt-sheet"
         style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}
       >
         <div className="w-9 h-1 rounded-full mx-auto mb-1 shrink-0" style={{ background: "var(--color-neutral-700)" }} />
         <div className="flex items-center gap-2">
-          <span className="flex-1 text-base font-semibold">How the 4-Day Powerlifting Split works</span>
+          <span className="flex-1 text-base font-semibold">How this works</span>
           <button onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
             <X size={14} />
           </button>
         </div>
-        <p className="text-xs leading-relaxed" style={{ color: "var(--color-neutral-400)" }}>
-          A fixed 4-day split (squat, bench, deadlift, OHP) built around your training maxes. Enter your plates and current training maxes once
-          and every week's weights are generated for you, with a deload built into every block.
-        </p>
-        <div className="flex flex-col gap-3 pt-1" style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
-          <OnboardingPoint icon={<FileText size={15} />} text="Two ways to view a block: Day view for logging sets as you train, Sheet view for the whole week at a glance. Switch between them anytime from either page." />
-          <OnboardingPoint icon={<Scales size={15} />} text="Accessory and bodybuilding weights stay fixed for the whole block — only your main lifts (squat/bench/deadlift/OHP) progress week to week." />
-          <OnboardingPoint icon={<CalendarCheck size={15} />} text="When you close a block, you'll rate each accessory/bodybuilding exercise (too easy / just right / too hard) — that's what decides its starting weight next block." />
-          <OnboardingPoint icon={<Barbell size={15} />} text="Feeling strong at the end of week 4? Add another week before the deload right from the week switcher, instead of being forced into it." />
+        <div className="grid grid-cols-2 gap-2.5">
+          {ONBOARDING_TILES.map((t) => (
+            <div
+              key={t.title}
+              className="rounded-2xl p-3 flex flex-col gap-1.5"
+              style={{ background: `color-mix(in oklab, ${t.color} 14%, var(--color-neutral-900))`, borderLeft: `3px solid ${t.color}` }}
+            >
+              <span className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: `color-mix(in oklab, ${t.color} 24%, transparent)`, color: t.color }}>
+                {t.icon}
+              </span>
+              <span className="text-[13px] font-semibold leading-tight">{t.title}</span>
+              <span className="text-[11px] leading-snug" style={{ color: "var(--color-neutral-400)" }}>
+                {t.text}
+              </span>
+            </div>
+          ))}
         </div>
         <button onClick={onClose} className="btn-primary h-12 text-[15px] mt-1 shrink-0">
           Got it
@@ -322,9 +330,78 @@ function SetupForm({
   const [cableStepKg, setCableStepKg] = useState(2.5);
   const [maxes, setMaxes] = useState<PrefillMaxes>(prefill ?? { bench: 0, squat: 0, deadlift: 0, ohp: 0 });
   const [generating, setGenerating] = useState(false);
+  const [detecting, setDetecting] = useState(false);
+  const [detectedCount, setDetectedCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+
+  useEffect(() => {
+    getExercises().then(setExercises).catch(() => {});
+  }, []);
 
   const allFilled = MAIN_LIFTS.every((l) => maxes[l.key] > 0);
+
+  function mainLiftExerciseIds(): Partial<Record<(typeof MAIN_LIFTS)[number]["key"], string>> {
+    const out: Partial<Record<(typeof MAIN_LIFTS)[number]["key"], string>> = {};
+    for (const l of MAIN_LIFTS) {
+      const id = exercises.find((e) => e.name === EXERCISE_NAMES[l.key])?.id;
+      if (id) out[l.key] = id;
+    }
+    return out;
+  }
+
+  // Looks up each lift's best-ever Epley-estimated 1RM from the user's own
+  // logged history (same number PRTable falls back to) and prefills a
+  // training max as ~90% of it — the same convention explained in the info
+  // button above. Lifts with no logged history at all are left untouched.
+  async function handleDetectMaxes() {
+    setDetecting(true);
+    setDetectedCount(null);
+    try {
+      const ids = mainLiftExerciseIds();
+      const idList = Object.values(ids).filter((id): id is string => !!id);
+      if (idList.length === 0) {
+        setDetectedCount(0);
+        return;
+      }
+      const rows = await getRepMaxes(idList);
+      const byId = new Map(rows.map((r) => [r.exerciseId, r]));
+      let found = 0;
+      setMaxes((prev) => {
+        const next = { ...prev };
+        for (const l of MAIN_LIFTS) {
+          const id = ids[l.key];
+          const oneRM = id ? byId.get(id)?.oneRM ?? null : null;
+          if (oneRM == null) continue;
+          next[l.key] = Math.min(MAX_REALISTIC_TM_KG, Math.round((oneRM * 0.9) / 2.5) * 2.5);
+          found++;
+        }
+        return next;
+      });
+      setDetectedCount(found);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDetecting(false);
+    }
+  }
+
+  // Best-effort: the new block's 4 main lifts get added to the Profile PR
+  // table automatically (merged with whatever's already there, never
+  // removing an existing pick) so the numbers this split is built around
+  // show up there without the lifter having to separately go add them.
+  async function addMainLiftsToPrTable() {
+    try {
+      const ids = Object.values(mainLiftExerciseIds());
+      if (ids.length === 0) return;
+      const user = await getUser();
+      const existing = user.prTableExerciseIds ?? [];
+      const merged = [...existing, ...ids.filter((id) => !existing.includes(id))];
+      if (merged.length !== existing.length) await updateUser({ prTableExerciseIds: merged });
+    } catch {
+      // Never block block creation on this — it's a convenience, not a requirement.
+    }
+  }
 
   async function handleGenerate() {
     setGenerating(true);
@@ -335,6 +412,7 @@ function SetupForm({
         maxesKg: maxes,
         overrides: prefillOverrides ?? undefined,
       });
+      await addMainLiftsToPrTable();
       onCreated(block.id);
     } catch (e) {
       setError((e as Error).message);
@@ -378,13 +456,28 @@ function SetupForm({
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-semibold flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
-          Training maxes (kg)
-          <ChartInfoButton
-            title="Training maxes"
-            description="Your training max, not your true 1-rep max — typically ~90% of a true 1RM. Every percentage in the split works off these four numbers, so being conservative here keeps every prescribed weight honest."
-          />
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="flex-1 text-sm font-semibold flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
+            Training maxes (kg)
+            <ChartInfoButton
+              title="Training maxes"
+              description="Your training max, not your true 1-rep max — typically ~90% of a true 1RM. Every percentage in the split works off these four numbers, so being conservative here keeps every prescribed weight honest."
+            />
+          </span>
+          <button
+            onClick={handleDetectMaxes}
+            disabled={detecting}
+            className="h-7 px-2.5 rounded-full text-[11px] font-semibold disabled:opacity-40"
+            style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)", color: "var(--neon)" }}
+          >
+            {detecting ? "Checking…" : "Detect from history"}
+          </button>
+        </div>
+        {detectedCount != null && (
+          <p className="text-xs" style={{ color: detectedCount > 0 ? "var(--neon)" : "var(--color-neutral-500)" }}>
+            {detectedCount > 0 ? `Filled ${detectedCount} of 4 from your logged lifts (~90% of your best estimated 1RM).` : "No logged history found for these lifts yet — enter them manually."}
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2">
           {MAIN_LIFTS.map((lift) => (
             <div key={lift.key} className="flex flex-col gap-1.5 rounded-2xl p-3" style={{ background: "var(--color-neutral-900)" }}>
@@ -394,8 +487,10 @@ function SetupForm({
               <input
                 type="number"
                 inputMode="decimal"
+                min={0}
+                max={MAX_REALISTIC_TM_KG}
                 value={maxes[lift.key] || ""}
-                onChange={(e) => setMaxes((prev) => ({ ...prev, [lift.key]: Number(e.target.value) || 0 }))}
+                onChange={(e) => setMaxes((prev) => ({ ...prev, [lift.key]: Math.max(0, Math.min(MAX_REALISTIC_TM_KG, Number(e.target.value) || 0)) }))}
                 placeholder="0"
                 className="w-full h-10 px-2.5 rounded-xl text-[15px] outline-none"
                 style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
