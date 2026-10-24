@@ -461,7 +461,12 @@ function DayTable({
         />
       </div>
       <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
-        <table className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 400 }}>
+        {/* Keyed on the filters: rowSpan'd exercise cells span a variable
+            number of rows depending on which are hidden, and patching that
+            in place (rather than a clean remount) leaves stale rowSpan
+            geometry behind in the browser's table layout, producing
+            overlapping/ghosted rows. */}
+        <table key={`${hideWarmups}-${hideAccessories}`} className="text-[11px]" style={{ borderCollapse: "collapse", minWidth: 400 }}>
           <thead>
             <tr style={{ background: "var(--color-neutral-800)" }}>
               <th className="sticky left-0 text-left font-semibold px-1.5 py-1.5" style={{ background: "var(--color-neutral-800)", minWidth: 64, maxWidth: 64 }}>
