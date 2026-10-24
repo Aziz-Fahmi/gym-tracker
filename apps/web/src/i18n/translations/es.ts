@@ -495,6 +495,7 @@ const es: Partial<TranslationDict> = {
     preferredEquipment: "Equipo preferido",
     generateWorkout: "Generar entrenamiento",
     replaceExercise: "Reemplazar ejercicio",
+    regenerate: "Regenerar",
     pickOwn: "Elegir mis propios ejercicios",
     pickOwnDesc: "Explora la biblioteca y toca para seleccionar",
     suggestedWorkout: "Entrenamiento sugerido",

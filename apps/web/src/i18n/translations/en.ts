@@ -524,6 +524,7 @@ const en = {
     preferredEquipment: "Preferred equipment",
     generateWorkout: "Generate workout",
     replaceExercise: "Replace exercise",
+    regenerate: "Regenerate",
     pickOwn: "Pick my own exercises",
     pickOwnDesc: "Browse the library and tap to select",
     suggestedWorkout: "Suggested workout",

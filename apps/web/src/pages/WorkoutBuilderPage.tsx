@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowsClockwise, DotsSixVertical, HandPointing, Info, MagicWand, Plus, Shuffle, SlidersHorizontal, X } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowsClockwise, DotsSixVertical, HandPointing, Info, MagicWand, Plus, Shuffle, SlidersHorizontal, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { addDayToProgram, addEntry, addSet, createCustomProgram, createSession, getExercises } from "../api";
 import { AddToRoutineModal } from "../components/AddToRoutineModal";
+import { DropdownMenu } from "../components/DropdownMenu";
 import { EntityImage } from "../components/EntityImage";
 import { ExercisePicker } from "../components/ExercisePicker";
 import { EquipmentFilterSheet } from "../components/EquipmentFilterSheet";
+import { SwipeBlocks } from "../components/SwipeBlocks";
+import { getMuscleCoverExercise } from "../lib/muscleCover";
 import { saveReturnScroll } from "../lib/returnScroll";
 import { useMuscleRecoveryInfo } from "../lib/useMuscleRecovery";
 import { useT } from "../i18n/I18nContext";
@@ -403,6 +406,30 @@ export default function WorkoutBuilderPage() {
     setSwappingIndex(null);
   }
 
+  // One-tap swap for "another exercise, same muscle" — unlike Replace
+  // (which hands the user the picker to choose freely), this just draws
+  // again from the same candidate pool `generate()` uses: favorites first,
+  // then compounds, then accessories, excluding whatever's already in the
+  // plan so it can't just hand back a duplicate.
+  function regenerateAt(i: number) {
+    const current = plan[i].exercise;
+    const tag = current.muscleGroups[0]?.toLowerCase() ?? "";
+    const usedIds = new Set(plan.map((p) => p.exercise.id));
+    const pool = library.filter((e) => {
+      if ((e.muscleGroups[0]?.toLowerCase() ?? "") !== tag) return false;
+      if (usedIds.has(e.id)) return false;
+      if (filterEquipment.length && !(e.equipment && filterEquipment.includes(e.equipment))) return false;
+      return true;
+    });
+    if (!pool.length) return;
+    const favorites = pool.filter((e) => e.isFavorite);
+    const compounds = pool.filter((e) => !e.isFavorite && e.category === "compound");
+    const accessories = pool.filter((e) => !e.isFavorite && e.category !== "compound");
+    const ordered = favorites.length ? favorites : compounds.length ? compounds : accessories;
+    const pick = ordered[Math.floor(Math.random() * ordered.length)];
+    replaceAt(i, pick);
+  }
+
 
   const totalSets = plan.reduce((sum, p) => sum + p.sets, 0);
   const summary = `${plan.length} ${plan.length === 1 ? t("builder.exercise") : t("builder.exercises")} · ${totalSets} ${t("builder.sets")} · ${t("builder.about")} ${plan.length * 9} ${t("builder.min")}`;
@@ -470,13 +497,22 @@ export default function WorkoutBuilderPage() {
         <span className="text-[11px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-500)" }}>
           {t("builder.trainingToday")}
         </span>
-        <div className="flex flex-wrap gap-1.5">
-          {readyTags.map((tag) => (
-            <span key={tag} className="flex items-center gap-1.5 h-8 px-3.5 rounded-full text-[13px]" style={{ background: "var(--color-surface)" }}>
-              <span className="w-2 h-2 rounded-full" style={{ background: "#f4f4f0", boxShadow: "inset 0 0 0 1px var(--color-neutral-600)" }} />
-              {tRaw(`muscles.${tag}`)}
-            </span>
-          ))}
+        <div className="flex flex-wrap gap-2">
+          {readyTags.map((tag) => {
+            const cover = getMuscleCoverExercise(tag, library);
+            return (
+              <span
+                key={tag}
+                className="flex items-center gap-2 h-10 pl-1.5 pr-3.5 rounded-full text-[13px] font-semibold"
+                style={{ background: "color-mix(in oklab, var(--color-accent) 10%, var(--color-surface))", border: "1px solid color-mix(in oklab, var(--color-accent) 30%, var(--color-neutral-800))" }}
+              >
+                <span className="w-7 h-7 rounded-full overflow-hidden shrink-0" style={{ background: "var(--color-neutral-900)" }}>
+                  {cover && <EntityImage name={cover.name} imageUrl={cover.imageUrl} thumbPath={cover.thumbPath} demoImageUrl={cover.demoImageUrl} />}
+                </span>
+                {tRaw(`muscles.${tag}`)}
+              </span>
+            );
+          })}
         </div>
         {note && (
           <span className="text-xs" style={{ color: "var(--color-neutral-400)" }}>
@@ -494,6 +530,23 @@ export default function WorkoutBuilderPage() {
       {showSetup ? (
         <div className="flex flex-col gap-3">
           <span className="text-[15px] font-semibold">{t("builder.setupTitle")}</span>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-500)" }}>
+              {t("builder.preferredEquipment")}
+            </span>
+            <button
+              onClick={() => setEquipmentSheetOpen(true)}
+              className="h-10 px-3.5 rounded-full text-sm flex items-center justify-between gap-1.5"
+              style={{
+                border: `1px solid ${filterEquipment.length ? "var(--color-accent)" : "var(--color-divider)"}`,
+                color: filterEquipment.length ? "var(--color-accent)" : "var(--color-text)",
+              }}
+            >
+              <span className="truncate">{filterEquipment.length ? filterEquipment.map((e) => tRaw(`equipment.${e}`)).join(", ") : t("library.allEquipment")}</span>
+              <SlidersHorizontal size={13} weight="bold" className="shrink-0" />
+            </button>
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-500)" }}>
@@ -523,23 +576,6 @@ export default function WorkoutBuilderPage() {
                 </div>
               </div>
             ))}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-500)" }}>
-              {t("builder.preferredEquipment")}
-            </span>
-            <button
-              onClick={() => setEquipmentSheetOpen(true)}
-              className="h-10 px-3.5 rounded-full text-sm flex items-center justify-between gap-1.5"
-              style={{
-                border: `1px solid ${filterEquipment.length ? "var(--color-accent)" : "var(--color-divider)"}`,
-                color: filterEquipment.length ? "var(--color-accent)" : "var(--color-text)",
-              }}
-            >
-              <span className="truncate">{filterEquipment.length ? filterEquipment.map((e) => tRaw(`equipment.${e}`)).join(", ") : t("library.allEquipment")}</span>
-              <SlidersHorizontal size={13} weight="bold" className="shrink-0" />
-            </button>
           </div>
 
           <div className="flex gap-2 mt-1">
@@ -572,13 +608,18 @@ export default function WorkoutBuilderPage() {
               navigate("/workout/library/pick", { state: { returnTo: "/workout/builder" } });
             }}
             className="flex items-center gap-3.5 p-[18px] rounded-[24px] text-left animate-gt-rise"
-            style={{ background: "var(--color-surface)", border: "1px solid var(--color-neutral-800)" }}
+            style={{
+              background: "linear-gradient(165deg, color-mix(in oklab, #38bdf8 20%, var(--color-surface)) 0%, var(--color-surface) 46%)",
+              border: "1px solid color-mix(in oklab, #38bdf8 35%, var(--color-neutral-800))",
+            }}
           >
-            <span className="w-12 h-12 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-900)" }}>
-              <HandPointing size={22} color="var(--color-accent)" />
+            <span className="w-12 h-12 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, #38bdf8 25%, var(--color-neutral-900))" }}>
+              <HandPointing size={22} weight="fill" color="#38bdf8" />
             </span>
             <span className="flex flex-col gap-0.5">
-              <span className="text-lg font-semibold">{t("builder.pickOwn")}</span>
+              <span className="text-lg font-semibold" style={{ color: "#38bdf8" }}>
+                {t("builder.pickOwn")}
+              </span>
               <span className="text-[13px]" style={{ color: "var(--color-neutral-400)" }}>
                 {t("builder.pickOwnDesc")}
               </span>
@@ -593,67 +634,82 @@ export default function WorkoutBuilderPage() {
               {summary}
             </span>
           </div>
-          <div className="flex flex-col gap-1.5">
-            {plan.map((p, i) => (
-              <div
-                key={p.exercise.id}
-                ref={(el) => (rowRefs.current[i] = el)}
-                className="flex items-center gap-2.5 py-2.5 pl-2 pr-3 rounded-2xl animate-gt-rise"
-                style={{ background: "var(--color-surface)", position: "relative" }}
-              >
-                <div
-                  role="button"
-                  tabIndex={0}
-                  aria-label={t("builder.dragToReorder")}
-                  className="w-9 h-11 -ml-2 flex items-center justify-center shrink-0"
-                  style={{ color: "var(--color-neutral-400)", cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
-                  onPointerDown={(e) => handleHandleDown(e, i)}
-                >
-                  <DotsSixVertical size={18} weight="bold" style={{ pointerEvents: "none" }} />
-                </div>
-                <span className="w-14 h-14 rounded-xl shrink-0 overflow-hidden" style={{ background: "var(--color-neutral-900)" }}>
-                  <EntityImage name={p.exercise.name} imageUrl={p.exercise.imageUrl} thumbPath={p.exercise.thumbPath} demoImageUrl={p.exercise.demoImageUrl} />
-                </span>
-                <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                  <span className="text-[15px] font-medium leading-snug line-clamp-2">{p.exercise.name}</span>
-                  <span className="text-xs capitalize" style={{ color: "var(--color-neutral-500)" }}>
-                    {tRaw(`muscles.${p.exercise.muscleGroups[0]?.toLowerCase() ?? "Unassigned"}`)}
-                  </span>
-                  <span className="text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
-                    {p.sets} × {p.exercise.isTimed ? "45s" : p.reps}
-                  </span>
-                </span>
-                <div className="flex flex-col items-center gap-1 shrink-0">
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => setSwappingIndex(swappingIndex === i ? null : i)}
-                      aria-label={t("builder.replaceExercise")}
-                      title={t("builder.replaceExercise")}
-                      className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
-                      style={{
-                        background: swappingIndex === i ? "var(--neon)" : "var(--color-neutral-900)",
-                        color: swappingIndex === i ? "#0a0a0a" : "var(--color-neutral-400)",
-                      }}
+          <div className="flex flex-col gap-2">
+            {plan.length > 0 && (
+              <SwipeBlocks
+                items={plan}
+                blockSize={3}
+                renderItem={(p, i) => (
+                  <div
+                    key={p.exercise.id}
+                    ref={(el) => (rowRefs.current[i] = el)}
+                    className="flex items-center gap-2.5 py-2.5 pl-2 pr-1.5 rounded-2xl animate-gt-rise"
+                    style={{ background: "var(--color-surface)", position: "relative" }}
+                  >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-label={t("builder.dragToReorder")}
+                      className="w-9 h-11 -ml-2 flex items-center justify-center shrink-0"
+                      style={{ color: "var(--color-neutral-400)", cursor: "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}
+                      onPointerDown={(e) => handleHandleDown(e, i)}
                     >
-                      <ArrowsClockwise size={14} />
-                    </button>
-                    <button
+                      <DotsSixVertical size={18} weight="bold" style={{ pointerEvents: "none" }} />
+                    </div>
+                    <span
                       onClick={() => goViewInLibrary(p.exercise.id)}
-                      aria-label={t("library.viewInLibrary")}
-                      className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
-                      style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
+                      className="w-14 h-14 rounded-xl shrink-0 overflow-hidden"
+                      style={{ background: "var(--color-neutral-900)", cursor: "pointer" }}
                     >
-                      <Info size={14} />
-                    </button>
+                      <EntityImage name={p.exercise.name} imageUrl={p.exercise.imageUrl} thumbPath={p.exercise.thumbPath} demoImageUrl={p.exercise.demoImageUrl} />
+                    </span>
+                    <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                      <span className="text-[15px] font-medium leading-snug line-clamp-2">{p.exercise.name}</span>
+                      <span className="text-xs capitalize" style={{ color: "var(--color-neutral-500)" }}>
+                        {tRaw(`muscles.${p.exercise.muscleGroups[0]?.toLowerCase() ?? "Unassigned"}`)}
+                      </span>
+                      <span className="text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
+                        {p.sets} × {p.exercise.isTimed ? "45s" : p.reps}
+                      </span>
+                    </span>
+                    <DropdownMenu
+                      items={[
+                        {
+                          label: t("builder.replaceExercise"),
+                          icon: <ArrowsClockwise size={16} />,
+                          onSelect: () => setSwappingIndex(i),
+                        },
+                        {
+                          label: t("builder.regenerate"),
+                          icon: <Shuffle size={16} />,
+                          onSelect: () => regenerateAt(i),
+                        },
+                        {
+                          label: t("library.viewInLibrary"),
+                          icon: <Info size={16} />,
+                          onSelect: () => goViewInLibrary(p.exercise.id),
+                        },
+                        {
+                          label: t("builder.removeExercise"),
+                          icon: <Trash size={16} />,
+                          onSelect: () => removeAt(i),
+                          danger: true,
+                        },
+                      ]}
+                    />
                   </div>
-                  <button onClick={() => removeAt(i)} aria-label={t("builder.removeExercise")} className="w-7 h-6 shrink-0 flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
-                    <X size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
+                )}
+              />
+            )}
             {swappingIndex != null && (
-              <ExercisePicker single onAdd={([newExercise]) => replaceAt(swappingIndex, newExercise)} onCancel={() => setSwappingIndex(null)} />
+              <ExercisePicker
+                single
+                initialMuscleGroups={
+                  plan[swappingIndex]?.exercise.muscleGroups[0] ? [plan[swappingIndex].exercise.muscleGroups[0].toLowerCase()] : undefined
+                }
+                onAdd={([newExercise]) => replaceAt(swappingIndex, newExercise)}
+                onCancel={() => setSwappingIndex(null)}
+              />
             )}
             {plan.length === 0 && (
               <p className="text-sm py-3 text-center" style={{ color: "var(--color-neutral-500)" }}>

@@ -29,6 +29,7 @@ export function ExercisePicker({
   single = false,
   recentExerciseIds,
   swipeLayout = false,
+  initialMuscleGroups,
 }: {
   onAdd: (exercises: Exercise[]) => void;
   onCancel: () => void;
@@ -48,6 +49,11 @@ export function ExercisePicker({
   // same gesture as StartWorkout's split-day preview, instead of a scroll
   // list.
   swipeLayout?: boolean;
+  // Pre-seeds the muscle-group filter — e.g. the workout builder's "Replace
+  // exercise" action opens this already scoped to the exercise being
+  // replaced, instead of a blind full-library search. Only applies to
+  // `single` mode (batch mode always restores from its own saved draft).
+  initialMuscleGroups?: string[];
 }) {
   const navigate = useNavigate();
   const { t, tRaw } = useT();
@@ -94,7 +100,7 @@ export function ExercisePicker({
     availableEquipment,
     filteredExercises,
   } = useExerciseFilters(exercises, {
-    muscleGroups: restoredDraft?.muscleGroups,
+    muscleGroups: initialMuscleGroups ?? restoredDraft?.muscleGroups,
     equipment: restoredDraft?.equipment,
     favoritesOnly: restoredDraft?.favoritesOnly,
   });

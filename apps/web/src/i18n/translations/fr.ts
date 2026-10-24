@@ -495,6 +495,7 @@ const fr: Partial<TranslationDict> = {
     preferredEquipment: "Équipement préféré",
     generateWorkout: "Générer la séance",
     replaceExercise: "Remplacer l'exercice",
+    regenerate: "Régénérer",
     pickOwn: "Choisir mes propres exercices",
     pickOwnDesc: "Parcourez la bibliothèque et touchez pour sélectionner",
     suggestedWorkout: "Séance suggérée",
