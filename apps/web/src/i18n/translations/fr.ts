@@ -313,6 +313,7 @@ const fr: Partial<TranslationDict> = {
     seeAll: "Tout voir",
     ringTitle: "Objectif hebdomadaire",
     ringGoalMet: "Objectif atteint",
+    ringGoalExceeded: "Objectif dépassé",
     ringToGo: "restant",
     ringOfWeek: "sur",
     ringThisWeek: "cette semaine",

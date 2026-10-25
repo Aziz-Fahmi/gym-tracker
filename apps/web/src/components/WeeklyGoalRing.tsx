@@ -46,19 +46,33 @@ export function WeeklyGoalRing({
   const circumference = 100; // pathLength="100" on the circle
   const offset = circumference * (1 - pct);
   const met = displayValue >= target;
+  // Going past target gets its own amber "bonus tier" instead of the same
+  // teal as exactly meeting it — still a positive color (not red/danger),
+  // just visually distinct so overachieving a week actually reads as extra.
+  const exceeded = displayValue > target;
+  const ringColor = exceeded ? "#e8b84b" : "var(--color-accent)";
 
   return (
     <div className="h-full rounded-[24px] p-3.5 pb-3 flex flex-col items-center justify-between gap-2.5" style={{ background: "var(--color-surface)" }}>
       <div className="self-stretch flex items-center justify-between gap-1.5">
-        <span className="flex items-center gap-1">
-          <span className="text-[13px] font-semibold">{t("home.ringTitle")}</span>
+        <span className="flex items-center gap-1 shrink-0">
+          <span className="text-[13px] font-semibold whitespace-nowrap">{t("home.ringTitle")}</span>
           {infoDescription && <ChartInfoButton title={t("home.ringTitle")} description={infoDescription} />}
         </span>
         <span
           className="text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
-          style={{ background: met ? "var(--color-accent-900)" : "var(--color-neutral-900)", color: met ? "var(--color-accent-200)" : "var(--color-neutral-400)" }}
+          style={{
+            background: exceeded ? "color-mix(in oklab, #e8b84b 22%, var(--color-neutral-900))" : met ? "var(--color-accent-900)" : "var(--color-neutral-900)",
+            color: exceeded ? "#e8b84b" : met ? "var(--color-accent-200)" : "var(--color-neutral-400)",
+          }}
         >
-          {met ? t("home.ringGoalMet") : inRangeMode ? t("home.ringBelowGoal") : `${target - doneThisWeek} ${t("home.ringToGo")}`}
+          {exceeded
+            ? t("home.ringGoalExceeded")
+            : met
+              ? t("home.ringGoalMet")
+              : inRangeMode
+                ? t("home.ringBelowGoal")
+                : `${target - doneThisWeek} ${t("home.ringToGo")}`}
         </span>
       </div>
       <div className="relative w-full max-w-[156px]" style={{ aspectRatio: "1" }}>
@@ -73,7 +87,7 @@ export function WeeklyGoalRing({
             strokeDashoffset={offset}
             strokeLinecap="round"
             className="animate-gt-ring"
-            style={{ fill: "none", stroke: "var(--color-accent)", strokeWidth: 9, transition: "stroke-dashoffset .5s" }}
+            style={{ fill: "none", stroke: ringColor, strokeWidth: 9, transition: "stroke-dashoffset .5s, stroke .3s" }}
           />
           {Array.from({ length: target }, (_, i) => {
             const angle = (i / target) * Math.PI * 2;
@@ -85,8 +99,8 @@ export function WeeklyGoalRing({
                 r="4.5"
                 className="animate-gt-fade"
                 style={{
-                  fill: i < Math.round(displayValue) ? "var(--color-accent)" : "var(--color-surface)",
-                  stroke: "var(--color-accent)",
+                  fill: i < Math.round(displayValue) ? ringColor : "var(--color-surface)",
+                  stroke: ringColor,
                   strokeWidth: 1.5,
                   animationDelay: `${0.4 + i * 0.08}s`,
                 }}
@@ -95,7 +109,7 @@ export function WeeklyGoalRing({
           })}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <Barbell size={16} weight="fill" color="var(--color-accent)" className="animate-gt-pop" style={{ animationDelay: ".2s" }} />
+          <Barbell size={16} weight="fill" color={ringColor} className="animate-gt-pop" style={{ animationDelay: ".2s" }} />
           <span className="text-[38px] font-semibold leading-none animate-gt-rise" style={{ fontFamily: "var(--font-display)", animationDelay: ".15s" }}>
             {inRangeMode ? displayValue.toFixed(1) : displayValue}
           </span>

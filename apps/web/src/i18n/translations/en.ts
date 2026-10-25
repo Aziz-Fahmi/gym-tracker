@@ -313,6 +313,7 @@ const en = {
     seeAll: "See all",
     ringTitle: "Weekly goal",
     ringGoalMet: "Goal met",
+    ringGoalExceeded: "Goal exceeded",
     ringToGo: "to go",
     ringOfWeek: "of",
     ringThisWeek: "this week",

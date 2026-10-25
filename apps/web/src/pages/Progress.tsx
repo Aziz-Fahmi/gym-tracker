@@ -245,7 +245,7 @@ export default function Progress() {
         </div>
       )}
 
-      <div className="px-4 grid gap-2" style={{ gridTemplateColumns: "1.2fr 1fr" }}>
+      <div className="px-4 grid gap-2" style={{ gridTemplateColumns: "1.35fr 1fr" }}>
         <WeeklyGoalRing doneThisWeek={doneThisWeek} infoDescription={t("progressPage.weeklyGoalDesc")} rangeAverage={weeklyAverageInRange} />
         <div className="flex flex-col gap-2">
           <div className="flex-1 rounded-[24px] p-3.5 flex flex-col items-center justify-center gap-1 text-center relative" style={{ background: "var(--color-surface)" }}>
