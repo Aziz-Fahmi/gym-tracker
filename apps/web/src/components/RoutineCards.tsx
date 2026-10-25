@@ -284,7 +284,12 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                             className="h-[54px] rounded-[14px] px-3 flex items-center gap-2 text-left"
                             style={{ background: on ? "var(--neon)" : "var(--color-neutral-900)", color: on ? "#0a0a0a" : "var(--color-text)" }}
                           >
-                            <Barbell size={16} weight={on ? "bold" : "regular"} color={on ? "#0a0a0a" : "var(--color-neutral-400)"} />
+                            <span
+                              className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
+                              style={{ background: on ? "rgba(10,10,10,.14)" : "var(--color-neutral-800)" }}
+                            >
+                              <Barbell size={15} weight="bold" color={on ? "#0a0a0a" : "var(--color-accent)"} />
+                            </span>
                             <span className="text-sm font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
                               {day.label ?? `${t("workout.day")} ${day.dayNumber}`}
                             </span>

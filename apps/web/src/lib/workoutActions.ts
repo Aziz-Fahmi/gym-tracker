@@ -55,41 +55,76 @@ export async function applySessionChangesToDay(session: SessionDto, dayId: strin
   return applyProgramDayChanges(dayId, buildDayFromSession(session, label));
 }
 
-// True if applying `applySessionChangesToDay` right now would actually
-// write something different than what the day already has — gates whether
-// "Keep today's changes?" is worth showing at all, instead of appearing
-// after every single routine workout even when nothing was touched.
-export function dayHasChangedFromSession(session: SessionDto, day: ResolvedDay): boolean {
-  const currentIds = new Set(session.entries.map((e) => e.exerciseId));
-  const originalIds = new Set(day.slots.map((s) => s.exercise.id));
-  if (currentIds.size !== originalIds.size) return true;
-  for (const exId of currentIds) if (!originalIds.has(exId)) return true;
+export interface DayChangeSetDiff {
+  setNumber: number;
+  before: { weight: number; reps: number };
+  after: { weight: number; reps: number };
+}
 
-  for (const slot of day.slots) {
-    const entry = session.entries.find((e) => e.exerciseId === slot.exercise.id);
-    if (!entry) return true;
-    const workingSets = entry.sets.filter((s) => !s.isWarmup);
-    const sourceSets = workingSets.length > 0 ? workingSets : entry.sets;
-    const originalSets = slot.sets.filter((s) => !s.isWarmup);
-    if (sourceSets.length !== originalSets.length) return true;
-    for (let i = 0; i < sourceSets.length; i++) {
-      // Matches buildDefaultSetPayloads' own `?? 0` fallback exactly — that's
-      // what the entry's sets were actually seeded with at session start
-      // (an AMRAP set's null targetReps, or a slot with no resolved weight,
-      // both became a real 0 then, not null), so comparing against the raw
-      // possibly-null target here would flag every untouched AMRAP/no-weight
-      // set as "changed."
-      if (sourceSets[i].reps !== (originalSets[i].targetReps ?? 0)) return true;
-      if (Math.abs(sourceSets[i].weight - (originalSets[i].resolvedWeight ?? 0)) > 0.01) return true;
+export interface DayChangeExerciseDiff {
+  exerciseId: string;
+  name: string;
+  kind: "added" | "removed" | "changed";
+  sets: DayChangeSetDiff[]; // populated only for "changed" — the sets that actually differ
+}
+
+export interface DayChanges {
+  exercises: DayChangeExerciseDiff[];
+  addedActivities: string[]; // activity names
+  removedActivities: string[];
+}
+
+// Structured diff between the session's current state and the routine day
+// it was started from — same comparison `applySessionChangesToDay` would
+// act on, just broken out per exercise/set so the "Keep today's changes?"
+// review can actually show what changed (before -> after) instead of a
+// blind yes/no, and so an unexpected "changed" can be seen and diagnosed
+// instead of just trusted.
+export function getDayChanges(session: SessionDto, day: ResolvedDay): DayChanges {
+  const entryByExerciseId = new Map(session.entries.map((e) => [e.exerciseId, e]));
+  const originalByExerciseId = new Map(day.slots.map((s) => [s.exercise.id, s]));
+  const exercises: DayChangeExerciseDiff[] = [];
+
+  for (const entry of session.entries) {
+    if (!originalByExerciseId.has(entry.exerciseId)) {
+      exercises.push({ exerciseId: entry.exerciseId, name: entry.exercise.name, kind: "added", sets: [] });
     }
   }
 
-  const currentActivityIds = session.activityLogs.map((l) => l.activityId).sort();
-  const originalActivityIds = day.activities.map((a) => a.activity.id).sort();
-  if (currentActivityIds.length !== originalActivityIds.length) return true;
-  for (let i = 0; i < currentActivityIds.length; i++) {
-    if (currentActivityIds[i] !== originalActivityIds[i]) return true;
+  for (const slot of day.slots) {
+    const entry = entryByExerciseId.get(slot.exercise.id);
+    if (!entry) {
+      exercises.push({ exerciseId: slot.exercise.id, name: slot.exercise.name, kind: "removed", sets: [] });
+      continue;
+    }
+    const workingSets = entry.sets.filter((s) => !s.isWarmup);
+    const sourceSets = workingSets.length > 0 ? workingSets : entry.sets;
+    const originalSets = slot.sets.filter((s) => !s.isWarmup);
+    const setDiffs: DayChangeSetDiff[] = [];
+    const len = Math.max(sourceSets.length, originalSets.length);
+    for (let i = 0; i < len; i++) {
+      const after = sourceSets[i] ? { weight: sourceSets[i].weight, reps: sourceSets[i].reps } : { weight: 0, reps: 0 };
+      // Matches buildDefaultSetPayloads' own `?? 0` fallback exactly — that's
+      // what the entry's sets were actually seeded with at session start (an
+      // AMRAP set's null targetReps, or a slot with no resolved weight, both
+      // became a real 0 then, not null), so comparing against the raw
+      // possibly-null target would flag every untouched AMRAP/no-weight set.
+      const before = { weight: originalSets[i]?.resolvedWeight ?? 0, reps: originalSets[i]?.targetReps ?? 0 };
+      if (after.reps !== before.reps || Math.abs(after.weight - before.weight) > 0.01) {
+        setDiffs.push({ setNumber: i + 1, before, after });
+      }
+    }
+    if (setDiffs.length > 0) exercises.push({ exerciseId: slot.exercise.id, name: slot.exercise.name, kind: "changed", sets: setDiffs });
   }
 
-  return false;
+  const currentActivityIds = new Set(session.activityLogs.map((l) => l.activityId));
+  const originalActivityIds = new Set(day.activities.map((a) => a.activity.id));
+  const addedActivities = session.activityLogs.filter((l) => !originalActivityIds.has(l.activityId)).map((l) => l.activity.name);
+  const removedActivities = day.activities.filter((a) => !currentActivityIds.has(a.activity.id)).map((a) => a.activity.name);
+
+  return { exercises, addedActivities, removedActivities };
+}
+
+export function dayHasAnyChanges(changes: DayChanges): boolean {
+  return changes.exercises.length > 0 || changes.addedActivities.length > 0 || changes.removedActivities.length > 0;
 }

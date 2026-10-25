@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { Exercise, ProgramType } from "@gym-tracker/shared";
-import { ArrowCounterClockwise, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Star, Stop, Timer, Trash, TrendUp, Warning, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Stop, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
   ActivityLogDto,
@@ -34,7 +34,7 @@ import {
   startActivityLog,
   updateActivityLog,
 } from "../api";
-import { applySessionChangesToDay, dayHasChangedFromSession } from "../lib/workoutActions";
+import { applySessionChangesToDay, DayChanges, dayHasAnyChanges, getDayChanges } from "../lib/workoutActions";
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
 import { getActivityIcon } from "../lib/activityIcons";
@@ -744,16 +744,20 @@ export default function ActiveSession() {
   const [linkPickerForEntryId, setLinkPickerForEntryId] = useState<string | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const [showFinishSummary, setShowFinishSummary] = useState(false);
-  // Full-screen overlay — lock background scroll while it's open, same as
-  // every other modal/overlay in the app.
+  // Shown first, as soon as "Finish" is tapped — the unfinished-set count
+  // and the day-change diff, with a way back to the workout, before
+  // anything is actually committed.
+  const [showFinishReview, setShowFinishReview] = useState(false);
+  // Full-screen overlays — lock background scroll while open, same as every
+  // other modal/overlay in the app.
   useEffect(() => {
-    if (!showFinishSummary) return;
+    if (!showFinishSummary && !showFinishReview) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [showFinishSummary]);
+  }, [showFinishSummary, showFinishReview]);
   const [mediaBusy, setMediaBusy] = useState(false);
   // Sequential crop/zoom/rotate step for newly-picked photos — one file at a
   // time via ImageCropper (same tool bodyweight/avatar photos already use),
@@ -2124,16 +2128,51 @@ export default function ActiveSession() {
     }
   }
 
-  async function handleFinish() {
+  // Shown in the pre-finish review screen regardless of day-change status —
+  // informational, doesn't block finishing.
+  const unfinishedCount = session ? session.entries.reduce((sum, e) => sum + e.sets.filter((s) => !s.isDone).length, 0) : 0;
+
+  // Only offered when this session came from a custom routine's day — a
+  // 531/generated program's %TM-based plan isn't something "today's actual
+  // weight" can overwrite. Rebuilds that day's exercises/sets/activities
+  // from this session's final state (whatever was added, removed, or
+  // changed), so starting the same day again shows today's numbers instead
+  // of the original plan.
+  const canApplyDayChanges = !!(session?.programId && session?.programDayId && programType === "custom");
+  // Computed fresh each render, shown in the pre-finish review screen so the
+  // "keep changes?" choice always comes with what will actually change —
+  // and so an unexpected diff is visible/diagnosable instead of a blind
+  // yes/no prompt that showed even when nothing had actually changed.
+  const dayChanges: DayChanges | null = session && resolvedDay ? getDayChanges(session, resolvedDay) : null;
+  const dayHasChanges = !!dayChanges && dayHasAnyChanges(dayChanges);
+
+  // One-off confetti burst for the "Workout complete!" card — same visual
+  // language as CelebrationOverlay's PR confetti, generated once since this
+  // page only mounts for the one session being finished.
+  const finishConfetti = useMemo(
+    () =>
+      Array.from({ length: 16 }, (_, i) => {
+        const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.4;
+        const dist = 70 + Math.random() * 55;
+        return {
+          id: i,
+          color: ["var(--neon)", "var(--color-accent)", "#f4f4f0"][i % 3],
+          tx: Math.cos(angle) * dist,
+          ty: Math.sin(angle) * dist,
+          rot: Math.round((Math.random() - 0.5) * 360),
+          delay: Math.random() * 0.08,
+        };
+      }),
+    []
+  );
+
+  // Tapping "Finish" always opens the review screen below first — it shows
+  // the unfinished-set count and the day-change diff (if any) with a way
+  // back to the workout, instead of finishing immediately with no chance to
+  // reconsider.
+  async function commitFinish(applyChanges: boolean) {
     if (!id || !session) return;
-    const unfinishedCount = session.entries.reduce((sum, e) => sum + e.sets.filter((s) => !s.isDone).length, 0);
-    if (unfinishedCount > 0) {
-      const ok = await confirm(
-        `You still have ${unfinishedCount} unfinished set${unfinishedCount === 1 ? "" : "s"}. Finish anyway?`,
-        "Finish anyway"
-      );
-      if (!ok) return;
-    }
+    setShowFinishReview(false);
     try {
       // Stop the clock on any activities (e.g. cycling) still running inside
       // this workout — finishing the workout finishes them too.
@@ -2148,28 +2187,17 @@ export default function ActiveSession() {
       setRestTimers({});
       sessionStorage.removeItem(restStorageKey);
       localStorage.removeItem(`gym-tracker-focus-${id}`);
-      setShowFinishSummary(true);
       clearWorkoutNotification();
+      setShowFinishSummary(true);
     } catch (e) {
       setError((e as Error).message);
+      return;
+    }
+    if (canApplyDayChanges && dayHasChanges) {
+      if (applyChanges) await handleApplyDayChanges();
+      else setDayChangesState("skipped");
     }
   }
-
-  // Only offered when this session came from a custom routine's day — a
-  // 531/generated program's %TM-based plan isn't something "today's actual
-  // weight" can overwrite. Rebuilds that day's exercises/sets/activities
-  // from this session's final state (whatever was added, removed, or
-  // changed), so starting the same day again shows today's numbers instead
-  // of the original plan.
-  const canApplyDayChanges = !!(session?.programId && session?.programDayId && programType === "custom");
-  // Only worth showing the "Keep today's changes?" prompt at all if
-  // anything actually differs from the day's original plan — otherwise it
-  // popped up after every single routine workout, even ones logged exactly
-  // as planned. Computed fresh each render so it still reflects "no longer
-  // different" right after the user applies (keeping the "applied"/
-  // "skipped" confirmation states below visible either way, since those are
-  // keyed off `dayChangesState`, not off this).
-  const dayHasChanges = !!session && !!resolvedDay && dayHasChangedFromSession(session, resolvedDay);
 
   async function handleApplyDayChanges() {
     if (!session?.programDayId) return;
@@ -2322,7 +2350,7 @@ export default function ActiveSession() {
             </button>
           </div>
           {isInProgress && !readOnly ? (
-            <button onClick={handleFinish} className="btn-primary h-9 px-4 shrink-0">
+            <button onClick={() => setShowFinishReview(true)} className="btn-primary h-9 px-4 shrink-0">
               Finish
             </button>
           ) : (
@@ -3147,6 +3175,100 @@ export default function ActiveSession() {
         />
       )}
 
+      {showFinishReview && (
+        <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }} onClick={() => setShowFinishReview(false)}>
+          <div
+            className="w-full rounded-[28px] p-5 flex flex-col gap-4 animate-gt-modal max-h-[85vh] overflow-y-auto"
+            style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-lg font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+                Finish workout?
+              </span>
+              <button
+                onClick={() => setShowFinishReview(false)}
+                aria-label="Close"
+                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                style={{ background: "var(--color-neutral-900)" }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {unfinishedCount > 0 && (
+              <div className="rounded-2xl p-3 flex items-center gap-2 text-xs font-medium" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+                <Warning size={16} />
+                {unfinishedCount} set{unfinishedCount === 1 ? "" : "s"} not marked done
+              </div>
+            )}
+
+            {canApplyDayChanges && dayHasChanges && dayChanges && (
+              <div className="rounded-2xl p-3 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium">What changed from the plan</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    Apply to make today's numbers this day's new plan.
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2.5 max-h-[240px] overflow-y-auto">
+                  {dayChanges.exercises.map((ex) => (
+                    <div key={ex.exerciseId} className="flex flex-col gap-1">
+                      <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                        {ex.name}
+                        {ex.kind === "added" && <span style={{ color: "var(--neon)" }}> · added</span>}
+                        {ex.kind === "removed" && <span style={{ color: "var(--color-neutral-500)" }}> · removed</span>}
+                      </span>
+                      {ex.sets.map((s) => (
+                        <span key={s.setNumber} className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                          Set {s.setNumber}: {s.before.weight}×{s.before.reps} → {s.after.weight}×{s.after.reps}
+                        </span>
+                      ))}
+                    </div>
+                  ))}
+                  {dayChanges.addedActivities.map((n) => (
+                    <span key={`add-${n}`} className="text-xs" style={{ color: "var(--neon)" }}>
+                      + {n} added
+                    </span>
+                  ))}
+                  {dayChanges.removedActivities.map((n) => (
+                    <span key={`rm-${n}`} className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                      − {n} removed
+                    </span>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => commitFinish(false)}
+                    className="flex-1 h-11 rounded-full text-sm font-semibold"
+                    style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-300)" }}
+                  >
+                    Keep original plan
+                  </button>
+                  <button onClick={() => commitFinish(true)} className="flex-1 h-11 rounded-full text-sm font-semibold btn-primary">
+                    Apply changes
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!(canApplyDayChanges && dayHasChanges) && (
+              <button onClick={() => commitFinish(false)} className="btn-primary w-full h-11 text-sm">
+                Finish workout
+              </button>
+            )}
+
+            <button
+              onClick={() => setShowFinishReview(false)}
+              className="w-full h-11 text-sm font-semibold rounded-full"
+              style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
+            >
+              Return to workout
+            </button>
+          </div>
+        </div>
+      )}
+
       {showFinishSummary && session.status === "completed" && (
         <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }}>
           <div
@@ -3157,7 +3279,26 @@ export default function ActiveSession() {
               backgroundImage: "radial-gradient(120% 70% at 0% 0%, var(--color-accent-900), transparent 70%)",
             }}
           >
-            <div className="flex flex-col gap-1">
+            <div className="relative flex flex-col items-center gap-2 py-1">
+              {finishConfetti.map((c) => (
+                <span
+                  key={c.id}
+                  className="absolute left-1/2 top-9 w-2 h-2 rounded-sm animate-gt-confetti"
+                  style={
+                    {
+                      background: c.color,
+                      "--tx": `${c.tx}px`,
+                      "--ty": `${c.ty}px`,
+                      "--rot": `${c.rot}deg`,
+                      animationDelay: `${c.delay}s`,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+              <span className="relative w-16 h-16 rounded-full flex items-center justify-center animate-gt-celebrate-badge" style={{ background: "var(--neon)" }}>
+                <Trophy size={30} weight="fill" color="#0a0a0a" />
+                <Sparkle size={14} weight="fill" className="absolute -top-1 -right-1" color="var(--color-accent)" />
+              </span>
               <span className="text-[11px] tracking-[0.12em] uppercase" style={{ color: "var(--color-accent)" }}>
                 Workout complete!
               </span>
@@ -3195,26 +3336,6 @@ export default function ActiveSession() {
               large
             />
 
-            {canApplyDayChanges && dayHasChanges && dayChangesState === "pending" && (
-              <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
-                <span className="text-sm font-medium">Keep today's changes?</span>
-                <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                  Changed weights, sets, or exercises become this day's new plan.
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setDayChangesState("skipped")}
-                    className="flex-1 h-10 rounded-full text-sm font-semibold"
-                    style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-300)" }}
-                  >
-                    Keep as is
-                  </button>
-                  <button onClick={handleApplyDayChanges} className="flex-1 h-10 rounded-full text-sm font-semibold btn-primary">
-                    Apply changes
-                  </button>
-                </div>
-              </div>
-            )}
             {canApplyDayChanges && dayChangesState === "applying" && (
               <div className="rounded-2xl p-3 text-sm font-medium text-center" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
                 Applying...
