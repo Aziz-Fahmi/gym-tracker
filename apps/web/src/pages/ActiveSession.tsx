@@ -54,6 +54,7 @@ import { DropdownMenu } from "../components/DropdownMenu";
 import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
 import { getWorkoutName } from "../lib/workoutActions";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
+import { hapticSetComplete, hapticFinishWorkout, hapticPR } from "../lib/haptics";
 import { DistanceUnit, formatCompactWeight, lbsToKg, toDisplayDistance, toDisplayWeight, toStoredDistance, useUserUnits, WeightUnit } from "../lib/units";
 import {
   clearWorkoutNotification,
@@ -1822,6 +1823,7 @@ export default function ActiveSession() {
 
   async function handleToggleSetDone(entryId: string, s: SetLogDto) {
     const newDone = !s.isDone;
+    if (newDone) hapticSetComplete();
     // Finishing a timed set that's actively being timed must stop the clock
     // in the same action — previously the "Finish set" check button only
     // patched `isDone`, leaving `timingSetId` set and the on-screen stopwatch
@@ -1905,6 +1907,7 @@ export default function ActiveSession() {
         : await patchSet(s.id, { isDone: newDone });
       const updatedPartners = await Promise.all(partnerSets.map((p) => patchSet(p.id, { isDone: newDone })));
       if (newDone && updated.prBadges.length > 0) {
+        hapticPR();
         setCelebration({ badges: updated.prBadges, exerciseName: entry?.exercise.name ?? "" });
       }
       // Merge the server's own response(s) straight into local state — the
@@ -2210,6 +2213,7 @@ export default function ActiveSession() {
   // reconsider.
   async function commitFinish(applyChanges: boolean) {
     if (!id || !session) return;
+    hapticFinishWorkout();
     setShowFinishReview(false);
     try {
       // Stop the clock on any activities (e.g. cycling) still running inside

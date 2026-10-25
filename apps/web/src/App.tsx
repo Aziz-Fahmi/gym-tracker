@@ -9,6 +9,7 @@ import { FloatingWorkoutBar } from "./components/FloatingWorkoutBar";
 import { OfflineSyncBadge } from "./components/OfflineSyncBadge";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { clearWorkoutNotification, clearActivityNotification } from "./lib/workoutNotification";
+import { installGlobalTapHaptics } from "./lib/haptics";
 import { I18nProvider } from "./i18n/I18nContext";
 
 // Every route below is code-split (one JS chunk per page, fetched on first
@@ -84,6 +85,10 @@ export default function App() {
   useEffect(() => {
     clearWorkoutNotification().catch(() => {});
     clearActivityNotification().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    installGlobalTapHaptics();
   }, []);
 
   // Whole-app accent sync: whatever card color the user picked in Account
