@@ -23,6 +23,7 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { MUSCLE_GROUPS, EQUIPMENT_OPTIONS } from "../lib/exerciseOptions";
 import { useExerciseFilters } from "../lib/useExerciseFilters";
 import { EquipmentFilterSheet } from "../components/EquipmentFilterSheet";
+import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { useT } from "../i18n/I18nContext";
 
 interface ExerciseForm {
@@ -78,7 +79,6 @@ const SCROLL_STATE_KEY = "gt-exercise-library-state";
 interface LibraryScrollState {
   query: string;
   activeMuscle: string | null;
-  scrollY: number;
   selectedEquipment: string[];
   favoritesOnly?: boolean;
 }
@@ -256,13 +256,16 @@ export default function ExerciseLibraryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  // Persist query/muscle/scroll so returning from an exercise's detail page
-  // (a real unmount+remount of this page) restores it instead of resetting.
-  // The cleanup fires both on unmount and right before this effect re-runs,
-  // so it always captures the scroll position as of the most recent state.
+  // Persist query/muscle/filters so returning from an exercise's detail page
+  // (a real unmount+remount of this page) restores the drill-down instead of
+  // resetting it. Scroll position itself is handled separately below, via
+  // the same `saveReturnScroll`/`consumeReturnScroll` pair every other list
+  // page in the app uses (Progress, FindFriends, CreateRoutine, etc.) —
+  // that one's proven to work; this page's own from-scratch scroll-restore
+  // attempt (saved on unmount, replayed on a timer) never reliably did.
   useEffect(() => {
     return () => {
-      const state: LibraryScrollState = { query, activeMuscle, scrollY: window.scrollY, selectedEquipment, favoritesOnly };
+      const state: LibraryScrollState = { query, activeMuscle, selectedEquipment, favoritesOnly };
       try {
         sessionStorage.setItem(SCROLL_STATE_KEY, JSON.stringify(state));
       } catch {
@@ -271,26 +274,12 @@ export default function ExerciseLibraryPage() {
     };
   }, [query, activeMuscle, selectedEquipment, favoritesOnly]);
 
-  // One-time scroll restore, deferred until the restored muscle/search state
-  // has actually produced rows to scroll to. Double rAF + a short follow-up
-  // timeout rather than a single rAF — the grid's image tiles are still
-  // settling layout right after `exercises` first populates, so one rAF
-  // sometimes fired before the page was actually tall enough to reach
-  // `savedY`, which silently clamps the scroll back to whatever (shorter)
-  // height existed at that instant.
   useEffect(() => {
     if (scrollRestoredRef.current) return;
-    if (exercises.length === 0) return;
     scrollRestoredRef.current = true;
-    const savedY = restoredRef.current?.scrollY;
-    if (!savedY) return;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        window.scrollTo(0, savedY);
-        setTimeout(() => window.scrollTo(0, savedY), 120);
-      });
-    });
-  }, [exercises]);
+    const y = consumeReturnScroll(window.location.pathname);
+    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+  }, []);
 
   function refresh() {
     getExercises({ search: query || undefined }).then(setExercises).catch((e) => setError(e.message));
@@ -499,7 +488,7 @@ export default function ExerciseLibraryPage() {
             onToggle={toggleEquipment}
             onClear={clearEquipment}
             onClose={() => setEquipmentSheetOpen(false)}
-            resultCount={filteredExercises.length}
+            resultCount={activeMuscle ? activeList.length : filteredExercises.length}
           />
         )}
 
@@ -576,7 +565,11 @@ export default function ExerciseLibraryPage() {
                 return (
                 <Fragment key={ex.id}>
                   <div
-                    onClick={() => (selectMode ? handleToggleMark(ex) : navigate(`/exercise/${ex.id}`))}
+                    onClick={() => {
+                      if (selectMode) return handleToggleMark(ex);
+                      saveReturnScroll();
+                      navigate(`/exercise/${ex.id}`);
+                    }}
                     className="relative rounded-2xl p-2.5 flex flex-col gap-2 min-w-0 cursor-pointer animate-gt-rise active:scale-95 transition-transform duration-150"
                     style={{
                       background: "var(--color-surface)",

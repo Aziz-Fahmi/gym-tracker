@@ -314,6 +314,48 @@ adminRouter.get(
   })
 );
 
+// Shared by the duplicates review and the marked-for-removal review below:
+// how many times each of these exercise ids is actually referenced anywhere
+// a hard delete would break — favorites, training maxes, program slots/sets,
+// logged workout entries, plus the one non-FK reference (`User.prTableExerciseIds`,
+// a JSON string[] column, not a relation).
+async function computeUsage(ids: string[]): Promise<Map<string, number>> {
+  const idSet = new Set(ids);
+  const [favoriteCounts, tmCounts, slotCounts, setCounts, entryCounts, usersWithPrTable] = await Promise.all([
+    prisma.exerciseFavorite.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: ids } }, _count: { _all: true } }),
+    prisma.trainingMax.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: ids } }, _count: { _all: true } }),
+    prisma.programExerciseSlot.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: ids } }, _count: { _all: true } }),
+    prisma.programSet.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: ids } }, _count: { _all: true } }),
+    prisma.workoutExerciseEntry.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: ids } }, _count: { _all: true } }),
+    prisma.user.findMany({ select: { prTableExerciseIds: true } }),
+  ]);
+
+  const usage = new Map<string, number>();
+  function tally(rows: Array<{ exerciseId: string | null; _count: { _all: number } }>) {
+    for (const r of rows) {
+      if (!r.exerciseId) continue;
+      usage.set(r.exerciseId, (usage.get(r.exerciseId) ?? 0) + r._count._all);
+    }
+  }
+  tally(favoriteCounts);
+  tally(tmCounts);
+  tally(slotCounts);
+  tally(setCounts);
+  tally(entryCounts);
+  for (const u of usersWithPrTable) {
+    if (!u.prTableExerciseIds) continue;
+    try {
+      const prIds = JSON.parse(u.prTableExerciseIds) as string[];
+      for (const id of prIds) {
+        if (idSet.has(id)) usage.set(id, (usage.get(id) ?? 0) + 1);
+      }
+    } catch {
+      // malformed JSON on an old row — skip
+    }
+  }
+  return usage;
+}
+
 // GET /api/admin/exercise-duplicates — proposes groups of likely-duplicate
 // library exercises (same primary muscle + equipment, similar name) for a
 // human to review before deciding what, if anything, to hide or delete.
@@ -338,41 +380,8 @@ adminRouter.get(
     });
 
     const clusters = computeDuplicateClusters(exercises);
-    const allIdSet = new Set(clusters.flat().map((e) => e.id));
-    const allIds = [...allIdSet];
-
-    const [favoriteCounts, tmCounts, slotCounts, setCounts, entryCounts, usersWithPrTable] = await Promise.all([
-      prisma.exerciseFavorite.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
-      prisma.trainingMax.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
-      prisma.programExerciseSlot.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
-      prisma.programSet.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
-      prisma.workoutExerciseEntry.groupBy({ by: ["exerciseId"], where: { exerciseId: { in: allIds } }, _count: { _all: true } }),
-      prisma.user.findMany({ select: { prTableExerciseIds: true } }),
-    ]);
-
-    const usage = new Map<string, number>();
-    function tally(rows: Array<{ exerciseId: string | null; _count: { _all: number } }>) {
-      for (const r of rows) {
-        if (!r.exerciseId) continue;
-        usage.set(r.exerciseId, (usage.get(r.exerciseId) ?? 0) + r._count._all);
-      }
-    }
-    tally(favoriteCounts);
-    tally(tmCounts);
-    tally(slotCounts);
-    tally(setCounts);
-    tally(entryCounts);
-    for (const u of usersWithPrTable) {
-      if (!u.prTableExerciseIds) continue;
-      try {
-        const ids = JSON.parse(u.prTableExerciseIds) as string[];
-        for (const id of ids) {
-          if (allIdSet.has(id)) usage.set(id, (usage.get(id) ?? 0) + 1);
-        }
-      } catch {
-        // malformed JSON on an old row — skip
-      }
-    }
+    const allIds = [...new Set(clusters.flat().map((e) => e.id))];
+    const usage = await computeUsage(allIds);
 
     res.json(
       clusters.map((group) => ({
@@ -388,5 +397,66 @@ adminRouter.get(
         })),
       }))
     );
+  })
+);
+
+// GET /api/admin/marked-exercises — everything currently tagged via the
+// Exercise Library's mark-mode multi-select, with real usage counts, so an
+// admin can see what's safe to delete before anything is removed.
+adminRouter.get(
+  "/marked-exercises",
+  asyncHandler(async (_req, res) => {
+    const exercises = await prisma.exercise.findMany({
+      where: { markedForRemoval: true },
+      select: { id: true, name: true, category: true, equipment: true, imageUrl: true, thumbPath: true, demoImageUrl: true, isCustom: true },
+      orderBy: { name: "asc" },
+    });
+    const usage = await computeUsage(exercises.map((e) => e.id));
+
+    res.json(
+      exercises.map((e) => ({
+        id: e.id,
+        name: e.name,
+        category: e.category,
+        equipment: e.equipment,
+        imageUrl: e.imageUrl,
+        thumbPath: e.thumbPath,
+        demoImageUrl: e.demoImageUrl,
+        isCustom: e.isCustom,
+        usageCount: usage.get(e.id) ?? 0,
+      }))
+    );
+  })
+);
+
+// POST /api/admin/marked-exercises/delete-unused — hard-deletes every
+// marked exercise with zero real usage. There is no soft-delete/Trash for
+// Exercise (unlike Program/WorkoutSession), so this is NOT recoverable from
+// within the app — the frontend must confirm with the admin before calling
+// this. Marked exercises that ARE still in use are left untouched (deleting
+// them would violate FK constraints anyway) and reported back so the admin
+// can go swap them out of whatever's using them first.
+adminRouter.post(
+  "/marked-exercises/delete-unused",
+  asyncHandler(async (_req, res) => {
+    const exercises = await prisma.exercise.findMany({
+      where: { markedForRemoval: true },
+      select: { id: true, name: true },
+    });
+    const usage = await computeUsage(exercises.map((e) => e.id));
+
+    const unused = exercises.filter((e) => (usage.get(e.id) ?? 0) === 0);
+    const stillUsed = exercises
+      .filter((e) => (usage.get(e.id) ?? 0) > 0)
+      .map((e) => ({ id: e.id, name: e.name, usageCount: usage.get(e.id)! }));
+
+    if (unused.length > 0) {
+      await prisma.exercise.deleteMany({ where: { id: { in: unused.map((e) => e.id) } } });
+    }
+
+    res.json({
+      deleted: unused.map((e) => ({ id: e.id, name: e.name })),
+      keptInUse: stillUsed,
+    });
   })
 );
