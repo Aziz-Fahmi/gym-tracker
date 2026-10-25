@@ -135,7 +135,7 @@ export default function PowerSplitHub() {
       <div className="flex items-center gap-3 pt-3">
         <BackButton variant="plain" />
         <div className="flex-1 text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          4-Day Powerlifting Split
+          Powerlifting Split
         </div>
         <button onClick={() => setOnboardingOpen(true)} aria-label="How this works" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
           <Info size={19} />
@@ -153,7 +153,7 @@ export default function PowerSplitHub() {
           {openBlock && (
             <div
               className="rounded-2xl p-4 flex flex-col gap-3.5"
-              style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900)), var(--color-neutral-900))", border: "1.5px solid var(--neon)" }}
+              style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900)), var(--color-neutral-900))", border: "1px solid var(--color-neutral-800)" }}
             >
               <div className="flex items-center gap-3">
                 <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>

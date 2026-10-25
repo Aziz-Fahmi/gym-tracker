@@ -65,7 +65,7 @@ export default function WorkoutHub() {
           <NavCard
             onClick={() => setShowPlanSheet(true)}
             icon={<MagicWand size={20} weight="bold" color="#0a0a0a" />}
-            circle={<MagicWand size={30} weight="fill" color="#0a0a0a" />}
+            circle={<MagicWand size={30} weight="fill" color="var(--neon)" />}
             title={<span className="flex items-center gap-1.5">Plan Builder <PremiumBadge compact /></span>}
             sub="Quick plan or full block"
             variant="premium"
@@ -161,7 +161,7 @@ function PlanChoiceSheet({
             <Target size={18} weight="duotone" />
           </span>
           <span className="flex-1 flex flex-col gap-0.5">
-            <span className="text-sm font-semibold">4-Day Powerlifting Split</span>
+            <span className="text-sm font-semibold">Powerlifting Split</span>
             <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
               Bench/squat, paused bench/deadlift, bench/OHP/squat, close-grip/deadlift
             </span>
@@ -208,15 +208,15 @@ function NavCard({
 }) {
   const isNeon = variant === "neon";
   // "Premium" gets its own treatment, not just a flat fill — a diagonal
-  // neon->accent gradient plus a slow pulsing glow, so the one card gating a
-  // paid feature is the one that visually invites a tap instead of blending
-  // in with the plain surface cards around it.
+  // neon->accent gradient, so the one card gating a paid feature is the one
+  // that visually invites a tap instead of blending in with the plain
+  // surface cards around it.
   const isPremium = variant === "premium";
   const isHighlighted = isNeon || isPremium;
   return (
     <button
       onClick={onClick}
-      className={`grid items-stretch gap-3 p-3.5 rounded-[24px] text-left animate-gt-rise transition-transform ${isPremium ? "animate-gt-pulse-glow" : ""}`}
+      className="grid items-stretch gap-3 p-3.5 rounded-[24px] text-left animate-gt-rise transition-transform"
       style={{
         minHeight: HUB_CARD_HEIGHT,
         gridTemplateColumns: "minmax(0,1fr) minmax(0,110px)",

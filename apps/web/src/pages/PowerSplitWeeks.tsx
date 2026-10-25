@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Barbell, CaretRight, CheckCircle, Lock, Minus, Moon, Plus, Trash, Trophy, X } from "@phosphor-icons/react";
+import { CalendarCheck, CaretRight, CheckCircle, Lock, Minus, Moon, Plus, Trash, Trophy, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, EXERCISE_NAMES, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
@@ -288,7 +288,7 @@ function WeekRow({ week, isDeload, done, onClick }: { week: PsWeek; isDeload: bo
           className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
           style={{ background: `color-mix(in oklab, ${tint} 20%, transparent)`, color: tint }}
         >
-          {isDeload ? <Moon size={16} weight="fill" /> : <Barbell size={16} weight="bold" />}
+          {isDeload ? <Moon size={16} weight="fill" /> : <CalendarCheck size={16} weight="bold" />}
         </span>
         <span className="flex-1 flex flex-col gap-0.5 min-w-0">
           <span className="text-sm font-semibold flex items-center gap-1.5">
