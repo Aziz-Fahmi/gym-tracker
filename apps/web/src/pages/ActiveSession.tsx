@@ -366,11 +366,13 @@ export function SessionActivityCard({
 // SetRow's Check/X buttons exactly.
 function PendingActivityCard({
   activity,
+  initialMinutes = 0,
   onComplete,
   onDismiss,
   onDraftChange,
 }: {
   activity: ActivityDto;
+  initialMinutes?: number;
   onComplete: (sec: number, notes: string) => void;
   onDismiss: () => void;
   // Mirrors the in-progress duration/notes up to the parent so a card left
@@ -379,7 +381,7 @@ function PendingActivityCard({
   // this, the draft only ever lived in this card's own state and vanished.
   onDraftChange?: (minutes: number, notes: string) => void;
 }) {
-  const [minutes, setMinutes] = useState(0);
+  const [minutes, setMinutes] = useState(initialMinutes);
   const [notes, setNotes] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [completing, setCompleting] = useState(false);
@@ -3035,7 +3037,16 @@ export default function ActiveSession() {
               </div>
 
               {(!readOnly || entry.notes) && (
-                <div className="px-3.5">
+                // When this exercise has planned %TM/RPE columns, the header
+                // labels for those live on this same row instead of a
+                // separate row above the sets — the notes box only spans the
+                // type+weight+reps width (its border stops before the %TM/
+                // RPE column), with the labels sitting to the right of it.
+                <div
+                  className={plannedMainLiftSets ? "grid items-center gap-1 px-2.5" : "px-3.5"}
+                  style={plannedMainLiftSets ? { gridTemplateColumns: "32px minmax(0,1fr) minmax(0,1fr) 96px 44px" } : undefined}
+                >
+                  {plannedMainLiftSets && <span />}
                   <textarea
                     placeholder="Notes (e.g. form cues)"
                     defaultValue={entry.notes ?? ""}
@@ -3045,8 +3056,24 @@ export default function ActiveSession() {
                     readOnly={readOnly}
                     rows={1}
                     className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
-                    style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
+                    style={{
+                      border: "1px solid var(--color-neutral-800)",
+                      background: "var(--color-neutral-900)",
+                      color: "var(--color-neutral-400)",
+                      gridColumn: plannedMainLiftSets ? "span 2" : undefined,
+                    }}
                   />
+                  {plannedMainLiftSets && (
+                    <div className="flex items-center justify-end gap-2">
+                      <span className="text-[9px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
+                        %TM
+                      </span>
+                      <span className="text-[9px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
+                        RPE
+                      </span>
+                    </div>
+                  )}
+                  {plannedMainLiftSets && <span />}
                 </div>
               )}
 
@@ -3101,23 +3128,6 @@ export default function ActiveSession() {
                       Apply
                     </button>
                   )}
-                </div>
-              )}
-
-              {plannedMainLiftSets && (
-                <div className="grid items-center px-2.5" style={{ gridTemplateColumns: "32px minmax(0,1fr) minmax(0,1fr) 62px 44px" }}>
-                  <span />
-                  <span />
-                  <span />
-                  <div className="flex items-center justify-end gap-1">
-                    <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-600)" }}>
-                      %TM
-                    </span>
-                    <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-600)" }}>
-                      RPE
-                    </span>
-                  </div>
-                  <span />
                 </div>
               )}
 
@@ -3333,10 +3343,11 @@ export default function ActiveSession() {
         ))}
 
         {!readOnly &&
-          pendingFreeformActivities.map(({ key, activity }) => (
+          pendingFreeformActivities.map(({ key, activity, minutes }) => (
             <PendingActivityCard
               key={key}
               activity={activity}
+              initialMinutes={minutes}
               onComplete={(sec, notes) => handleCompleteFreeformActivity(key, activity, sec, notes)}
               onDismiss={() => handleDismissFreeformActivity(key)}
               onDraftChange={(minutes, notes) =>
