@@ -97,62 +97,6 @@ function withSetLabels(sets: SetLogDto[]): Array<SetLogDto & { label: string }> 
   });
 }
 
-// Direct mm:ss entry for a timed set's recorded duration — used when editing
-// a completed workout, where re-running the live stopwatch (the in-progress
-// flow) doesn't make sense since the set was already done in the past.
-function TimeEditor({
-  initialSeconds,
-  onCommit,
-  onCancel,
-}: {
-  initialSeconds: number;
-  onCommit: (totalSeconds: number) => void;
-  onCancel: () => void;
-}) {
-  const [minutes, setMinutes] = useState(String(Math.floor(initialSeconds / 60)));
-  const [seconds, setSeconds] = useState(String(initialSeconds % 60).padStart(2, "0"));
-
-  function commit() {
-    const total = (Number(minutes) || 0) * 60 + (Number(seconds) || 0);
-    if (total > 0) onCommit(total);
-    else onCancel();
-  }
-
-  return (
-    <div className="flex-1 flex items-center gap-1.5">
-      <input
-        autoFocus
-        inputMode="numeric"
-        value={minutes}
-        onChange={(e) => setMinutes(e.target.value.replace(/\D/g, "").slice(0, 3))}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-          if (e.key === "Escape") onCancel();
-        }}
-        className="w-9 bg-transparent text-[21px] font-semibold text-right outline-none"
-        style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}
-      />
-      <span className="text-[21px] font-semibold" style={{ color: "var(--color-text)" }}>
-        :
-      </span>
-      <input
-        inputMode="numeric"
-        value={seconds}
-        onChange={(e) => setSeconds(e.target.value.replace(/\D/g, "").slice(0, 2))}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-          if (e.key === "Escape") onCancel();
-        }}
-        className="w-9 bg-transparent text-[21px] font-semibold outline-none"
-        style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}
-      />
-      <button onClick={commit} aria-label="Save time" className="ml-auto" style={{ color: "var(--color-accent)" }}>
-        <Check size={16} weight="bold" />
-      </button>
-    </div>
-  );
-}
-
 export function SessionActivityCard({
   log,
   distanceUnit,
@@ -2791,12 +2735,6 @@ export default function ActiveSession() {
                               <span className="flex-1 text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
                                 {formatElapsed(liveSeconds)}
                               </span>
-                            ) : editingTimeSetId === s.id ? (
-                              <TimeEditor
-                                initialSeconds={s.reps}
-                                onCommit={(sec) => handleEditSetTime(s.id, sec)}
-                                onCancel={() => setEditingTimeSetId(null)}
-                              />
                             ) : readOnly ? (
                               s.reps > 0 ? (
                                 <span className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
@@ -2807,7 +2745,7 @@ export default function ActiveSession() {
                                   Not timed
                                 </span>
                               )
-                            ) : isInProgress ? (
+                            ) : isInProgress && !s.isDone ? (
                               <span
                                 className="flex-1 text-left text-[22px] font-semibold"
                                 style={{ fontFamily: "var(--font-display)", color: s.reps > 0 ? undefined : "var(--color-neutral-600)" }}
@@ -2815,12 +2753,28 @@ export default function ActiveSession() {
                                 {formatElapsed(s.reps)}
                               </span>
                             ) : (
-                              // Editing a completed workout — plain display, the
-                              // pencil in the far-right box (below) is what
-                              // opens direct mm:ss entry now.
-                              <span className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-                                {s.reps > 0 ? formatElapsed(s.reps) : "Set time"}
-                              </span>
+                              // Done (live) or editing a completed workout —
+                              // either way there's a recorded time with
+                              // nothing live to re-run, just a value to
+                              // adjust — pencil pinned to the box's far right
+                              // via `flex-1` on the time text pushing it there,
+                              // opens the same roulette picker rest duration
+                              // uses instead of a plain mm:ss text field.
+                              <>
+                                <span className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+                                  {s.reps > 0 ? formatElapsed(s.reps) : "Set time"}
+                                </span>
+                                {!readOnly && (
+                                  <button
+                                    onClick={() => setEditingTimeSetId(s.id)}
+                                    aria-label="Edit time"
+                                    className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
+                                    style={{ color: "var(--color-neutral-400)" }}
+                                  >
+                                    <PencilSimple size={14} weight="bold" />
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                           {/* Play / Stop / Replay — one 48x48 slot outside the
@@ -2863,9 +2817,9 @@ export default function ActiveSession() {
                           )}
                           <button
                             key={s.isDone ? "done" : "undone"}
-                            onClick={() => (s.isDone ? setEditingTimeSetId(s.id) : handleToggleSetDone(entry.id, s))}
+                            onClick={() => handleToggleSetDone(entry.id, s)}
                             disabled={readOnly}
-                            aria-label={s.isDone ? "Edit time" : "Mark set done"}
+                            aria-label="Mark set done"
                             className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-transform active:scale-90 ${s.isDone ? "animate-gt-pop" : ""}`}
                             style={{
                               border: s.isDone ? "none" : "1px solid var(--color-neutral-700)",
@@ -2873,7 +2827,7 @@ export default function ActiveSession() {
                               color: s.isDone ? "#0a0a0a" : "var(--color-neutral-600)",
                             }}
                           >
-                            {s.isDone ? <PencilSimple size={18} weight="bold" /> : <Check size={20} weight="bold" />}
+                            <Check size={20} weight="bold" />
                           </button>
                         </div>
                       );
@@ -3335,6 +3289,16 @@ export default function ActiveSession() {
             setEditingRestDurationFor(null);
           }}
           onCancel={() => setEditingRestDurationFor(null)}
+        />
+      )}
+
+      {editingTimeSetId && (
+        <RestDurationPicker
+          title="Set time"
+          thresholdId="timed-set-seconds"
+          initialSeconds={session?.entries.flatMap((e) => e.sets).find((s) => s.id === editingTimeSetId)?.reps ?? 0}
+          onDone={(seconds) => handleEditSetTime(editingTimeSetId, seconds)}
+          onCancel={() => setEditingTimeSetId(null)}
         />
       )}
 

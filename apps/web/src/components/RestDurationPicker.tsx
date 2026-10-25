@@ -25,14 +25,21 @@ function formatMinSec(totalSeconds: number): string {
  */
 export function RestDurationPicker({
   initialSeconds,
+  title = "Rest duration",
+  thresholdId = THRESHOLD_ID,
   onDone,
   onCancel,
 }: {
   initialSeconds: number;
+  // Lets a different roulette-timed-value field (e.g. a timed set's held
+  // duration) reuse this exact picker with its own label and its own
+  // per-device max-range override, instead of sharing "Rest duration"'s.
+  title?: string;
+  thresholdId?: string;
   onDone: (seconds: number) => void;
   onCancel: () => void;
 }) {
-  const [customMax, setCustomMax] = useState<number | null>(() => getRouletteMaxOverride(THRESHOLD_ID));
+  const [customMax, setCustomMax] = useState<number | null>(() => getRouletteMaxOverride(thresholdId));
   const [editingThreshold, setEditingThreshold] = useState(false);
   const maxSeconds = customMax ?? DEFAULT_MAX_SECONDS;
   const count = Math.round((maxSeconds - MIN_SECONDS) / STEP_SECONDS) + 1;
@@ -72,7 +79,7 @@ export function RestDurationPicker({
   }
 
   function handleSaveThreshold(value: number) {
-    setRouletteMaxOverride(THRESHOLD_ID, value);
+    setRouletteMaxOverride(thresholdId, value);
     setCustomMax(value);
     setEditingThreshold(false);
   }
@@ -102,7 +109,7 @@ export function RestDurationPicker({
         </div>
         {editingThreshold && (
           <RouletteThresholdSheet
-            title="Rest duration"
+            title={title}
             unitLabel="sec"
             currentMax={maxSeconds}
             defaultMax={DEFAULT_MAX_SECONDS}
@@ -114,7 +121,7 @@ export function RestDurationPicker({
 
         <div className="flex flex-col items-center gap-2 text-center mt-4">
           <div className="text-[28px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
-            Rest duration
+            {title}
           </div>
         </div>
 
