@@ -138,7 +138,7 @@ export default function Home() {
     <div className="min-h-screen pb-28 max-w-lg mx-auto" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div
-        className="sticky top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[18px] pb-3 min-h-11"
+        className="sticky top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[30px] pb-3 min-h-11"
         style={{ background: "var(--color-bg)" }}
       >
         <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
@@ -149,21 +149,21 @@ export default function Home() {
           <button
             onClick={() => navigate("/friends")}
             aria-label={t("home.search")}
-            className="w-[42px] h-[42px] rounded-full flex items-center justify-center"
+            className="w-12 h-12 rounded-full flex items-center justify-center"
             style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
           >
-            <MagnifyingGlass size={18} weight="bold" />
+            <MagnifyingGlass size={20} weight="bold" />
           </button>
           <button
             onClick={() => setFiltersOpen((v) => !v)}
             aria-label={t("home.filters")}
-            className="relative w-[42px] h-[42px] shrink-0 rounded-full flex items-center justify-center"
+            className="relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center"
             style={{
               background: activeFilterCount || filtersOpen ? "var(--neon)" : "var(--color-surface)",
               color: activeFilterCount || filtersOpen ? "#0a0a0a" : "var(--color-text)",
             }}
           >
-            <SlidersHorizontal size={19} weight="bold" />
+            <SlidersHorizontal size={21} weight="bold" />
             {activeFilterCount > 0 && (
               <span
                 className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold flex items-center justify-center"

@@ -6,10 +6,10 @@ export function SettingsButton() {
     <Link
       to="/settings"
       aria-label="Settings"
-      className="w-11 h-11 flex items-center justify-center rounded-full shrink-0"
+      className="w-12 h-12 flex items-center justify-center rounded-full shrink-0"
       style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
     >
-      <GearSix size={20} />
+      <GearSix size={22} />
     </Link>
   );
 }

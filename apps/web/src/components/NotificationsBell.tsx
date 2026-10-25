@@ -34,10 +34,10 @@ export function NotificationsBell() {
     <button
       onClick={() => navigate("/notifications")}
       aria-label={t("notifications.title")}
-      className="relative w-[42px] h-[42px] shrink-0 rounded-full flex items-center justify-center"
+      className="relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center"
       style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
     >
-      <Bell size={19} weight={count > 0 ? "fill" : "regular"} />
+      <Bell size={22} weight={count > 0 ? "fill" : "regular"} />
       {count > 0 && (
         <span
           className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold flex items-center justify-center"

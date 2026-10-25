@@ -486,7 +486,7 @@ export default function Profile() {
       style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
     >
       <Nav />
-      <div className="sticky top-0 z-20 flex flex-col gap-3 pt-[18px] pb-3" style={{ background: "var(--color-bg)" }}>
+      <div className="sticky top-0 z-20 flex flex-col gap-3 pt-[30px] pb-3" style={{ background: "var(--color-bg)" }}>
         <div className="flex items-center justify-between gap-2 px-4 min-h-11">
           <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
             {t("profile.title")}
@@ -495,13 +495,13 @@ export default function Profile() {
             <button
               onClick={() => setEditingSections((v) => !v)}
               aria-label={editingSections ? "Done editing" : "Edit profile sections"}
-              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              className="w-12 h-12 rounded-full flex items-center justify-center shrink-0"
               style={{
                 background: editingSections ? "var(--neon)" : "var(--color-surface)",
                 color: editingSections ? "#0a0a0a" : "var(--color-text)",
               }}
             >
-              {editingSections ? <Check size={17} weight="bold" /> : <PencilSimple size={17} weight="bold" />}
+              {editingSections ? <Check size={19} weight="bold" /> : <PencilSimple size={19} weight="bold" />}
             </button>
             <SettingsButton />
           </div>

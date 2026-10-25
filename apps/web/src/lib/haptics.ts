@@ -15,19 +15,21 @@ export function hapticTap() {
   vibrate(8);
 }
 
-// A set gets marked done during a live workout.
+// A set gets marked done during a live workout — stronger than the generic
+// tap since this is the main feedback loop of an actual workout, often felt
+// through a lifting glove or while gripping a bar, not just a bare fingertip.
 export function hapticSetComplete() {
-  vibrate(15);
+  vibrate(40);
 }
 
 // The workout finish is actually committed.
 export function hapticFinishWorkout() {
-  vibrate([20, 30, 20]);
+  vibrate([40, 60, 40, 60, 40]);
 }
 
 // A set just set a new personal record.
 export function hapticPR() {
-  vibrate([15, 50, 15, 50, 30]);
+  vibrate([40, 80, 40, 80, 80]);
 }
 
 // There's no single shared Button component in this app (every page renders

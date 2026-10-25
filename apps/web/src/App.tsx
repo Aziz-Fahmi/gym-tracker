@@ -8,6 +8,7 @@ import Onboarding from "./pages/Onboarding";
 import { FloatingWorkoutBar } from "./components/FloatingWorkoutBar";
 import { OfflineSyncBadge } from "./components/OfflineSyncBadge";
 import { ScrollToTop } from "./components/ScrollToTop";
+import { SwipeTabNavigator } from "./components/SwipeTabNavigator";
 import { clearWorkoutNotification, clearActivityNotification } from "./lib/workoutNotification";
 import { installGlobalTapHaptics } from "./lib/haptics";
 import { I18nProvider } from "./i18n/I18nContext";
@@ -127,6 +128,7 @@ export default function App() {
     <I18nProvider language={language}>
     <HashRouter>
       <ScrollToTop />
+      <SwipeTabNavigator />
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
       <OfflineSyncBadge />
       <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--color-bg)" }} />}>
