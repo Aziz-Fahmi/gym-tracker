@@ -73,7 +73,13 @@ export function dayHasChangedFromSession(session: SessionDto, day: ResolvedDay):
     const originalSets = slot.sets.filter((s) => !s.isWarmup);
     if (sourceSets.length !== originalSets.length) return true;
     for (let i = 0; i < sourceSets.length; i++) {
-      if (sourceSets[i].reps !== originalSets[i].targetReps) return true;
+      // Matches buildDefaultSetPayloads' own `?? 0` fallback exactly — that's
+      // what the entry's sets were actually seeded with at session start
+      // (an AMRAP set's null targetReps, or a slot with no resolved weight,
+      // both became a real 0 then, not null), so comparing against the raw
+      // possibly-null target here would flag every untouched AMRAP/no-weight
+      // set as "changed."
+      if (sourceSets[i].reps !== (originalSets[i].targetReps ?? 0)) return true;
       if (Math.abs(sourceSets[i].weight - (originalSets[i].resolvedWeight ?? 0)) > 0.01) return true;
     }
   }
