@@ -17,7 +17,16 @@ export function getActivityName(log: { name: string | null; activity: { name: st
 // own logged reps/weight rather than collapsing to one shared value. Also
 // carries over any activities (e.g. a cycling log) logged in the session as
 // planned activities for the day, so those aren't dropped on the floor.
-export function buildDayFromSession(session: SessionDto, label: string): CustomRoutineDay {
+// `keepPlannedActivities` carries forward planned activities the user never
+// started this time (so they have no activityLogs entry) but also never
+// explicitly discarded — without it, applying session changes to a routine
+// day would silently drop any activity the user simply hadn't gotten to yet.
+export function buildDayFromSession(
+  session: SessionDto,
+  label: string,
+  keepPlannedActivities: { activityId: string; targetDurationSec: number | null }[] = []
+): CustomRoutineDay {
+  const loggedActivityIds = new Set(session.activityLogs.map((log) => log.activityId));
   return {
     label,
     exercises: session.entries.map((entry) => {
@@ -29,7 +38,10 @@ export function buildDayFromSession(session: SessionDto, label: string): CustomR
           : [{ targetReps: 8, fixedWeight: null }];
       return { exerciseId: entry.exerciseId, sets };
     }),
-    activities: session.activityLogs.map((log) => ({ activityId: log.activityId, targetDurationSec: log.durationSec ?? log.targetDurationSec ?? null })),
+    activities: [
+      ...session.activityLogs.map((log) => ({ activityId: log.activityId, targetDurationSec: log.durationSec ?? log.targetDurationSec ?? null })),
+      ...keepPlannedActivities.filter((a) => !loggedActivityIds.has(a.activityId)),
+    ],
   };
 }
 
@@ -51,8 +63,11 @@ export async function addSessionAsDayToRoutines(session: SessionDto, programIds:
 // exercise added or removed, or activity logged during the workout becomes
 // the new plan for that day, so starting it again shows those numbers.
 // Only succeeds server-side if the owning program is a custom routine.
-export async function applySessionChangesToDay(session: SessionDto, dayId: string, label: string) {
-  return applyProgramDayChanges(dayId, buildDayFromSession(session, label));
+export async function applySessionChangesToDay(session: SessionDto, dayId: string, label: string, day: ResolvedDay, removedActivityIds: string[] = []) {
+  const keepPlannedActivities = day.activities
+    .filter((a) => !removedActivityIds.includes(a.activity.id))
+    .map((a) => ({ activityId: a.activity.id, targetDurationSec: a.targetDurationSec }));
+  return applyProgramDayChanges(dayId, buildDayFromSession(session, label, keepPlannedActivities));
 }
 
 export interface DayChangeSetDiff {
@@ -80,7 +95,7 @@ export interface DayChanges {
 // review can actually show what changed (before -> after) instead of a
 // blind yes/no, and so an unexpected "changed" can be seen and diagnosed
 // instead of just trusted.
-export function getDayChanges(session: SessionDto, day: ResolvedDay): DayChanges {
+export function getDayChanges(session: SessionDto, day: ResolvedDay, removedActivityIds: string[] = []): DayChanges {
   const entryByExerciseId = new Map(session.entries.map((e) => [e.exerciseId, e]));
   const originalByExerciseId = new Map(day.slots.map((s) => [s.exercise.id, s]));
   const exercises: DayChangeExerciseDiff[] = [];
@@ -117,10 +132,15 @@ export function getDayChanges(session: SessionDto, day: ResolvedDay): DayChanges
     if (setDiffs.length > 0) exercises.push({ exerciseId: slot.exercise.id, name: slot.exercise.name, kind: "changed", sets: setDiffs });
   }
 
-  const currentActivityIds = new Set(session.activityLogs.map((l) => l.activityId));
   const originalActivityIds = new Set(day.activities.map((a) => a.activity.id));
   const addedActivities = session.activityLogs.filter((l) => !originalActivityIds.has(l.activityId)).map((l) => l.activity.name);
-  const removedActivities = day.activities.filter((a) => !currentActivityIds.has(a.activity.id)).map((a) => a.activity.name);
+  // A planned activity only counts as "removed" once the user explicitly
+  // discarded it (removedActivityIds) — not simply because it hasn't been
+  // started/logged yet. Most activities in a fresh/in-progress session have
+  // no activityLogs entry at all until the user taps "Start", so comparing
+  // against session.activityLogs flagged every untouched planned activity
+  // as "removed" even though it's still sitting there waiting to be done.
+  const removedActivities = day.activities.filter((a) => removedActivityIds.includes(a.activity.id)).map((a) => a.activity.name);
 
   return { exercises, addedActivities, removedActivities };
 }

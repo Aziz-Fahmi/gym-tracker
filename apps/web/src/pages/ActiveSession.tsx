@@ -2143,7 +2143,7 @@ export default function ActiveSession() {
   // "keep changes?" choice always comes with what will actually change —
   // and so an unexpected diff is visible/diagnosable instead of a blind
   // yes/no prompt that showed even when nothing had actually changed.
-  const dayChanges: DayChanges | null = session && resolvedDay ? getDayChanges(session, resolvedDay) : null;
+  const dayChanges: DayChanges | null = session && resolvedDay ? getDayChanges(session, resolvedDay, removedActivityIds) : null;
   const dayHasChanges = !!dayChanges && dayHasAnyChanges(dayChanges);
 
   // One-off confetti burst for the "Workout complete!" card — same visual
@@ -2203,7 +2203,8 @@ export default function ActiveSession() {
     if (!session?.programDayId) return;
     setDayChangesState("applying");
     try {
-      await applySessionChangesToDay(session, session.programDayId, resolvedDay?.label ?? getWorkoutName(session));
+      if (!resolvedDay) return;
+      await applySessionChangesToDay(session, session.programDayId, resolvedDay.label ?? getWorkoutName(session), resolvedDay, removedActivityIds);
       setDayChangesState("applied");
     } catch (e) {
       setError((e as Error).message);
