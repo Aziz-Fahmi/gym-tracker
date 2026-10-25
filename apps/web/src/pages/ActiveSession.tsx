@@ -3073,7 +3073,24 @@ export default function ActiveSession() {
 
         {!readOnly && (
           <button
-            onClick={() => navigate("/activities/pick", { state: { returnTo: `/session/${id}` } })}
+            onClick={() =>
+              navigate("/activities/pick", {
+                state: {
+                  returnTo: `/session/${id}`,
+                  // Logged, already-pending, and still-to-do planned activities
+                  // are all "already in this workout" — picking any of them
+                  // again would silently create a second log for the same
+                  // activity instead of doing anything useful.
+                  excludeIds: [
+                    ...session.activityLogs.map((l) => l.activityId),
+                    ...pendingFreeformActivities.map((p) => p.activity.id),
+                    ...(resolvedDay?.activities
+                      .filter((a) => !removedActivityIds.includes(a.activity.id))
+                      .map((a) => a.activity.id) ?? []),
+                  ],
+                },
+              })
+            }
             className="w-full h-12 rounded-full text-sm flex items-center justify-center gap-1.5"
             style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
           >

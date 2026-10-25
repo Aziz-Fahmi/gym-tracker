@@ -13,7 +13,9 @@ import { getActivityIcon } from "../lib/activityIcons";
 export default function AddActivityPickerPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const returnTo = (location.state as { returnTo?: string } | null)?.returnTo ?? "/workout/activities";
+  const state = location.state as { returnTo?: string; excludeIds?: string[] } | null;
+  const returnTo = state?.returnTo ?? "/workout/activities";
+  const excludeIds = state?.excludeIds ?? [];
 
   const [activities, setActivities] = useState<ActivityDto[]>([]);
   const [query, setQuery] = useState("");
@@ -26,7 +28,11 @@ export default function AddActivityPickerPage() {
   }, []);
 
   const q = query.trim().toLowerCase();
-  const filtered = q ? activities.filter((a) => a.name.toLowerCase().includes(q)) : activities;
+  // Already logged, pending, or planned-for-today in the workout this picker
+  // was opened from — showing them again invites a duplicate log for the
+  // same activity, so they're left out entirely rather than just disabled.
+  const selectable = excludeIds.length ? activities.filter((a) => !excludeIds.includes(a.id)) : activities;
+  const filtered = q ? selectable.filter((a) => a.name.toLowerCase().includes(q)) : selectable;
 
   function handlePick(a: ActivityDto) {
     navigate(returnTo, { replace: true, state: { pickedActivity: a } });
