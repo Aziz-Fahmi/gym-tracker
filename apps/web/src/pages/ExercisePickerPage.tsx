@@ -110,12 +110,23 @@ export default function ExercisePickerPage() {
     };
   }, []);
 
+  // Deferred until `exercises` has actually populated — on mount the list is
+  // still empty (the fetch is async), so scrolling immediately just gets
+  // clamped back to 0 by a page that isn't tall enough yet.
   useEffect(() => {
     if (scrollRestoredRef.current) return;
+    if (exercises.length === 0) return;
     scrollRestoredRef.current = true;
     const y = consumeReturnScroll();
-    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
-  }, []);
+    if (!y) return;
+    let attempts = 0;
+    const id = setInterval(() => {
+      attempts += 1;
+      window.scrollTo(0, y);
+      const reached = document.documentElement.scrollHeight - window.innerHeight >= y - 2;
+      if (reached || attempts >= 20) clearInterval(id);
+    }, 60);
+  }, [exercises]);
 
   const selectable = useMemo(() => {
     const base = filteredExercises.filter((e) => !excludeIds.includes(e.id));
