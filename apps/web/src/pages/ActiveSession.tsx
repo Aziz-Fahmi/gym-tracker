@@ -829,6 +829,30 @@ export default function ActiveSession() {
   const [pendingFreeformActivities, setPendingFreeformActivities] = useState<
     { key: string; activity: ActivityDto; minutes: number; notes: string }[]
   >([]);
+  // Every Power Split block-day workout gets a 10-minute cycling finisher
+  // seeded as a pending activity card right after the last exercise — same
+  // as picking it via "+ Add Activity" — so it's visible and editable
+  // throughout the workout instead of being silently logged only at Finish.
+  const psCyclingSeededRef = useRef(false);
+  useEffect(() => {
+    if (!session || readOnly) return;
+    if (psCyclingSeededRef.current) return;
+    if (!isPowerSplitBlockWorkout(session)) return;
+    // Reopening an already-finished/in-progress session that already has
+    // this logged for real shouldn't add a second, duplicate pending one.
+    if (session.activityLogs.some((l) => l.activity.name === "Cycling")) return;
+    psCyclingSeededRef.current = true;
+    getActivities("Cycling")
+      .then((matches) => {
+        const activity = matches.find((a) => a.name === "Cycling") ?? matches[0];
+        if (!activity) return;
+        setPendingFreeformActivities((prev) =>
+          prev.some((p) => p.activity.id === activity.id) ? prev : [...prev, { key: crypto.randomUUID(), activity, minutes: 10, notes: "" }]
+        );
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.id]);
   // Restored from localStorage so navigating away (e.g. to Home via the
   // floating bar) and back doesn't reset the page to the first exercise —
   // the whole page unmounts/remounts on that round trip, so plain React
@@ -2412,20 +2436,6 @@ export default function ActiveSession() {
           }
         }
       }
-      // Every Power Split block-day workout ends with a fixed 10-minute
-      // cycling finisher, logged alongside it automatically — no prompt.
-      if (isPowerSplitBlockWorkout(session)) {
-        try {
-          const matches = await getActivities("Cycling");
-          const activity = matches.find((a) => a.name === "Cycling") ?? matches[0];
-          if (activity) {
-            const now = new Date().toISOString();
-            await startActivityLog(activity.id, id, { status: "completed", durationSec: 600, finishedAt: now, date: isInProgress ? now : session.date });
-          }
-        } catch (e) {
-          setError((e as Error).message);
-        }
-      }
 
       const updated = await patchSession(id, { status: "completed" });
       setSession(updated);
@@ -3095,13 +3105,13 @@ export default function ActiveSession() {
               )}
 
               {plannedMainLiftSets && (
-                <div className="grid items-center px-2.5" style={{ gridTemplateColumns: "32px minmax(0,1fr) minmax(0,1fr) 56px 44px" }}>
+                <div className="grid items-center px-2.5" style={{ gridTemplateColumns: "32px minmax(0,1fr) minmax(0,1fr) 62px 44px" }}>
                   <span />
                   <span />
                   <span />
-                  <div className="flex flex-col items-end leading-tight">
+                  <div className="flex items-center justify-end gap-1">
                     <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-600)" }}>
-                      TM
+                      %TM
                     </span>
                     <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-600)" }}>
                       RPE
