@@ -716,12 +716,25 @@ export default function Profile() {
       <div className="flex flex-col gap-2 px-4">
         {rowsShown.map((item) =>
           item.kind === "session" ? (
-            <div key={`s-${item.data.id}`} onClick={() => navigate(`/session/${item.data.id}`)} className="rounded-2xl p-3 pl-3.5 flex flex-col gap-1 cursor-pointer animate-gt-rise" style={{ background: "var(--color-surface)" }}>
-              <div className="flex items-center gap-2">
-                <Barbell size={18} color="var(--color-accent)" />
-                <span className="flex-1 min-w-0 text-[15px] font-semibold leading-snug line-clamp-2">{getWorkoutName(item.data)}</span>
+            <div
+              key={`s-${item.data.id}`}
+              onClick={() => navigate(`/session/${item.data.id}`)}
+              className="relative overflow-hidden rounded-2xl p-3.5 flex flex-col gap-2 cursor-pointer animate-gt-rise"
+              style={{
+                background: "var(--color-surface)",
+                backgroundImage: "radial-gradient(90% 65% at 0% 0%, var(--color-accent-900), transparent 70%)",
+              }}
+            >
+              <div className="flex items-center gap-2.5">
                 <span
-                  className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}
+                >
+                  <Barbell size={17} weight="bold" color="var(--color-accent)" />
+                </span>
+                <span className="flex-1 min-w-0 text-[16px] font-bold leading-snug line-clamp-2">{getWorkoutName(item.data)}</span>
+                <span
+                  className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0"
                   style={{
                     background: item.data.status === "completed" ? "var(--color-accent-900)" : "var(--color-neutral-900)",
                     color: item.data.status === "completed" ? "var(--color-accent-200)" : "var(--color-neutral-300)",
@@ -740,10 +753,12 @@ export default function Profile() {
                   />
                 </div>
               </div>
-              <div className="text-xs pl-[26px]" style={{ color: "var(--color-neutral-500)" }}>
+              <div className="h-px" style={{ background: "var(--color-neutral-800)" }} />
+              <div className="flex items-center gap-1.5 pl-11 text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                <CalendarBlank size={12} />
                 {formatDateEU(item.data.date)}
               </div>
-              <div className="text-[13px] pl-[26px]" style={{ color: "var(--color-neutral-300)" }}>
+              <div className="text-[13px] pl-11" style={{ color: "var(--color-neutral-300)" }}>
                 {item.data.finishedAt ? formatDuration(item.data.date, item.data.finishedAt) : t("profile.inProgress")} ·{" "}
                 {(() => {
                   const total = item.data.entries.reduce((sum, e) => sum + e.sets.length, 0);
@@ -755,7 +770,7 @@ export default function Profile() {
                   ` · ${item.data.activityLogs.map((l) => `${l.activity.name}${l.durationSec ? ` (${formatElapsedShort(l.durationSec)})` : ""}`).join(", ")}`}
               </div>
               {item.data.mediaUrl && (
-                <div className="grid grid-cols-3 gap-1.5 pl-[26px] pt-1">
+                <div className="grid grid-cols-3 gap-1.5 pl-11 pt-1">
                   <div className="relative rounded-xl overflow-hidden" style={{ aspectRatio: "1" }}>
                     {item.data.mediaType === "video" ? (
                       <video src={item.data.mediaUrl} className="w-full h-full object-cover" muted />
@@ -767,12 +782,25 @@ export default function Profile() {
               )}
             </div>
           ) : (
-            <div key={`a-${item.data.id}`} onClick={() => navigate(`/activity/${item.data.id}`)} className="rounded-2xl p-3 pl-3.5 flex flex-col gap-1 cursor-pointer animate-gt-rise" style={{ background: "var(--color-surface)" }}>
-              <div className="flex items-center gap-2">
-                <PersonSimpleRun size={18} color="var(--color-accent)" />
-                <span className="flex-1 min-w-0 text-[15px] font-semibold whitespace-nowrap overflow-hidden text-ellipsis">{item.data.activity.name}</span>
+            <div
+              key={`a-${item.data.id}`}
+              onClick={() => navigate(`/activity/${item.data.id}`)}
+              className="relative overflow-hidden rounded-2xl p-3.5 flex flex-col gap-2 cursor-pointer animate-gt-rise"
+              style={{
+                background: "var(--color-surface)",
+                backgroundImage: "radial-gradient(90% 65% at 0% 0%, var(--color-accent-900), transparent 70%)",
+              }}
+            >
+              <div className="flex items-center gap-2.5">
                 <span
-                  className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}
+                >
+                  <PersonSimpleRun size={17} weight="bold" color="var(--color-accent)" />
+                </span>
+                <span className="flex-1 min-w-0 text-[16px] font-bold whitespace-nowrap overflow-hidden text-ellipsis">{item.data.activity.name}</span>
+                <span
+                  className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0"
                   style={{
                     background: item.data.status === "completed" ? "var(--color-accent-900)" : "var(--color-neutral-900)",
                     color: item.data.status === "completed" ? "var(--color-accent-200)" : "var(--color-neutral-300)",
@@ -789,15 +817,17 @@ export default function Profile() {
                   />
                 </div>
               </div>
-              <div className="text-xs pl-[26px]" style={{ color: "var(--color-neutral-500)" }}>
+              <div className="h-px" style={{ background: "var(--color-neutral-800)" }} />
+              <div className="flex items-center gap-1.5 pl-11 text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                <CalendarBlank size={12} />
                 {formatDateEU(item.data.date)}
               </div>
-              <div className="text-[13px] pl-[26px]" style={{ color: "var(--color-neutral-300)" }}>
+              <div className="text-[13px] pl-11" style={{ color: "var(--color-neutral-300)" }}>
                 {item.data.durationSec != null ? formatElapsedShort(item.data.durationSec) : t("profile.inProgress")}
                 {item.data.distance != null && ` · ${toDisplayDistance(item.data.distance, distanceUnit)}${distanceUnit}`}
               </div>
               {item.data.media && item.data.media.length > 0 && (
-                <div className="grid grid-cols-3 gap-1.5 pl-[26px] pt-1">
+                <div className="grid grid-cols-3 gap-1.5 pl-11 pt-1">
                   {item.data.media.slice(0, 3).map((m, i) => (
                     <div key={i} className="relative rounded-xl overflow-hidden" style={{ aspectRatio: "1" }}>
                       {m.type === "video" ? <video src={m.url} className="w-full h-full object-cover" muted /> : <img src={m.url} alt="" className="w-full h-full object-cover" />}
