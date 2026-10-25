@@ -13,23 +13,27 @@ const MIN_GOAL = 1;
 // ceiling rather than removing the cap entirely, since the ring draws one
 // dot per target point and an unbounded number would just smear together.
 const MAX_GOAL = 21;
-// The "overtrained" joke's threshold is intentionally its own constant, not
-// tied to MAX_GOAL — otherwise raising the settable target would silently
-// raise how many workouts it takes to get roasted for it too.
-const OVERTRAINED_THRESHOLD = 10;
+// Unlike the undertrained tier (relative to the user's own goal, below),
+// "overtrained" is a flat threshold on purpose — someone who set a 3/week
+// goal and hit 6 isn't overtraining, they just doubled their own target, so
+// this stays its own fixed number instead of scaling off `target`.
+const OVERTRAINED_THRESHOLD = 6;
+// The ring itself goes red a notch above that, at 7+ — a flat absolute
+// count like the joke threshold, not relative to the user's own goal.
+const RING_DANGER_THRESHOLD = 7;
 
 function getStoredGoal(): number {
   const raw = Number(localStorage.getItem(STORAGE_KEY));
   return raw >= MIN_GOAL && raw <= MAX_GOAL ? raw : 4;
 }
 
-// Lighthearted callouts for the three "worth a comment" tiers — double
-// digits in a week, something but well under half the goal, or nothing at
-// all. Picked randomly per mount so they don't go stale after a few visits;
-// deliberately not routed through i18n (jokes don't translate well 1:1 and
-// this is a purely cosmetic aside, not core UI text).
+// Lighthearted callouts for the three "worth a comment" tiers — over 5 in a
+// week, something but well under half the goal, or nothing at all. Picked
+// randomly per mount so they don't go stale after a few visits; deliberately
+// not routed through i18n (jokes don't translate well 1:1 and this is a
+// purely cosmetic aside, not core UI text).
 const OVERTRAINED_MESSAGES = [
-  "Go easy, champ — even the dumbbells need a nap.",
+  "Go easy, champ. Even the dumbbells need a nap.",
   "Who hurt you? That many workouts is not therapy.",
   "Okay Goggins, maybe sit one out tomorrow.",
   "This isn't a cult. Rest is allowed.",
@@ -37,9 +41,9 @@ const OVERTRAINED_MESSAGES = [
 ];
 const UNDERTRAINED_MESSAGES = [
   "The gym misses you. It's getting awkward.",
-  "Your gym shoes filed a missing-persons report.",
+  "Your gym shoes filed a missing person report.",
   "Motivation is temporary. So is this excuse, hopefully.",
-  "Baby steps. Emphasis on steps — take a few more.",
+  "Baby steps. Take a few more of them.",
   "Your goal is lonely. Visit it sometime.",
 ];
 const NO_TRAINING_MESSAGES = [
@@ -91,7 +95,11 @@ export function WeeklyGoalRing({
   // teal as exactly meeting it — still a positive color (not red/danger),
   // just visually distinct so overachieving a week actually reads as extra.
   const exceeded = displayValue > target;
-  const ringColor = exceeded ? "#e8b84b" : "var(--color-accent)";
+  // 7+ actual sessions this week overrides the amber "exceeded" tier with
+  // red, regardless of target — doesn't apply in range-average mode, same
+  // reasoning as the joke tiers below (an averaged figure isn't "this week").
+  const dangerZone = !inRangeMode && doneThisWeek >= RING_DANGER_THRESHOLD;
+  const ringColor = dangerZone ? "var(--danger)" : exceeded ? "#e8b84b" : "var(--color-accent)";
 
   // Only makes sense against an actual single week, not a date-range average
   // — "overtrained"/"0 this week" don't mean anything once displayValue is
@@ -139,7 +147,7 @@ export function WeeklyGoalRing({
       {funnyMessage && (
         <div
           className="self-stretch text-center text-[11px] italic leading-snug px-1 animate-gt-fade"
-          style={{ color: funnyTier === "overtrained" ? "#e8b84b" : "var(--color-neutral-400)" }}
+          style={{ color: funnyTier === "overtrained" ? "var(--danger)" : "var(--color-neutral-400)" }}
         >
           {funnyMessage}
         </div>
