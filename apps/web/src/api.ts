@@ -156,6 +156,13 @@ export const deleteExercise = (id: string) => request<void>(`/exercises/${id}`, 
 export const favoriteExercise = (id: string) => request<void>(`/exercises/${id}/favorite`, { method: "POST" });
 export const unfavoriteExercise = (id: string) => request<void>(`/exercises/${id}/favorite`, { method: "DELETE" });
 
+// The last rest duration explicitly set for each exercise (any workout),
+// used to seed that exercise's rest timer instead of always falling back to
+// the single global default — see schema.prisma's ExerciseRestDefault.
+export const getExerciseRestDefaults = () => request<Record<string, number>>("/exercises/rest-defaults");
+export const setExerciseRestDefault = (exerciseId: string, seconds: number) =>
+  request<{ exerciseId: string; seconds: number }>(`/exercises/${exerciseId}/rest-default`, { method: "PUT", body: JSON.stringify({ seconds }) });
+
 // Admin-only "tag for cleanup review" toggle, set via the Exercise Library
 // page's multi-select mode — see schema.prisma's Exercise.markedForRemoval.
 export const setExerciseMarkedForRemoval = (id: string, marked: boolean) =>

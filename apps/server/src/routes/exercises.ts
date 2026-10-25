@@ -96,6 +96,42 @@ exercisesRouter.get(
   })
 );
 
+// GET /api/exercises/rest-defaults — { [exerciseId]: seconds } for the
+// current user, fetched once per live workout to seed each exercise's rest
+// timer with whatever was last explicitly set for it (any routine, any past
+// session), instead of always falling back to the one global default.
+// Must be registered before the "/:id" route below or Express would treat
+// "rest-defaults" as an id.
+exercisesRouter.get(
+  "/rest-defaults",
+  asyncHandler(async (req, res) => {
+    const rows = await prisma.exerciseRestDefault.findMany({
+      where: { userId: req.user!.id },
+      select: { exerciseId: true, seconds: true },
+    });
+    res.json(Object.fromEntries(rows.map((r) => [r.exerciseId, r.seconds])));
+  })
+);
+
+// PUT /api/exercises/:id/rest-default — upsert this exercise's remembered
+// rest duration for the current user.
+exercisesRouter.put(
+  "/:id/rest-default",
+  asyncHandler(async (req, res) => {
+    const { seconds } = req.body as { seconds?: number };
+    if (typeof seconds !== "number" || seconds <= 0) {
+      return res.status(400).json({ error: "seconds must be a positive number" });
+    }
+    const user = req.user!;
+    await prisma.exerciseRestDefault.upsert({
+      where: { userId_exerciseId: { userId: user.id, exerciseId: req.params.id } },
+      create: { userId: user.id, exerciseId: req.params.id, seconds },
+      update: { seconds },
+    });
+    res.json({ exerciseId: req.params.id, seconds });
+  })
+);
+
 // GET /api/exercises/:id
 exercisesRouter.get(
   "/:id",

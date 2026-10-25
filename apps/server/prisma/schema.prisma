@@ -62,6 +62,7 @@ model User {
   followers        Follow[]         @relation("Following")
   favoriteExercises ExerciseFavorite[]
   favoriteActivities ActivityFavorite[]
+  exerciseRestDefaults ExerciseRestDefault[]
   favoritePrograms ProgramFavorite[]
   blocksMade       Block[]          @relation("Blocker")
   blockedBy        Block[]          @relation("Blocked")
@@ -196,6 +197,7 @@ model Exercise {
   workoutExerciseEntries WorkoutExerciseEntry[]
   trainingMaxes          TrainingMax[]
   favoritedBy            ExerciseFavorite[]
+  restDefaults           ExerciseRestDefault[]
 
   @@index([name])
 }
@@ -210,6 +212,24 @@ model ExerciseFavorite {
   exercise   Exercise @relation(fields: [exerciseId], references: [id])
   exerciseId String
   createdAt  DateTime @default(now())
+
+  @@unique([userId, exerciseId])
+}
+
+// The last rest duration a user explicitly set for this exercise in any
+// live workout — becomes that exercise's default rest time everywhere
+// (any routine, any session) until changed again, instead of every
+// exercise defaulting to the one global rest setting. Only an explicit
+// "set rest time" edit updates this; the +/-15s live nudge during a
+// running countdown deliberately doesn't (see ActiveSession's adjustRest).
+model ExerciseRestDefault {
+  id         String   @id @default(cuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  exercise   Exercise @relation(fields: [exerciseId], references: [id])
+  exerciseId String
+  seconds    Int
+  updatedAt  DateTime @updatedAt
 
   @@unique([userId, exerciseId])
 }

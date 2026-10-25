@@ -14,6 +14,7 @@ import {
   deleteSession,
   deleteSet,
   EntryDto,
+  getExerciseRestDefaults,
   getExercises,
   getLastBestSet,
   getLastTimedSet,
@@ -27,6 +28,7 @@ import {
   ResolvedDay,
   SessionDto,
   SessionMediaItem,
+  setExerciseRestDefault,
   SetLogDto,
   startActivityLog,
   updateActivityLog,
@@ -750,10 +752,39 @@ export default function ActiveSession() {
   const [savingMedia, setSavingMedia] = useState(false);
   // Which photo/video in the gallery is open full-screen — null means closed.
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  // Per-exercise rest duration, session-scoped (not persisted to the DB) —
-  // defaults to 2 min but is editable per exercise (e.g. 3-5 min for heavy
-  // compound sets) via the duration chip on ExerciseRestTimer.
+  // Per-exercise rest duration, session-scoped — but seeded from
+  // `exerciseRestDefaults` below (each exercise's own remembered value,
+  // persisted server-side) rather than starting empty every time, so e.g.
+  // Bench Press's 3-minute rest carries over into the next workout instead
+  // of resetting to the one global default.
   const [restDurations, setRestDurations] = useState<Record<string, number>>({});
+  const [exerciseRestDefaults, setExerciseRestDefaultsState] = useState<Record<string, number>>({});
+  useEffect(() => {
+    getExerciseRestDefaults()
+      .then(setExerciseRestDefaultsState)
+      .catch(() => {});
+  }, []);
+  // Seeds each entry's rest duration from its exercise's remembered default
+  // the first time it's seen — `restOwnerId` collapses a superset to its
+  // shared key, and the `ownerId in next` check means this never clobbers a
+  // value already set earlier in this same session (manually, or by an
+  // earlier run of this same effect).
+  useEffect(() => {
+    if (!session) return;
+    setRestDurations((prev) => {
+      let next = prev;
+      for (const entry of session.entries) {
+        const ownerId = restOwnerId(entry.id);
+        if (ownerId in next) continue;
+        const def = exerciseRestDefaults[entry.exerciseId];
+        if (def == null) continue;
+        if (next === prev) next = { ...prev };
+        next[ownerId] = def;
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, exerciseRestDefaults]);
   // These are the user's standing preferences (default rest, auto-start-rest,
   // overload hints, supersets), not this one workout's — a single localStorage
   // key shared across every session, so whatever's changed in the sheet here
@@ -920,6 +951,15 @@ export default function ActiveSession() {
       if (!t) return prev;
       return { ...prev, [ownerId]: t.paused ? { ...t, remaining: seconds } : { ...t, endsAt: Date.now() + seconds * 1000, remaining: seconds } };
     });
+    // This is the one explicit "set rest time" edit — remembered against the
+    // exercise itself (not just this entry/session) so it's the default
+    // again next time, anywhere. The superset-shared owner's own exercise is
+    // what gets credited, same as what the UI displays/edits.
+    const ownerExerciseId = session?.entries.find((e) => e.id === ownerId)?.exerciseId;
+    if (ownerExerciseId) {
+      setExerciseRestDefaultsState((prev) => ({ ...prev, [ownerExerciseId]: seconds }));
+      setExerciseRestDefault(ownerExerciseId, seconds).catch(() => {});
+    }
   }
 
   // +/- 15s nudges the ACTIVE countdown directly (unlike setRestDuration,
