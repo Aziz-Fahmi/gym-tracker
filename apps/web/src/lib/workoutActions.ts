@@ -81,12 +81,23 @@ export interface DayChangeExerciseDiff {
   name: string;
   kind: "added" | "removed" | "changed";
   sets: DayChangeSetDiff[]; // populated only for "changed" — the sets that actually differ
+  // Carried along so the review screen can show the exercise's own picture
+  // next to the diff instead of just a name — same fields EntityImage uses.
+  imageUrl: string | null;
+  thumbPath: string | null;
+  demoImageUrl: string | null;
+}
+
+export interface DayChangeActivityDiff {
+  activityId: string;
+  name: string;
+  icon: string | null; // getActivityIcon's lookup key
+  kind: "added" | "removed";
 }
 
 export interface DayChanges {
   exercises: DayChangeExerciseDiff[];
-  addedActivities: string[]; // activity names
-  removedActivities: string[];
+  activities: DayChangeActivityDiff[];
 }
 
 // Structured diff between the session's current state and the routine day
@@ -99,7 +110,7 @@ export function getDayChanges(
   session: SessionDto,
   day: ResolvedDay,
   removedActivityIds: string[] = [],
-  pendingActivities: { activityId: string; name: string }[] = []
+  pendingActivities: { activityId: string; name: string; icon: string | null }[] = []
 ): DayChanges {
   const entryByExerciseId = new Map(session.entries.map((e) => [e.exerciseId, e]));
   const originalByExerciseId = new Map(day.slots.map((s) => [s.exercise.id, s]));
@@ -107,14 +118,30 @@ export function getDayChanges(
 
   for (const entry of session.entries) {
     if (!originalByExerciseId.has(entry.exerciseId)) {
-      exercises.push({ exerciseId: entry.exerciseId, name: entry.exercise.name, kind: "added", sets: [] });
+      exercises.push({
+        exerciseId: entry.exerciseId,
+        name: entry.exercise.name,
+        kind: "added",
+        sets: [],
+        imageUrl: entry.exercise.imageUrl,
+        thumbPath: entry.exercise.thumbPath,
+        demoImageUrl: entry.exercise.demoImageUrl,
+      });
     }
   }
 
   for (const slot of day.slots) {
     const entry = entryByExerciseId.get(slot.exercise.id);
     if (!entry) {
-      exercises.push({ exerciseId: slot.exercise.id, name: slot.exercise.name, kind: "removed", sets: [] });
+      exercises.push({
+        exerciseId: slot.exercise.id,
+        name: slot.exercise.name,
+        kind: "removed",
+        sets: [],
+        imageUrl: slot.exercise.imageUrl,
+        thumbPath: slot.exercise.thumbPath,
+        demoImageUrl: slot.exercise.demoImageUrl,
+      });
       continue;
     }
     const workingSets = entry.sets.filter((s) => !s.isWarmup);
@@ -134,7 +161,17 @@ export function getDayChanges(
         setDiffs.push({ setNumber: i + 1, before, after });
       }
     }
-    if (setDiffs.length > 0) exercises.push({ exerciseId: slot.exercise.id, name: slot.exercise.name, kind: "changed", sets: setDiffs });
+    if (setDiffs.length > 0) {
+      exercises.push({
+        exerciseId: slot.exercise.id,
+        name: slot.exercise.name,
+        kind: "changed",
+        sets: setDiffs,
+        imageUrl: slot.exercise.imageUrl,
+        thumbPath: slot.exercise.thumbPath,
+        demoImageUrl: slot.exercise.demoImageUrl,
+      });
+    }
   }
 
   const originalActivityIds = new Set(day.activities.map((a) => a.activity.id));
@@ -143,21 +180,26 @@ export function getDayChanges(
   // sitting in the workout as a pending card by then, so the finish-review
   // diff should say so instead of waiting for a startActivityLog call that
   // may not happen until right before Finish is tapped.
-  const addedActivities = [
-    ...session.activityLogs.filter((l) => !originalActivityIds.has(l.activityId)).map((l) => l.activity.name),
-    ...pendingActivities.filter((p) => !originalActivityIds.has(p.activityId)).map((p) => p.name),
-  ];
+  const loggedAdded: DayChangeActivityDiff[] = session.activityLogs
+    .filter((l) => !originalActivityIds.has(l.activityId))
+    .map((l) => ({ activityId: l.activityId, name: l.activity.name, icon: l.activity.icon, kind: "added" }));
+  const loggedAddedIds = new Set(loggedAdded.map((a) => a.activityId));
+  const pendingAdded: DayChangeActivityDiff[] = pendingActivities
+    .filter((p) => !originalActivityIds.has(p.activityId) && !loggedAddedIds.has(p.activityId))
+    .map((p) => ({ activityId: p.activityId, name: p.name, icon: p.icon, kind: "added" }));
   // A planned activity only counts as "removed" once the user explicitly
   // discarded it (removedActivityIds) — not simply because it hasn't been
   // started/logged yet. Most activities in a fresh/in-progress session have
   // no activityLogs entry at all until the user taps "Start", so comparing
   // against session.activityLogs flagged every untouched planned activity
   // as "removed" even though it's still sitting there waiting to be done.
-  const removedActivities = day.activities.filter((a) => removedActivityIds.includes(a.activity.id)).map((a) => a.activity.name);
+  const removed: DayChangeActivityDiff[] = day.activities
+    .filter((a) => removedActivityIds.includes(a.activity.id))
+    .map((a) => ({ activityId: a.activity.id, name: a.activity.name, icon: a.activity.icon, kind: "removed" }));
 
-  return { exercises, addedActivities, removedActivities };
+  return { exercises, activities: [...loggedAdded, ...pendingAdded, ...removed] };
 }
 
 export function dayHasAnyChanges(changes: DayChanges): boolean {
-  return changes.exercises.length > 0 || changes.addedActivities.length > 0 || changes.removedActivities.length > 0;
+  return changes.exercises.length > 0 || changes.activities.length > 0;
 }

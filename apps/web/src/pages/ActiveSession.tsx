@@ -359,10 +359,16 @@ function PendingActivityCard({
   activity,
   onComplete,
   onDismiss,
+  onDraftChange,
 }: {
   activity: ActivityDto;
   onComplete: (sec: number, notes: string) => void;
   onDismiss: () => void;
+  // Mirrors the in-progress duration/notes up to the parent so a card left
+  // untouched (picked, never tapped "Complete") can still be auto-finished
+  // with whatever was entered when the workout itself is finished — without
+  // this, the draft only ever lived in this card's own state and vanished.
+  onDraftChange?: (minutes: number, notes: string) => void;
 }) {
   const [minutes, setMinutes] = useState(0);
   const [notes, setNotes] = useState("");
@@ -379,7 +385,10 @@ function PendingActivityCard({
       <textarea
         placeholder="Notes"
         value={notes}
-        onChange={(e) => setNotes(e.target.value)}
+        onChange={(e) => {
+          setNotes(e.target.value);
+          onDraftChange?.(minutes, e.target.value);
+        }}
         onInput={(e) => resizeTextarea(e.currentTarget)}
         ref={resizeTextarea}
         rows={1}
@@ -420,6 +429,7 @@ function PendingActivityCard({
           initialMinutes={minutes}
           onDone={(m) => {
             setMinutes(m);
+            onDraftChange?.(m, notes);
             setPickerOpen(false);
           }}
           onCancel={() => setPickerOpen(false)}
@@ -681,7 +691,9 @@ export default function ActiveSession() {
   const timingStartedAtRef = useRef<number | null>(null);
   const [editingTimeSetId, setEditingTimeSetId] = useState<string | null>(null);
   const [timerNow, setTimerNow] = useState(Date.now());
-  const [pendingFreeformActivities, setPendingFreeformActivities] = useState<{ key: string; activity: ActivityDto }[]>([]);
+  const [pendingFreeformActivities, setPendingFreeformActivities] = useState<
+    { key: string; activity: ActivityDto; minutes: number; notes: string }[]
+  >([]);
   // Restored from localStorage so navigating away (e.g. to Home via the
   // floating bar) and back doesn't reset the page to the first exercise —
   // the whole page unmounts/remounts on that round trip, so plain React
@@ -1551,7 +1563,7 @@ export default function ActiveSession() {
   // once — or picking one you already logged earlier in this workout —
   // always adds a new pending card instead of silently doing nothing.
   function handleSelectFreeformActivity(activity: ActivityDto) {
-    setPendingFreeformActivities((prev) => [...prev, { key: crypto.randomUUID(), activity }]);
+    setPendingFreeformActivities((prev) => [...prev, { key: crypto.randomUUID(), activity, minutes: 0, notes: "" }]);
   }
 
   function handleDismissFreeformActivity(key: string) {
@@ -2144,7 +2156,12 @@ export default function ActiveSession() {
   // and so an unexpected diff is visible/diagnosable instead of a blind
   // yes/no prompt that showed even when nothing had actually changed.
   const dayChanges: DayChanges | null = session && resolvedDay
-    ? getDayChanges(session, resolvedDay, removedActivityIds, pendingFreeformActivities.map((p) => ({ activityId: p.activity.id, name: p.activity.name })))
+    ? getDayChanges(
+        session,
+        resolvedDay,
+        removedActivityIds,
+        pendingFreeformActivities.map((p) => ({ activityId: p.activity.id, name: p.activity.name, icon: p.activity.icon }))
+      )
     : null;
   const dayHasChanges = !!dayChanges && dayHasAnyChanges(dayChanges);
 
@@ -2184,6 +2201,21 @@ export default function ActiveSession() {
           await updateActivityLog(log.id, { status: "completed", durationSec: elapsed });
         }
       }
+      // Any activity the user picked but never tapped "Complete" on would
+      // otherwise vanish silently — the review screen just told them it
+      // counts as an added change, so finishing has to actually save it with
+      // whatever duration/notes were entered (0:00 if they never set one).
+      for (const p of pendingFreeformActivities) {
+        const now = new Date().toISOString();
+        await startActivityLog(p.activity.id, id, {
+          status: "completed",
+          durationSec: p.minutes * 60,
+          finishedAt: now,
+          date: isInProgress ? now : session.date,
+          notes: p.notes.trim() || null,
+        });
+      }
+      setPendingFreeformActivities([]);
       const updated = await patchSession(id, { status: "completed" });
       setSession(updated);
       setRestTimers({});
@@ -2191,22 +2223,25 @@ export default function ActiveSession() {
       localStorage.removeItem(`gym-tracker-focus-${id}`);
       clearWorkoutNotification();
       setShowFinishSummary(true);
+      // `updated` (not the pre-finish `session` closure) carries the
+      // activity logs just created above — applying day changes off the
+      // stale session would silently drop them from the saved plan.
+      if (canApplyDayChanges && dayHasChanges) {
+        if (applyChanges) await handleApplyDayChanges(updated);
+        else setDayChangesState("skipped");
+      }
     } catch (e) {
       setError((e as Error).message);
-      return;
-    }
-    if (canApplyDayChanges && dayHasChanges) {
-      if (applyChanges) await handleApplyDayChanges();
-      else setDayChangesState("skipped");
     }
   }
 
-  async function handleApplyDayChanges() {
-    if (!session?.programDayId) return;
+  async function handleApplyDayChanges(sessionArg?: SessionDto) {
+    const s = sessionArg ?? session;
+    if (!s?.programDayId) return;
     setDayChangesState("applying");
     try {
       if (!resolvedDay) return;
-      await applySessionChangesToDay(session, session.programDayId, resolvedDay.label ?? getWorkoutName(session), resolvedDay, removedActivityIds);
+      await applySessionChangesToDay(s, s.programDayId, resolvedDay.label ?? getWorkoutName(s), resolvedDay, removedActivityIds);
       setDayChangesState("applied");
     } catch (e) {
       setError((e as Error).message);
@@ -3038,6 +3073,9 @@ export default function ActiveSession() {
               activity={activity}
               onComplete={(sec, notes) => handleCompleteFreeformActivity(key, activity, sec, notes)}
               onDismiss={() => handleDismissFreeformActivity(key)}
+              onDraftChange={(minutes, notes) =>
+                setPendingFreeformActivities((prev) => prev.map((p) => (p.key === key ? { ...p, minutes, notes } : p)))
+              }
             />
           ))}
 
@@ -3231,31 +3269,42 @@ export default function ActiveSession() {
                     Apply to make today's numbers this day's new plan.
                   </span>
                 </div>
-                <div className="flex flex-col gap-2.5 max-h-[240px] overflow-y-auto">
+                <div className="flex flex-col gap-2.5 max-h-[280px] overflow-y-auto">
                   {dayChanges.exercises.map((ex) => (
-                    <div key={ex.exerciseId} className="flex flex-col gap-1">
-                      <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-300)" }}>
-                        {ex.name}
-                        {ex.kind === "added" && <span style={{ color: "var(--neon)" }}> · added</span>}
-                        {ex.kind === "removed" && <span style={{ color: "var(--color-neutral-500)" }}> · removed</span>}
-                      </span>
-                      {ex.sets.map((s) => (
-                        <span key={s.setNumber} className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
-                          Set {s.setNumber}: {s.before.weight}×{s.before.reps} → {s.after.weight}×{s.after.reps}
+                    <div key={ex.exerciseId} className="flex gap-2.5">
+                      <div className="w-9 h-9 rounded-full overflow-hidden shrink-0">
+                        <EntityImage name={ex.name} imageUrl={ex.imageUrl} thumbPath={ex.thumbPath} demoImageUrl={ex.demoImageUrl} />
+                      </div>
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                          {ex.name}
+                          {ex.kind === "added" && <span style={{ color: "var(--neon)" }}> · added</span>}
+                          {ex.kind === "removed" && <span style={{ color: "var(--color-neutral-500)" }}> · removed</span>}
                         </span>
-                      ))}
+                        {ex.sets.map((s) => (
+                          <span key={s.setNumber} className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                            Set {s.setNumber}: {s.before.weight}×{s.before.reps} → {s.after.weight}×{s.after.reps}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   ))}
-                  {dayChanges.addedActivities.map((n) => (
-                    <span key={`add-${n}`} className="text-xs" style={{ color: "var(--neon)" }}>
-                      + {n} added
-                    </span>
-                  ))}
-                  {dayChanges.removedActivities.map((n) => (
-                    <span key={`rm-${n}`} className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                      − {n} removed
-                    </span>
-                  ))}
+                  {dayChanges.activities.map((a) => {
+                    const ActivityIcon = getActivityIcon({ name: a.name, icon: a.icon });
+                    return (
+                      <div key={a.activityId} className="flex items-center gap-2.5">
+                        <span
+                          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                          style={{ background: "var(--color-neutral-800)" }}
+                        >
+                          <ActivityIcon size={16} color="var(--color-accent)" />
+                        </span>
+                        <span className="text-xs font-semibold" style={{ color: a.kind === "added" ? "var(--neon)" : "var(--color-neutral-500)" }}>
+                          {a.name} · {a.kind === "added" ? "added" : "removed"}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
                 <div className="flex gap-2">
                   <button
