@@ -78,7 +78,7 @@ export default function Home() {
   useEffect(() => {
     if (scrollRestoredRef.current || !sessionsLoaded) return;
     scrollRestoredRef.current = true;
-    const y = consumeReturnScroll(window.location.pathname);
+    const y = consumeReturnScroll();
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
   }, [sessionsLoaded]);
 

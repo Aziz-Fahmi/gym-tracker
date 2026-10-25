@@ -74,7 +74,7 @@ export default function PublicProfile() {
   useEffect(() => {
     if (scrollRestoredRef.current || !data?.profile) return;
     scrollRestoredRef.current = true;
-    const y = consumeReturnScroll(window.location.pathname);
+    const y = consumeReturnScroll();
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
   }, [data?.profile]);
 

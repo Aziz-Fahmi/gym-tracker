@@ -656,7 +656,7 @@ export default function ActiveSession() {
   useEffect(() => {
     if (scrollRestoredRef.current || !session) return;
     scrollRestoredRef.current = true;
-    const y = consumeReturnScroll(window.location.pathname);
+    const y = consumeReturnScroll();
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
   }, [session]);
   const [swappingEntryId, setSwappingEntryId] = useState<string | null>(null);

@@ -113,7 +113,7 @@ export default function ExercisePickerPage() {
   useEffect(() => {
     if (scrollRestoredRef.current) return;
     scrollRestoredRef.current = true;
-    const y = consumeReturnScroll(window.location.pathname);
+    const y = consumeReturnScroll();
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
   }, []);
 

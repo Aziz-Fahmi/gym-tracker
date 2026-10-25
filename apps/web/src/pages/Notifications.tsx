@@ -82,7 +82,7 @@ export default function Notifications() {
   useEffect(() => {
     if (scrollRestoredRef.current || loading) return;
     scrollRestoredRef.current = true;
-    const y = consumeReturnScroll(window.location.pathname);
+    const y = consumeReturnScroll();
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
   }, [loading]);
 

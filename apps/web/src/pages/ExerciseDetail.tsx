@@ -75,7 +75,7 @@ export default function ExerciseDetail() {
   useEffect(() => {
     if (scrollRestoredRef.current || !history) return;
     scrollRestoredRef.current = true;
-    const y = consumeReturnScroll(window.location.pathname);
+    const y = consumeReturnScroll();
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
   }, [history]);
 
