@@ -10,7 +10,7 @@ import { ExercisePicker } from "../components/ExercisePicker";
 import { EquipmentFilterSheet } from "../components/EquipmentFilterSheet";
 import { SwipeBlocks } from "../components/SwipeBlocks";
 import { getMuscleCoverExercise } from "../lib/muscleCover";
-import { saveReturnScroll } from "../lib/returnScroll";
+import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { useMuscleRecoveryInfo } from "../lib/useMuscleRecovery";
 import { useT } from "../i18n/I18nContext";
 
@@ -102,6 +102,7 @@ export default function WorkoutBuilderPage() {
   // in-progress build doesn't resurface the next time "Build a workout" is
   // opened for what's meant to be a fresh, separate one.
   const preservingRef = useRef(false);
+  const scrollRestoredRef = useRef(false);
   const [filterEquipment, setFilterEquipment] = useState<string[]>([]);
   const [equipmentSheetOpen, setEquipmentSheetOpen] = useState(false);
   // The setup step shown between tapping "Suggest a workout" and actually
@@ -173,6 +174,17 @@ export default function WorkoutBuilderPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [library, location.state]);
+
+  // Restores scroll after returning from "Add from library" — deferred until
+  // the plan list has actually been resolved/re-rendered (right after mount
+  // it's still empty while `library` and the persisted plan load), so the
+  // page is tall enough to reach the saved position.
+  useEffect(() => {
+    if (!planRestored || scrollRestoredRef.current) return;
+    scrollRestoredRef.current = true;
+    const y = consumeReturnScroll(window.location.pathname);
+    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+  }, [planRestored]);
 
   useEffect(() => {
     if (!planRestored) return;
@@ -605,6 +617,7 @@ export default function WorkoutBuilderPage() {
               setPlan([]);
               setMode("plan");
               preservingRef.current = true;
+              saveReturnScroll();
               navigate("/workout/library/pick", { state: { returnTo: "/workout/builder", initialMuscleGroups: readyTags } });
             }}
             className="flex items-center gap-3.5 p-[18px] rounded-[24px] text-left animate-gt-rise"
@@ -720,6 +733,7 @@ export default function WorkoutBuilderPage() {
           <button
             onClick={() => {
               preservingRef.current = true;
+              saveReturnScroll();
               navigate("/workout/library/pick", {
                 state: { returnTo: "/workout/builder", excludeIds: plan.map((p) => p.exercise.id) },
               });
