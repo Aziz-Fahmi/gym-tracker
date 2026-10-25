@@ -2781,7 +2781,7 @@ export default function ActiveSession() {
                         <div
                           className="grid items-center gap-2 p-2 rounded-2xl transition-colors duration-300"
                           style={{
-                            gridTemplateColumns: "40px minmax(0,1fr) 48px",
+                            gridTemplateColumns: "40px minmax(0,1fr) 48px 48px",
                             background: s.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
                           }}
                         >
@@ -2836,13 +2836,9 @@ export default function ActiveSession() {
                                   </button>
                                 )
                               ) : (
-                                <button
-                                  onClick={() => startSetTimer(s.id, entry.id)}
-                                  className="h-9 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-1.5"
-                                  style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
-                                >
-                                  <Play size={12} weight="fill" /> Start
-                                </button>
+                                <span className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-neutral-600)" }}>
+                                  {formatElapsed(0)}
+                                </span>
                               )
                             ) : (
                               // Editing a completed workout — there's no live
@@ -2858,6 +2854,18 @@ export default function ActiveSession() {
                               </button>
                             )}
                           </div>
+                          {!readOnly && isInProgress && !isTiming && s.reps === 0 ? (
+                            <button
+                              onClick={() => startSetTimer(s.id, entry.id)}
+                              aria-label="Start timer"
+                              className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                              style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
+                            >
+                              <Play size={18} weight="fill" />
+                            </button>
+                          ) : (
+                            <span />
+                          )}
                           <button
                             key={s.isDone ? "done" : "undone"}
                             onClick={() => handleToggleSetDone(entry.id, s)}
