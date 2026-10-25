@@ -10,13 +10,27 @@ import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
 import { RoutineCards } from "../components/RoutineCards";
 import { SwipeBlocks } from "../components/SwipeBlocks";
-import { createSession, getExercises, getPowerSplitBlock, listPowerSplitBlocks, listSessions, PsBlock, PsDayId } from "../api";
+import { createSession, getExercises, getPowerSplitBlock, listPowerSplitBlocks, listSessions, PsBlock, PsDayId, PsWeek } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
 import { getPersistedWeek } from "../lib/powerSplitDisplay";
 import { consumeReturnScroll } from "../lib/returnScroll";
 import { useT } from "../i18n/I18nContext";
 
 const DAY_LABELS: Record<PsDayId, string> = { 1: "Day 1", 2: "Day 2", 3: "Day 3", 4: "Day 4" };
+
+// `w.locked` never actually gets set by anything (see powerSplitDisplay.ts)
+// — every week reports unlocked, so "first unlocked week" always resolved
+// to week 1 regardless of how far into the block the lifter actually was.
+// The persisted last-viewed week (same signal the Power Split hub/day/sheet
+// views already share) is the real "which week am I on" answer — every
+// place in this file that needs "the current week" MUST go through this
+// one function so the preview, the done-badges, and the session name a
+// started workout gets all agree on the same week number.
+function resolveCurrentWeek(block: PsBlock): PsWeek {
+  const persisted = getPersistedWeek(block.id);
+  const idx = persisted != null ? block.weeks.findIndex((w) => w.weekNumber === persisted) : -1;
+  return block.weeks[idx === -1 ? 0 : idx];
+}
 
 export default function StartWorkout() {
   const navigate = useNavigate();
@@ -52,16 +66,8 @@ export default function StartWorkout() {
         return getPowerSplitBlock(open.id).then((b) => {
           setSplitBlock(b);
           setLoadingSplit(false);
-          // `w.locked` never actually gets set by anything (see
-          // powerSplitDisplay.ts) — every week reports unlocked, so "first
-          // unlocked week" always resolved to week 1 regardless of how far
-          // into the block you actually were. The persisted last-viewed
-          // week (same signal the Power Split hub/day/sheet views already
-          // share) is the real "which week am I on" answer.
-          const persisted = getPersistedWeek(b.id);
-          const idx = persisted != null ? b.weeks.findIndex((w) => w.weekNumber === persisted) : -1;
-          const weekIdx = idx === -1 ? 0 : idx;
-          const currentWeek = b.weeks[weekIdx];
+          const currentWeek = resolveCurrentWeek(b);
+          const weekIdx = b.weeks.findIndex((w) => w.weekNumber === currentWeek.weekNumber);
           setCurrentWeekInfo({ number: currentWeek.weekNumber, pos: weekIdx + 1, total: b.weeks.length });
           listSessions()
             .then((sessions) => {
@@ -113,7 +119,7 @@ export default function StartWorkout() {
     }
   }, [splitBlock, nextSplitDay]);
 
-  const currentWeek = splitBlock ? splitBlock.weeks.find((w) => !w.locked) ?? splitBlock.weeks[splitBlock.weeks.length - 1] : null;
+  const currentWeek = splitBlock ? resolveCurrentWeek(splitBlock) : null;
   const previewExercises = selectedSplitDay && currentWeek ? currentWeek.days[selectedSplitDay] : [];
 
   // Covers both the auto-selected default day (above) and a manual tap —
@@ -137,7 +143,7 @@ export default function StartWorkout() {
     setStartingDay(dayId);
     setError(null);
     try {
-      const week = splitBlock.weeks.find((w) => !w.locked) ?? splitBlock.weeks[splitBlock.weeks.length - 1];
+      const week = resolveCurrentWeek(splitBlock);
       const exerciseList = exercises.length > 0 ? exercises : await getExercises();
       if (exercises.length === 0) setExercises(exerciseList);
       const session = await startPowerSplitDayWorkout(splitBlock, week, dayId, exerciseList);
