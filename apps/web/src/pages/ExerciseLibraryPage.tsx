@@ -23,7 +23,7 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { MUSCLE_GROUPS, EQUIPMENT_OPTIONS } from "../lib/exerciseOptions";
 import { useExerciseFilters } from "../lib/useExerciseFilters";
 import { EquipmentFilterSheet } from "../components/EquipmentFilterSheet";
-import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
+import { saveReturnScroll, consumeReturnScroll, hasPendingReturnScroll } from "../lib/returnScroll";
 import { useT } from "../i18n/I18nContext";
 
 interface ExerciseForm {
@@ -220,6 +220,10 @@ export default function ExerciseLibraryPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRestoredRef = useRef(false);
+  // Captured once at mount, before consumeReturnScroll() clears it — a
+  // returning visit skips the per-card rise-in animation so it doesn't fight
+  // the scroll-restore loop below for the same frames.
+  const isReturningRef = useRef(hasPendingReturnScroll());
   const [user, setUser] = useState<UserDto | null>(null);
   // Admin-only "mark exercises for a later cleanup pass" mode — tapping a
   // card tags/untags it instead of opening its detail page. Nothing gets
@@ -583,10 +587,12 @@ export default function ExerciseLibraryPage() {
                       saveReturnScroll();
                       navigate(`/exercise/${ex.id}`);
                     }}
-                    className="relative rounded-2xl p-2.5 flex flex-col gap-2 min-w-0 cursor-pointer animate-gt-rise active:scale-95 transition-transform duration-150"
+                    className={`relative rounded-2xl p-2.5 flex flex-col gap-2 min-w-0 cursor-pointer active:scale-95 transition-transform duration-150${
+                      isReturningRef.current ? "" : " animate-gt-rise"
+                    }`}
                     style={{
                       background: "var(--color-surface)",
-                      animationDelay: `${Math.min(i, 12) * 25}ms`,
+                      animationDelay: isReturningRef.current ? undefined : `${Math.min(i, 12) * 25}ms`,
                       outline: ex.markedForRemoval ? "2px solid var(--danger)" : undefined,
                       outlineOffset: ex.markedForRemoval ? -2 : undefined,
                     }}

@@ -29,3 +29,16 @@ export function consumeReturnScroll(): number | null {
     return null;
   }
 }
+
+// Non-consuming check for "will this mount restore a scroll position" —
+// used to skip per-card entrance animations on a return visit, since
+// animating dozens of cards in while something else is simultaneously
+// forcing window.scrollTo() in a loop is what reads as "laggy": the browser
+// is fighting the scroll target against elements still growing/fading in.
+export function hasPendingReturnScroll(): boolean {
+  try {
+    return sessionStorage.getItem(PREFIX + window.location.hash) != null;
+  } catch {
+    return false;
+  }
+}
