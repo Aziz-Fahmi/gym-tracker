@@ -160,7 +160,7 @@ export default function PowerSplitHub() {
                   <Lightning size={18} weight="duotone" />
                 </span>
                 <button onClick={() => navigate(`/workout/power-split/${openBlock.id}`)} className="flex-1 flex flex-col gap-0.5 text-left">
-                  <span className="text-sm font-semibold">Block #{openBlock.blockNumber}</span>
+                  <span className="text-sm font-semibold">Block {openBlock.blockNumber}</span>
                   <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                     {currentWeekInfo ? `Week ${currentWeekInfo.pos} of ${currentWeekInfo.total}` : "Loading…"}
                   </span>
@@ -247,7 +247,7 @@ export default function PowerSplitHub() {
                       <CheckCircle size={17} weight="duotone" />
                     </span>
                     <span className="flex-1 flex flex-col gap-1 min-w-0">
-                      <span className="text-sm font-medium">Block #{b.blockNumber}</span>
+                      <span className="text-sm font-medium">Block {b.blockNumber}</span>
                       {entry && Array.isArray(entry.liftSummaries) && entry.liftSummaries.length > 0 ? (
                         <span className="flex items-center gap-1.5 flex-wrap">
                           {LIFT_FIELDS.map((l) => {
@@ -679,7 +679,7 @@ function ConfirmGenerateSheet({
     <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={generating ? undefined : onBack}>
       <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg mx-auto flex flex-col gap-3 p-4 pb-5 animate-gt-sheet" style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}>
         <div className="w-9 h-1 rounded-full mx-auto mb-1" style={{ background: "var(--color-neutral-700)" }} />
-        <span className="text-base font-semibold">Confirm Block #{nextBlockNumber}</span>
+        <span className="text-base font-semibold">Confirm Block {nextBlockNumber}</span>
         <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
           Double-check every number — training maxes drive every weight the split generates.
         </p>

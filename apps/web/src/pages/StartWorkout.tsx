@@ -52,7 +52,7 @@ export default function StartWorkout() {
             .then((sessions) => {
               const done = new Set<PsDayId>();
               for (const dayId of [1, 2, 3, 4] as PsDayId[]) {
-                const name = `Day ${dayId} — Block #${b.blockNumber}, Week ${currentWeek.weekNumber}`;
+                const name = `Day ${dayId} — Block ${b.blockNumber}, Week ${currentWeek.weekNumber}`;
                 if (sessions.some((s) => s.status === "completed" && s.name === name)) done.add(dayId);
               }
               setCompletedDays(done);
@@ -198,7 +198,7 @@ export default function StartWorkout() {
                 <Barbell size={17} weight="bold" />
               </span>
               <span className="flex-1 min-w-0 flex flex-col gap-1.5">
-                <span className="text-[16px] font-semibold">Block #{splitBlock.blockNumber}</span>
+                <span className="text-[16px] font-semibold">Block {splitBlock.blockNumber}</span>
                 <div className="flex items-center gap-2">
                   <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: "var(--color-neutral-800)" }}>
                     <div

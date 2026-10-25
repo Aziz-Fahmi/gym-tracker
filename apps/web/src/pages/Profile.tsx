@@ -737,21 +737,23 @@ export default function Profile() {
                   const parts = parseDayBlockWeek(workoutName);
                   if (!parts) return <span className="flex-1 min-w-0 text-[16px] font-bold leading-snug line-clamp-2">{workoutName}</span>;
                   const [dayLabel, blockLabel, weekLabel] = parts;
-                  // Movie-credits layout: small uppercase caption lines
-                  // (Block, Week) stacked above the big bold name (Day),
-                  // with a colored accent bar on the left instead of
+                  // Actual hierarchy top to bottom: a Block contains Weeks,
+                  // a Week contains Days — so text size now scales with that
+                  // nesting (Block biggest/most prominent, Day smallest),
+                  // not with which one happened to read as "the title"
+                  // before. Colored accent bar on the left in place of
                   // run-on text wrapping mid-phrase.
                   return (
                     <div className="flex-1 min-w-0 flex items-stretch gap-2.5">
                       <div className="w-[3px] rounded-full shrink-0" style={{ background: "var(--color-accent)" }} />
-                      <div className="min-w-0 flex flex-col py-0.5">
-                        <span className="text-[10px] font-bold tracking-[0.1em] uppercase truncate" style={{ color: "#e8b84b" }}>
+                      <div className="min-w-0 flex flex-col gap-0.5 py-0.5">
+                        <span className="text-[16px] font-bold leading-tight truncate" style={{ color: "#e8b84b" }}>
                           {blockLabel}
                         </span>
-                        <span className="text-[10px] font-bold tracking-[0.1em] uppercase truncate" style={{ color: "var(--color-neutral-400)" }}>
+                        <span className="text-[13px] font-semibold leading-tight truncate" style={{ color: "var(--color-neutral-300)" }}>
                           {weekLabel}
                         </span>
-                        <span className="text-[16px] font-bold leading-tight truncate" style={{ color: "var(--color-text)" }}>
+                        <span className="text-[11px] font-medium tracking-[0.04em] uppercase truncate" style={{ color: "var(--color-neutral-500)" }}>
                           {dayLabel}
                         </span>
                       </div>

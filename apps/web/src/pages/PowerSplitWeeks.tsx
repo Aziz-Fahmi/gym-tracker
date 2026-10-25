@@ -68,7 +68,7 @@ export default function PowerSplitWeeksPage() {
         for (const w of block.weeks) {
           let n = 0;
           for (const d of [1, 2, 3, 4] as PsDayId[]) {
-            const name = `Day ${d} — Block #${block.blockNumber}, Week ${w.weekNumber}`;
+            const name = `Day ${d} — Block ${block.blockNumber}, Week ${w.weekNumber}`;
             if (sessions.some((s) => s.name === name && s.status === "completed")) n++;
           }
           counts[w.weekNumber] = n;
@@ -156,7 +156,7 @@ export default function PowerSplitWeeksPage() {
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" to="/workout/power-split" />
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          Block #{block.blockNumber}
+          Block {block.blockNumber}
         </div>
         <DropdownMenu
           items={[
@@ -244,7 +244,7 @@ export default function PowerSplitWeeksPage() {
       {blockCelebration && (
         <CelebrationOverlay
           icon={<Trophy size={28} weight="fill" color="#0a0a0a" />}
-          title={`Block #${block.blockNumber} complete!`}
+          title={`Block ${block.blockNumber} complete!`}
           autoDismissMs={null}
           onDone={proceedToNextBlock}
         >

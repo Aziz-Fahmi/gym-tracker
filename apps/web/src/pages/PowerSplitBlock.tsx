@@ -107,7 +107,7 @@ export default function PowerSplitBlockPage() {
 
   // Which of this week's 4 days already have a completed workout logged —
   // sessions are matched by the exact name startPowerSplitDayWorkout gives
-  // them ("Day X — Block #N, Week W"), since that's the only link back to
+  // them ("Day X — Block N, Week W"), since that's the only link back to
   // a block/week/day a session carries. Used to mark a day done and skip
   // straight to the next undone one, instead of the lifter having to
   // remember and manually click past what they already finished.
@@ -118,7 +118,7 @@ export default function PowerSplitBlockPage() {
       .then((sessions) => {
         const done = new Set<PsDayId>();
         for (const d of [1, 2, 3, 4] as PsDayId[]) {
-          const name = `Day ${d} — Block #${block.blockNumber}, Week ${weekNumber}`;
+          const name = `Day ${d} — Block ${block.blockNumber}, Week ${weekNumber}`;
           if (sessions.some((s) => s.name === name && s.status === "completed")) done.add(d);
         }
         setDoneDays(done);
@@ -219,7 +219,7 @@ export default function PowerSplitBlockPage() {
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" to={`/workout/power-split/${blockId}`} />
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          Block #{block.blockNumber}
+          Block {block.blockNumber}
         </div>
         {!isClosed && (
           <>

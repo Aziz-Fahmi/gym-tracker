@@ -153,7 +153,7 @@ export default function PowerSplitSheet() {
       .then((sessions) => {
         const done = new Set<PsDayId>();
         for (const d of [1, 2, 3, 4] as PsDayId[]) {
-          const name = `Day ${d} — Block #${block.blockNumber}, Week ${weekNumber}`;
+          const name = `Day ${d} — Block ${block.blockNumber}, Week ${weekNumber}`;
           if (sessions.some((s) => s.name === name && s.status === "completed")) done.add(d);
         }
         setDoneDays(done);
@@ -221,7 +221,7 @@ export default function PowerSplitSheet() {
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" to={`/workout/power-split/${id}`} />
         <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          Block #{block.blockNumber}
+          Block {block.blockNumber}
         </div>
         <DropdownMenu
           items={[

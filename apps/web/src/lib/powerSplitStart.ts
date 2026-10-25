@@ -14,7 +14,7 @@ export async function startPowerSplitDayWorkout(block: PsBlock, week: PsWeek, da
     throw new Error(`Couldn't find "${missing.ex.exerciseName}" in your exercise library`);
   }
 
-  const session = await createSession({ name: `Day ${dayId} — Block #${block.blockNumber}, Week ${week.weekNumber}` });
+  const session = await createSession({ name: `Day ${dayId} — Block ${block.blockNumber}, Week ${week.weekNumber}` });
   await addEntriesBulk(
     session.id,
     entries.map(({ exerciseId, ex }) => ({
