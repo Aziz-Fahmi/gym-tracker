@@ -559,6 +559,15 @@ function workoutHierarchyLines(session: Pick<SessionDto, "name" | "programDayLab
   return parseSplitAndDay(session);
 }
 
+// Power Split block days are auto-named by the block/week/day they belong to
+// ("Day 2 — Block 3, Week 1") — the name carries real structural meaning
+// (which day of which week of which block), so letting it be freely
+// overwritten would desync it from that structure. Custom-routine and
+// freeform sessions have no such constraint.
+function isPowerSplitBlockWorkout(session: Pick<SessionDto, "name" | "programDayLabel">): boolean {
+  return parseDayBlockWeek(getWorkoutName(session)) != null;
+}
+
 export default function ActiveSession() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -2842,8 +2851,8 @@ export default function ActiveSession() {
                     ref={resizeTextarea}
                     readOnly={readOnly}
                     rows={1}
-                    className="gt-plain-textarea w-full p-0 text-[13px] outline-none resize-none overflow-hidden"
-                    style={{ border: "none", background: "transparent", color: "var(--color-neutral-400)" }}
+                    className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
+                    style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
                   />
                 </div>
               )}
@@ -3257,6 +3266,7 @@ export default function ActiveSession() {
         <WorkoutInfoModal
           name={getWorkoutName(session)}
           hierarchy={workoutHierarchyLines(session)}
+          canRename={!isPowerSplitBlockWorkout(session)}
           startDate={session.date}
           elapsedSeconds={elapsedSeconds}
           readOnly={readOnly}
@@ -3634,6 +3644,7 @@ export default function ActiveSession() {
 function WorkoutInfoModal({
   name,
   hierarchy,
+  canRename,
   startDate,
   elapsedSeconds,
   readOnly,
@@ -3649,6 +3660,10 @@ function WorkoutInfoModal({
   // actual workout name underneath, same pairing the sticky header and
   // Previous Workouts card use, instead of the flat `name` string alone.
   hierarchy: [string, string] | null;
+  // False for Power Split block days — their name is auto-derived from
+  // block/week/day and shouldn't be freely overwritten. True for custom
+  // routines and freeform workouts.
+  canRename: boolean;
   startDate: string;
   elapsedSeconds: number;
   // Blocks name/date editing — the page's own view-only mode (Home feed's
@@ -3743,7 +3758,7 @@ function WorkoutInfoModal({
                 {name}
               </span>
             )}
-            {!readOnly && (
+            {!readOnly && canRename && (
               <button
                 onClick={() => {
                   setNameInput(name);
