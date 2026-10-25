@@ -520,6 +520,8 @@ const es: Partial<TranslationDict> = {
   library: {
     title: "Biblioteca de ejercicios",
     addExercise: "Añadir ejercicio",
+    replaceExercise: "Reemplazar ejercicio",
+    tapToReplace: "Toca un ejercicio para reemplazarlo",
     exercisesWord: "ejercicios",
     changePhoto: "Cambiar foto",
     exerciseName: "Nombre del ejercicio",

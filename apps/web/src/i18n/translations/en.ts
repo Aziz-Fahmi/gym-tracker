@@ -549,6 +549,8 @@ const en = {
   library: {
     title: "Exercise Library",
     addExercise: "Add exercise",
+    replaceExercise: "Replace exercise",
+    tapToReplace: "Tap an exercise to replace with",
     exercisesWord: "exercises",
     changePhoto: "Change photo",
     exerciseName: "Exercise name",

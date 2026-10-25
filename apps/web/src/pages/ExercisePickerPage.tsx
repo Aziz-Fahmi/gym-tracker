@@ -34,6 +34,14 @@ export default function ExercisePickerPage() {
   const { t, tRaw } = useT();
   const returnTo = (location.state as { returnTo?: string } | null)?.returnTo ?? "/workout/builder";
   const excludeIds = (location.state as { excludeIds?: string[] } | null)?.excludeIds ?? [];
+  // "Replace this exercise" callers (ActiveSession's live-workout swap) want
+  // a single tap to immediately pick and return, instead of the normal
+  // multi-select + "Add" button flow — `meta` is opaque here and just
+  // round-trips back to the caller via the returned navigate's state (e.g.
+  // which entry is being replaced), so this page doesn't need to know what's
+  // in it.
+  const single = (location.state as { single?: boolean } | null)?.single ?? false;
+  const meta = (location.state as { meta?: unknown } | null)?.meta;
   // Seeds the muscle-group filter when arriving fresh from the "ready
   // muscles" workout builder — ignored once a draft exists (e.g. coming
   // back from "View in library") so it never clobbers a filter the user
@@ -151,7 +159,12 @@ export default function ExercisePickerPage() {
     // them straight away without a second getExercises() round trip just to
     // resolve what was already sitting right here.
     const pickedExercises = exercises.filter((e) => selectedIds.includes(e.id));
-    navigate(returnTo, { replace: true, state: { pickedExerciseIds: selectedIds, pickedExercises } });
+    navigate(returnTo, { replace: true, state: { pickedExerciseIds: selectedIds, pickedExercises, meta } });
+  }
+
+  function pickOne(ex: Exercise) {
+    clearDraft(DRAFT_KEY);
+    navigate(returnTo, { replace: true, state: { pickedExerciseIds: [ex.id], pickedExercises: [ex], meta } });
   }
 
   return (
@@ -166,9 +179,14 @@ export default function ExercisePickerPage() {
             <ArrowLeft size={18} />
           </button>
           <div className="text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-            {t("library.addExercise")}
+            {single ? t("library.replaceExercise") : t("library.addExercise")}
           </div>
         </div>
+        {single && (
+          <p className="text-[13px]" style={{ color: "var(--color-neutral-500)" }}>
+            {t("library.tapToReplace")}
+          </p>
+        )}
 
         <div className="relative">
           <MagnifyingGlass size={15} style={{ position: "absolute", left: 14, top: 13, color: "var(--color-neutral-500)" }} />
@@ -234,13 +252,13 @@ export default function ExercisePickerPage() {
               return (
                 <div
                   key={ex.id}
-                  onClick={() => toggleSelected(ex.id)}
+                  onClick={() => (single ? pickOne(ex) : toggleSelected(ex.id))}
                   className="flex items-center gap-3 p-2 rounded-2xl cursor-pointer active:scale-[0.98] transition-transform duration-150"
                   style={{ background: isSelected ? "color-mix(in oklab, var(--neon) 14%, transparent)" : "transparent" }}
                 >
                   <span className="relative w-16 h-16 rounded-xl shrink-0 overflow-hidden">
                     <EntityImage name={ex.name} imageUrl={ex.imageUrl} thumbPath={ex.thumbPath} demoImageUrl={ex.demoImageUrl} />
-                    {isSelected && (
+                    {!single && isSelected && (
                       <span className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center" style={{ background: "var(--neon)" }}>
                         <Check size={12} weight="bold" color="#0a0a0a" />
                       </span>
@@ -279,9 +297,11 @@ export default function ExercisePickerPage() {
         <button onClick={() => navigate(-1)} className="flex-1 h-11 rounded-full text-sm" style={{ border: "1px solid var(--color-divider)" }}>
           {t("common.cancel")}
         </button>
-        <button onClick={handleAdd} disabled={selectedIds.length === 0} className="btn-primary flex-1 h-11 text-sm">
-          {t("library.addExercises")} {selectedIds.length > 0 ? `(${selectedIds.length})` : ""}
-        </button>
+        {!single && (
+          <button onClick={handleAdd} disabled={selectedIds.length === 0} className="btn-primary flex-1 h-11 text-sm">
+            {t("library.addExercises")} {selectedIds.length > 0 ? `(${selectedIds.length})` : ""}
+          </button>
+        )}
       </div>
 
       {muscleSheetOpen && (

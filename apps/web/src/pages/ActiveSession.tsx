@@ -39,7 +39,6 @@ import { compressImageFile } from "../lib/imageCompress";
 import { BackButton } from "../components/BackButton";
 import { safeSetItem } from "../lib/safeStorage";
 import { useConfirm } from "../components/ConfirmDialog";
-import { ExercisePicker } from "../components/ExercisePicker";
 import { MediaViewer } from "../components/MediaViewer";
 import { RestDurationPicker } from "../components/RestDurationPicker";
 import { DEFAULT_WORKOUT_SETTINGS, WorkoutSettings, WorkoutSettingsSheet } from "../components/WorkoutSettingsSheet";
@@ -597,9 +596,20 @@ export default function ActiveSession() {
   // overlay — they hand back their pick via navigate state the same way
   // WorkoutBuilderPage's own "pickedExerciseIds" round trip already works.
   useEffect(() => {
-    const state = location.state as { pickedExerciseIds?: string[]; pickedExercises?: Exercise[]; pickedActivity?: ActivityDto } | null;
+    const state = location.state as {
+      pickedExerciseIds?: string[];
+      pickedExercises?: Exercise[];
+      pickedActivity?: ActivityDto;
+      meta?: { replaceEntryId?: string };
+    } | null;
     if (!state?.pickedExerciseIds?.length && !state?.pickedActivity) return;
-    if (state.pickedExercises?.length) {
+    const replaceEntryId = state.meta?.replaceEntryId;
+    if (replaceEntryId && state.pickedExercises?.[0]) {
+      // Came back from "replace exercise" (a full-page library pick, not the
+      // inline swap picker) — repoint that specific entry instead of adding
+      // a new one.
+      handleReplaceFromPicker(replaceEntryId, state.pickedExercises[0]);
+    } else if (state.pickedExercises?.length) {
       // The picker already had the full objects in hand — use them directly
       // instead of re-fetching the whole library just to look up ids we
       // already know. Only falls back to a fetch if an older/other caller
@@ -659,7 +669,6 @@ export default function ActiveSession() {
     const y = consumeReturnScroll();
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
   }, [session]);
-  const [swappingEntryId, setSwappingEntryId] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [editingDate, setEditingDate] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
@@ -1968,6 +1977,30 @@ export default function ActiveSession() {
   // Press mid-workout but actually did Barbell Bench Press" — without
   // touching its already-logged sets, so the weight/reps you entered carry
   // straight over onto the new exercise instead of starting from scratch.
+  // "Replace exercise" now sends the user to the full library (pre-filtered
+  // to the muscle being replaced) instead of the cramped inline picker —
+  // `entry.id` rides along as `meta.replaceEntryId` through the round trip
+  // since this page fully unmounts/remounts for that navigation.
+  function goReplaceExercise(entry: EntryDto) {
+    const primaryMuscle = entry.exercise.primaryMuscleGroups?.[0] ?? entry.exercise.muscleGroups[0];
+    saveReturnScroll();
+    navigate("/workout/library/pick", {
+      state: {
+        returnTo: location.pathname + location.search,
+        single: true,
+        initialMuscleGroups: primaryMuscle ? [primaryMuscle] : undefined,
+        excludeIds: [entry.exercise.id],
+        meta: { replaceEntryId: entry.id },
+      },
+    });
+  }
+
+  async function handleReplaceFromPicker(entryId: string, newExercise: Exercise) {
+    const current = session ?? (await load(id!));
+    const entry = current?.entries.find((e) => e.id === entryId);
+    if (entry) await handleSwapExercise(entry, newExercise);
+  }
+
   async function handleSwapExercise(entry: EntryDto, newExercise: Exercise) {
     if (!id) return;
     const ok = await confirm(`Replace ${entry.exercise.name} with ${newExercise.name}? Its sets will carry over.`, "Replace");
@@ -1983,7 +2016,6 @@ export default function ActiveSession() {
         setRemovedSlotExerciseIds(next);
       }
       await patchEntry(entry.id, { exerciseId: newExercise.id });
-      setSwappingEntryId(null);
       await load(id);
     } catch (e) {
       setError((e as Error).message);
@@ -2621,7 +2653,7 @@ export default function ActiveSession() {
                             {
                               label: "Swap exercise",
                               icon: <ArrowsClockwise size={16} />,
-                              onSelect: () => setSwappingEntryId(swappingEntryId === entry.id ? null : entry.id),
+                              onSelect: () => goReplaceExercise(entry),
                             },
                           ]
                         : []),
@@ -2661,12 +2693,6 @@ export default function ActiveSession() {
                     className="gt-plain-textarea w-full p-0 text-[13px] outline-none resize-none overflow-hidden"
                     style={{ border: "none", background: "transparent", color: "var(--color-neutral-400)" }}
                   />
-                </div>
-              )}
-
-              {swappingEntryId === entry.id && (
-                <div className="px-2.5">
-                  <ExercisePicker single onAdd={([newExercise]) => handleSwapExercise(entry, newExercise)} onCancel={() => setSwappingEntryId(null)} />
                 </div>
               )}
 
