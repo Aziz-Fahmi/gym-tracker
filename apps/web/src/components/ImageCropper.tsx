@@ -1,15 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Check, Minus, Plus } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowLeft, Check, Minus, Plus } from "@phosphor-icons/react";
 
 const MAX_ZOOM = 3;
 
-// Full-screen pan/zoom crop tool — no external cropper library, just a
+// Full-screen pan/zoom/rotate crop tool — no external cropper library, just a
 // transformed <img> inside a fixed-aspect viewport and canvas math to extract
 // the visible region. Used wherever a user-picked photo should be trimmed to
 // a sane frame before being stored (bodyweight progress photos, workout
-// finish photos) instead of saving whatever rectangle the phone's camera/
-// gallery happened to produce.
+// finish/live photos) instead of saving whatever rectangle the phone's
+// camera/gallery happened to produce.
+//
+// Positioning is center-relative (not top-left-relative) specifically so
+// rotation is just a visual spin layered on top of pan/zoom instead of
+// needing its own coordinate math: `offset` is the image's pan delta from
+// the viewport's center, and the exported canvas replays the exact same
+// translate -> rotate -> scale chain the CSS transform uses on screen.
 export function ImageCropper({
   src,
   aspect = 1,
@@ -27,7 +33,9 @@ export function ImageCropper({
   const [imgSize, setImgSize] = useState<{ w: number; h: number } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [rotation, setRotation] = useState(0); // 0 | 90 | 180 | 270
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -46,15 +54,27 @@ export function ImageCropper({
     };
   }, []);
 
-  const baseScale = imgSize && containerSize.w ? Math.max(containerSize.w / imgSize.w, containerSize.h / imgSize.h) : 1;
+  // At 90/270 the image's visual bounding box is its natural dimensions
+  // swapped — "cover" and clamping both need to reason about what's actually
+  // on screen, not the image's own unrotated width/height.
+  const swapped = rotation === 90 || rotation === 270;
+  const effW = imgSize ? (swapped ? imgSize.h : imgSize.w) : 0;
+  const effH = imgSize ? (swapped ? imgSize.w : imgSize.h) : 0;
+
+  const baseScale = imgSize && containerSize.w ? Math.max(containerSize.w / effW, containerSize.h / effH) : 1;
   const totalScale = baseScale * zoom;
   const dispW = imgSize ? imgSize.w * totalScale : 0;
   const dispH = imgSize ? imgSize.h * totalScale : 0;
+  const effDispW = swapped ? dispH : dispW;
+  const effDispH = swapped ? dispW : dispH;
 
+  // `offset` is the image's center pan delta from the viewport's center —
+  // clamped so the rotated bounding box can never pan past covering the
+  // viewport (a gap at the edge).
   function clamp(x: number, y: number) {
-    const minX = Math.min(0, containerSize.w - dispW);
-    const minY = Math.min(0, containerSize.h - dispH);
-    return { x: Math.min(0, Math.max(minX, x)), y: Math.min(0, Math.max(minY, y)) };
+    const maxX = Math.max(0, (effDispW - containerSize.w) / 2);
+    const maxY = Math.max(0, (effDispH - containerSize.h) / 2);
+    return { x: Math.min(maxX, Math.max(-maxX, x)), y: Math.min(maxY, Math.max(-maxY, y)) };
   }
 
   function handleImgLoad() {
@@ -63,15 +83,14 @@ export function ImageCropper({
     setImgSize({ w: img.naturalWidth, h: img.naturalHeight });
   }
 
-  // Center the image the first time its natural size (and the container's
-  // measured size) are both known — re-running this after every zoom tick
-  // would fight the user's own panning, so it only depends on those two.
+  // Recenters whenever the image/container/rotation first become known or
+  // change shape — re-running this on every zoom/pan tick would fight the
+  // user's own panning, so it's scoped to just those three.
   useEffect(() => {
     if (!imgSize || !containerSize.w) return;
-    const scale = Math.max(containerSize.w / imgSize.w, containerSize.h / imgSize.h);
-    setOffset(clamp((containerSize.w - imgSize.w * scale) / 2, (containerSize.h - imgSize.h * scale) / 2));
+    setOffset({ x: 0, y: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imgSize, containerSize.w, containerSize.h]);
+  }, [imgSize, containerSize.w, containerSize.h, rotation]);
 
   function handlePointerDown(e: React.PointerEvent) {
     dragRef.current = { startX: e.clientX, startY: e.clientY, origX: offset.x, origY: offset.y };
@@ -87,15 +106,44 @@ export function ImageCropper({
     dragRef.current = null;
   }
 
+  function touchDist(touches: React.TouchList) {
+    const [a, b] = [touches[0], touches[1]];
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  }
+
+  function handleTouchStart(e: React.TouchEvent) {
+    if (e.touches.length === 2) {
+      pinchRef.current = { startDist: touchDist(e.touches), startZoom: zoom };
+    }
+  }
+
+  function handleTouchMove(e: React.TouchEvent) {
+    if (e.touches.length === 2 && pinchRef.current) {
+      e.preventDefault();
+      const ratio = touchDist(e.touches) / pinchRef.current.startDist;
+      changeZoom(pinchRef.current.startZoom * ratio);
+    }
+  }
+
+  function handleTouchEnd(e: React.TouchEvent) {
+    if (e.touches.length < 2) pinchRef.current = null;
+  }
+
   function changeZoom(next: number) {
     const clamped = Math.max(1, Math.min(MAX_ZOOM, next));
     setZoom(clamped);
-    const newDispW = imgSize ? imgSize.w * baseScale * clamped : 0;
-    const newDispH = imgSize ? imgSize.h * baseScale * clamped : 0;
-    setOffset((prev) => ({
-      x: Math.min(0, Math.max(Math.min(0, containerSize.w - newDispW), prev.x)),
-      y: Math.min(0, Math.max(Math.min(0, containerSize.h - newDispH), prev.y)),
-    }));
+    const newScale = baseScale * clamped;
+    const newDispW = imgSize ? imgSize.w * newScale : 0;
+    const newDispH = imgSize ? imgSize.h * newScale : 0;
+    const newEffDispW = swapped ? newDispH : newDispW;
+    const newEffDispH = swapped ? newDispW : newDispH;
+    const maxX = Math.max(0, (newEffDispW - containerSize.w) / 2);
+    const maxY = Math.max(0, (newEffDispH - containerSize.h) / 2);
+    setOffset((prev) => ({ x: Math.min(maxX, Math.max(-maxX, prev.x)), y: Math.min(maxY, Math.max(-maxY, prev.y)) }));
+  }
+
+  function handleRotate() {
+    setRotation((r) => (r + 90) % 360);
   }
 
   function handleDone() {
@@ -107,11 +155,14 @@ export function ImageCropper({
     canvas.height = targetH;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const sourceX = -offset.x / totalScale;
-    const sourceY = -offset.y / totalScale;
-    const sourceW = containerSize.w / totalScale;
-    const sourceH = containerSize.h / totalScale;
-    ctx.drawImage(imgRef.current, sourceX, sourceY, sourceW, sourceH, 0, 0, targetW, targetH);
+    // Replays the exact same translate -> rotate -> scale chain the on-screen
+    // CSS transform uses, just scaled from container px up to export px.
+    const k = targetW / containerSize.w;
+    ctx.translate(targetW / 2, targetH / 2);
+    ctx.translate(offset.x * k, offset.y * k);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.scale(totalScale * k, totalScale * k);
+    ctx.drawImage(imgRef.current, -imgSize.w / 2, -imgSize.h / 2);
     onDone(canvas.toDataURL("image/jpeg", 0.9));
   }
 
@@ -131,6 +182,14 @@ export function ImageCropper({
         <div className="text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
           Crop photo
         </div>
+        <button
+          onClick={handleRotate}
+          aria-label="Rotate 90 degrees"
+          className="ml-auto w-11 h-11 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: "var(--color-surface)" }}
+        >
+          <ArrowCounterClockwise size={18} />
+        </button>
       </div>
 
       <div className="flex-1 flex items-center justify-center min-h-0">
@@ -142,6 +201,9 @@ export function ImageCropper({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerLeave={handlePointerUp}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
         >
           {/* eslint-disable-next-line jsx-a11y/alt-text */}
           <img
@@ -150,7 +212,14 @@ export function ImageCropper({
             onLoad={handleImgLoad}
             draggable={false}
             className="absolute pointer-events-none"
-            style={{ left: offset.x, top: offset.y, width: dispW || undefined, height: dispH || undefined, maxWidth: "none" }}
+            style={{
+              left: "50%",
+              top: "50%",
+              width: dispW || undefined,
+              height: dispH || undefined,
+              maxWidth: "none",
+              transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) rotate(${rotation}deg)`,
+            }}
           />
         </div>
       </div>

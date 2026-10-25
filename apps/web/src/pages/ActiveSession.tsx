@@ -38,7 +38,7 @@ import { applySessionChangesToDay } from "../lib/workoutActions";
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
 import { getActivityIcon } from "../lib/activityIcons";
-import { compressImageFile } from "../lib/imageCompress";
+import { ImageCropper } from "../components/ImageCropper";
 import { BackButton } from "../components/BackButton";
 import { safeSetItem } from "../lib/safeStorage";
 import { useConfirm } from "../components/ConfirmDialog";
@@ -745,6 +745,12 @@ export default function ActiveSession() {
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const [showFinishSummary, setShowFinishSummary] = useState(false);
   const [mediaBusy, setMediaBusy] = useState(false);
+  // Sequential crop/zoom/rotate step for newly-picked photos — one file at a
+  // time via ImageCropper (same tool bodyweight/avatar photos already use),
+  // with the rest of a multi-select queued up in `cropQueueRef` and brought
+  // in one after another as each crop finishes or is skipped.
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const cropQueueRef = useRef<File[]>([]);
   // Staged edits to the workout's photo gallery — adding/removing a photo no
   // longer writes to the server right away; it only sits here until the
   // floating Save button is pressed (or discarded by navigating away), same
@@ -2202,19 +2208,29 @@ export default function ActiveSession() {
     }
   }
 
-  // Instagram-style multi-select: every picked file is just appended to the
-  // gallery as-is, in order — no per-photo crop step, since that only ever
-  // existed to force a single cover photo square and doesn't make sense once
-  // there can be several. Still downscaled/re-encoded (not cropped) so the
-  // gallery isn't stuck decoding whatever raw resolution the camera shot.
-  async function handleMediaFiles(files: FileList) {
-    const picked = await Promise.all(
-      Array.from(files).map(async (file) => ({
-        url: await compressImageFile(file),
-        type: "image" as const,
-      }))
-    );
-    setPendingMedia([...mediaItems, ...picked]);
+  // Multi-select: each picked photo gets its own crop/zoom/rotate pass
+  // (queued up and shown one at a time) before landing in the gallery,
+  // instead of being appended as-is — unlike the old single-cover-photo
+  // crop this replaced, each photo's framing is its own, independent choice.
+  function handleMediaFiles(files: FileList) {
+    const [first, ...rest] = Array.from(files);
+    if (!first) return;
+    cropQueueRef.current = rest;
+    setCropSrc(URL.createObjectURL(first));
+  }
+
+  function advanceCropQueue() {
+    setCropSrc((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    const next = cropQueueRef.current.shift();
+    if (next) setCropSrc(URL.createObjectURL(next));
+  }
+
+  function handleCropDone(dataUrl: string) {
+    setPendingMedia([...mediaItems, { url: dataUrl, type: "image" }]);
+    advanceCropQueue();
   }
 
   async function handleRemoveMediaAt(idx: number) {
@@ -3360,6 +3376,8 @@ export default function ActiveSession() {
           onCancel={() => setEditingTimeSetId(null)}
         />
       )}
+
+      {cropSrc && <ImageCropper src={cropSrc} aspect={1} onDone={handleCropDone} onCancel={advanceCropQueue} />}
 
       {dialog}
       {celebration && (
