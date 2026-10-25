@@ -6,21 +6,31 @@ import { ChartInfoButton } from "./ChartInfo";
 
 const STORAGE_KEY = "gym-tracker-weekly-goal";
 const MIN_GOAL = 1;
-const MAX_GOAL = 7;
+// A once-a-day assumption (7) was too low for anyone training multiple
+// sessions a day (athletes, two-a-days) — 7 only blocked the *target* you
+// could set, not how many workouts actually got logged, but it still read
+// as an artificial wall. Raised to 21 (a full 3x/day week) as a generous
+// ceiling rather than removing the cap entirely, since the ring draws one
+// dot per target point and an unbounded number would just smear together.
+const MAX_GOAL = 21;
+// The "overtrained" joke's threshold is intentionally its own constant, not
+// tied to MAX_GOAL — otherwise raising the settable target would silently
+// raise how many workouts it takes to get roasted for it too.
+const OVERTRAINED_THRESHOLD = 10;
 
 function getStoredGoal(): number {
   const raw = Number(localStorage.getItem(STORAGE_KEY));
   return raw >= MIN_GOAL && raw <= MAX_GOAL ? raw : 4;
 }
 
-// Lighthearted callouts for the three "worth a comment" tiers — 7+ sessions
-// a week, something but well under half the goal, or nothing at all. Picked
-// randomly per mount so they don't go stale after a few visits; deliberately
-// not routed through i18n (jokes don't translate well 1:1 and this is a
-// purely cosmetic aside, not core UI text).
+// Lighthearted callouts for the three "worth a comment" tiers — double
+// digits in a week, something but well under half the goal, or nothing at
+// all. Picked randomly per mount so they don't go stale after a few visits;
+// deliberately not routed through i18n (jokes don't translate well 1:1 and
+// this is a purely cosmetic aside, not core UI text).
 const OVERTRAINED_MESSAGES = [
   "Go easy, champ — even the dumbbells need a nap.",
-  "Who hurt you? Seven workouts is not therapy.",
+  "Who hurt you? That many workouts is not therapy.",
   "Okay Goggins, maybe sit one out tomorrow.",
   "This isn't a cult. Rest is allowed.",
   "Your muscles just filed a complaint.",
@@ -88,7 +98,7 @@ export function WeeklyGoalRing({
   // an avg/week figure across a custom range.
   const funnyTier = inRangeMode
     ? null
-    : doneThisWeek >= 7
+    : doneThisWeek >= OVERTRAINED_THRESHOLD
       ? "overtrained"
       : doneThisWeek === 0
         ? "none"
