@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { Exercise, ProgramType } from "@gym-tracker/shared";
+import { halfToKg, kgToHalf } from "@gym-tracker/shared";
 import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Stop, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
@@ -13,18 +14,24 @@ import {
   deleteEntry,
   deleteSession,
   deleteSet,
+  editPowerSplitSet,
   EntryDto,
+  getActivities,
   getExerciseRestDefaults,
   getExercises,
   getLastBestSet,
   getLastTimedSet,
+  getPowerSplitBlock,
   getProgram,
   getResolvedDay,
   getSession,
   getUser,
+  listPowerSplitBlocks,
   patchEntry,
   patchSession,
   patchSet,
+  PsBlock,
+  PsLineId,
   ResolvedDay,
   SessionDto,
   SessionMediaItem,
@@ -568,6 +575,64 @@ function isPowerSplitBlockWorkout(session: Pick<SessionDto, "name" | "programDay
   return parseDayBlockWeek(getWorkoutName(session)) != null;
 }
 
+const POWER_SPLIT_NAME_RE = /^Day (\d+) — Block #?(\d+), Week (\d+)$/;
+
+// Numeric counterpart of `parseDayBlockWeek` — that one returns display
+// strings ("Day 2", "Block 3"), this one returns the actual ids needed to
+// go fetch the PowerSplitBlock this session belongs to (there's no FK from
+// WorkoutSession back to it — the name is the only link).
+function parsePowerSplitSessionName(session: Pick<SessionDto, "name" | "programDayLabel">): { dayId: number; blockNumber: number; weekNumber: number } | null {
+  const match = POWER_SPLIT_NAME_RE.exec(getWorkoutName(session));
+  if (!match) return null;
+  return { dayId: Number(match[1]), blockNumber: Number(match[2]), weekNumber: Number(match[3]) };
+}
+
+// Accessory/bodybuilding sets in a Power Split day aren't %TM-based (unlike
+// the main lift), so there's no mechanism carrying a weight you actually
+// lifted forward into next week's same day — the block always re-prescribes
+// week 1's hardcoded accessory weight unless an explicit Override exists.
+// This compares what got logged against what the block's day template says
+// to let the lifter opt each differing exercise into an Override at finish
+// time, instead of it silently reverting next week.
+interface AccessoryWeightDiff {
+  exerciseName: string;
+  lineId: PsLineId | null;
+  setGroupKey: "work" | "top" | "backoff" | "ramp1" | "ramp2" | "single";
+  plannedWeightHalf: number;
+  loggedWeightKg: number;
+  carryForward: boolean;
+}
+
+function computeAccessoryWeightDiffs(session: SessionDto, block: PsBlock, dayId: number, weekNumber: number): AccessoryWeightDiff[] {
+  const week = block.weeks.find((w) => w.weekNumber === weekNumber);
+  if (!week) return [];
+  const dayBlocks = week.days[dayId as keyof typeof week.days] ?? [];
+  const diffs: AccessoryWeightDiff[] = [];
+  for (const ex of dayBlocks) {
+    if (ex.isMainLift) continue; // main lifts are %TM-driven — out of scope per user feedback
+    const entry = session.entries.find((e) => e.exercise.name === ex.exerciseName);
+    if (!entry) continue;
+    const workGroup = ex.groups.find((g) => g.key === "work") ?? ex.groups[0];
+    if (!workGroup) continue;
+    const plannedKg = halfToKg(workGroup.weightHalf);
+    // Compares against the heaviest non-warmup logged set — the single
+    // number a lifter means by "I did this heavier/lighter today."
+    const loggedSets = entry.sets.filter((s) => !s.isWarmup && s.weight > 0);
+    if (loggedSets.length === 0) continue;
+    const loggedKg = Math.max(...loggedSets.map((s) => s.weight));
+    if (Math.abs(loggedKg - plannedKg) < 0.5) continue;
+    diffs.push({
+      exerciseName: ex.exerciseName,
+      lineId: ex.lineId,
+      setGroupKey: workGroup.key,
+      plannedWeightHalf: workGroup.weightHalf,
+      loggedWeightKg: loggedKg,
+      carryForward: true,
+    });
+  }
+  return diffs;
+}
+
 export default function ActiveSession() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -789,6 +854,31 @@ export default function ActiveSession() {
   // and the day-change diff, with a way back to the workout, before
   // anything is actually committed.
   const [showFinishReview, setShowFinishReview] = useState(false);
+  // Power Split accessory weight carry-forward — only computed/shown for
+  // block-day sessions; null means "not applicable or still loading".
+  const [psAccessoryDiffs, setPsAccessoryDiffs] = useState<AccessoryWeightDiff[] | null>(null);
+  const [psDiffBlockId, setPsDiffBlockId] = useState<string | null>(null);
+  const [psDiffWeekNumber, setPsDiffWeekNumber] = useState<number | null>(null);
+  // Cycling/walking 10-minute finisher, offered on every Power Split
+  // block-day finish — null means "not chosen yet", "skip" means declined.
+  const [psFinisherChoice, setPsFinisherChoice] = useState<"cycling" | "walking" | "skip" | null>(null);
+  useEffect(() => {
+    if (!showFinishReview || !session) return;
+    const parsed = parsePowerSplitSessionName(session);
+    if (!parsed) return;
+    setPsFinisherChoice(null);
+    listPowerSplitBlocks()
+      .then((summaries) => summaries.find((b) => b.blockNumber === parsed.blockNumber))
+      .then((summary) => (summary ? getPowerSplitBlock(summary.id) : null))
+      .then((block) => {
+        if (!block) return;
+        setPsDiffBlockId(block.id);
+        setPsDiffWeekNumber(parsed.weekNumber);
+        setPsAccessoryDiffs(computeAccessoryWeightDiffs(session, block, parsed.dayId, parsed.weekNumber));
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showFinishReview]);
   // Full-screen overlays — lock background scroll while open, same as every
   // other modal/overlay in the app.
   useEffect(() => {
@@ -2248,6 +2338,44 @@ export default function ActiveSession() {
         });
       }
       setPendingFreeformActivities([]);
+
+      // Power Split: carry forward any accessory weight the lifter opted
+      // into, and log the chosen cycling/walking finisher — both only ever
+      // apply to a block-day session, both independent of the day-plan-diff
+      // machinery above (which is custom-routine-only).
+      if (psAccessoryDiffs && psDiffBlockId && psDiffWeekNumber != null) {
+        for (const diff of psAccessoryDiffs) {
+          if (!diff.carryForward) continue;
+          try {
+            await editPowerSplitSet(psDiffBlockId, {
+              exerciseName: diff.exerciseName,
+              lineId: diff.lineId,
+              setGroup: diff.setGroupKey,
+              fromWeek: psDiffWeekNumber + 1,
+              currentWeightHalf: diff.plannedWeightHalf,
+              editedWeightHalf: kgToHalf(diff.loggedWeightKg),
+              scope: "week-and-following",
+            });
+          } catch (e) {
+            // A locked/past week or a stale block version shouldn't block
+            // finishing the workout itself — surface it but keep going.
+            setError((e as Error).message);
+          }
+        }
+      }
+      if (psFinisherChoice === "cycling" || psFinisherChoice === "walking") {
+        try {
+          const matches = await getActivities(psFinisherChoice === "cycling" ? "Cycling" : "Walking");
+          const activity = matches.find((a) => a.name === (psFinisherChoice === "cycling" ? "Cycling" : "Walking")) ?? matches[0];
+          if (activity) {
+            const now = new Date().toISOString();
+            await startActivityLog(activity.id, id, { status: "completed", durationSec: 600, finishedAt: now, date: isInProgress ? now : session.date });
+          }
+        } catch (e) {
+          setError((e as Error).message);
+        }
+      }
+
       const updated = await patchSession(id, { status: "completed" });
       setSession(updated);
       setRestTimers({});
@@ -3315,6 +3443,63 @@ export default function ActiveSession() {
               <div className="rounded-2xl p-3 flex items-center gap-2 text-xs font-medium" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
                 <Warning size={16} />
                 {unfinishedCount} set{unfinishedCount === 1 ? "" : "s"} not marked done
+              </div>
+            )}
+
+            {psAccessoryDiffs && psAccessoryDiffs.length > 0 && (
+              <div className="rounded-2xl p-3 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium">Accessory weight changed</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    Carry it forward so next week's same day starts from what you actually lifted.
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {psAccessoryDiffs.map((diff, i) => (
+                    <button
+                      key={diff.exerciseName + diff.setGroupKey}
+                      onClick={() =>
+                        setPsAccessoryDiffs((prev) => prev!.map((d, j) => (j === i ? { ...d, carryForward: !d.carryForward } : d)))
+                      }
+                      className="flex items-center gap-2.5 rounded-xl p-2.5 text-left"
+                      style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
+                    >
+                      <div className="flex flex-col gap-0.5 flex-1 min-w-0">
+                        <span className="text-xs font-semibold truncate">{diff.exerciseName}</span>
+                        <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                          {halfToKg(diff.plannedWeightHalf)}kg planned → {diff.loggedWeightKg}kg logged
+                        </span>
+                      </div>
+                      <span
+                        className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center"
+                        style={{ background: diff.carryForward ? "var(--neon)" : "var(--color-neutral-800)", color: "#0a0a0a" }}
+                      >
+                        {diff.carryForward && <Check size={13} weight="bold" />}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isPowerSplitBlockWorkout(session) && (
+              <div className="rounded-2xl p-3 flex flex-col gap-2.5" style={{ background: "var(--color-neutral-900)" }}>
+                <span className="text-sm font-medium">Add a finisher?</span>
+                <div className="flex gap-2">
+                  {(["cycling", "walking", "skip"] as const).map((choice) => (
+                    <button
+                      key={choice}
+                      onClick={() => setPsFinisherChoice(choice)}
+                      className="flex-1 h-10 rounded-full text-xs font-semibold capitalize"
+                      style={{
+                        background: psFinisherChoice === choice ? "var(--neon)" : "var(--color-neutral-800)",
+                        color: psFinisherChoice === choice ? "#0a0a0a" : "var(--color-neutral-300)",
+                      }}
+                    >
+                      {choice === "skip" ? "No thanks" : `${choice} · 10 min`}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
