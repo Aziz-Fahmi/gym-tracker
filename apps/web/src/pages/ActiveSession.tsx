@@ -2537,6 +2537,28 @@ export default function ActiveSession() {
                     <Link size={11} weight="bold" /> {ssShort}
                   </span>
                 )}
+                {/* Quick-start for timed exercises — starting a hold/stopwatch
+                    set otherwise meant tapping to expand the card first, then
+                    finding the small "Start" pill on the right set row. One
+                    tap here starts the next pending set's timer directly and
+                    opens the card to it. */}
+                {!readOnly && isInProgress && entry.exercise.isTimed && unfinishedSetCount > 0 && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const nextSet = entry.sets.find((s) => !s.isDone);
+                      if (!nextSet) return;
+                      startSetTimer(nextSet.id, entry.id);
+                      setFocusDir(0);
+                      setFocusedEntryId(entry.id);
+                    }}
+                    aria-label="Start timer"
+                    className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
+                    style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}
+                  >
+                    <Play size={12} weight="fill" />
+                  </button>
+                )}
                 {isInProgress && unfinishedSetCount > 0 ? (
                   <span
                     className="flex items-center gap-1 h-[22px] px-2 rounded-full text-[11px] font-semibold shrink-0"
