@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import type { Exercise, ProgramType } from "@gym-tracker/shared";
-import { halfToKg, kgToHalf } from "@gym-tracker/shared";
+import type { Exercise, ProgramType, RirStatus } from "@gym-tracker/shared";
+import { halfToKg, kgToHalf, rirStatus } from "@gym-tracker/shared";
+import { round1 } from "../lib/powerSplitDisplay";
 import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Stop, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
@@ -643,6 +644,36 @@ function computeAccessoryWeightDiffs(session: SessionDto, block: PsBlock, dayId:
   return diffs;
 }
 
+interface PlannedSetInfo {
+  percent: number | null;
+  rpeLabel: string | null;
+  rpeStatus: RirStatus | null;
+}
+
+// A PsSetGroup's `sets` count can be >1 (several consecutive literal sets
+// sharing one target/RPE) and there's no FK from a SetLog back to a
+// PsSetGroup, so matching is positional: flatten the day's main-lift groups
+// into one entry per literal set, then index by the set's position in the
+// session's own `sets` array (same order they were created in).
+function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, exerciseName: string): PlannedSetInfo[] | null {
+  const week = block.weeks.find((w) => w.weekNumber === weekNumber);
+  if (!week) return null;
+  const dayBlocks = week.days[dayId as keyof typeof week.days] ?? [];
+  const ex = dayBlocks.find((e) => e.isMainLift && e.exerciseName === exerciseName);
+  if (!ex) return null;
+  const flat: PlannedSetInfo[] = [];
+  for (const g of ex.groups) {
+    const rpe = g.prescribedRir != null ? round1(10 - g.prescribedRir) : null;
+    const info: PlannedSetInfo = {
+      percent: g.actualPercent,
+      rpeLabel: rpe != null ? String(rpe) : null,
+      rpeStatus: g.estimatedRir != null ? rirStatus(g.estimatedRir) : null,
+    };
+    for (let i = 0; i < g.sets; i++) flat.push(info);
+  }
+  return flat;
+}
+
 export default function ActiveSession() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -864,25 +895,37 @@ export default function ActiveSession() {
   // and the day-change diff, with a way back to the workout, before
   // anything is actually committed.
   const [showFinishReview, setShowFinishReview] = useState(false);
-  // Power Split accessory weight carry-forward — only computed/shown for
-  // block-day sessions; null means "not applicable or still loading".
-  const [psAccessoryDiffs, setPsAccessoryDiffs] = useState<AccessoryWeightDiff[] | null>(null);
-  const [psDiffBlockId, setPsDiffBlockId] = useState<string | null>(null);
-  const [psDiffWeekNumber, setPsDiffWeekNumber] = useState<number | null>(null);
+  // The Power Split block this session belongs to, fetched once as soon as
+  // the session loads (not just at finish) — the live set rows need it for
+  // the %TM/RPE columns below, and the finish-review accessory diff reuses
+  // this same fetch instead of hitting the API again.
+  const [psLiveBlock, setPsLiveBlock] = useState<PsBlock | null>(null);
+  const [psLiveDayId, setPsLiveDayId] = useState<number | null>(null);
+  const [psLiveWeekNumber, setPsLiveWeekNumber] = useState<number | null>(null);
   useEffect(() => {
-    if (!showFinishReview || !session) return;
+    if (!session) return;
     const parsed = parsePowerSplitSessionName(session);
-    if (!parsed) return;
+    if (!parsed) {
+      setPsLiveBlock(null);
+      return;
+    }
     listPowerSplitBlocks()
       .then((summaries) => summaries.find((b) => b.blockNumber === parsed.blockNumber))
       .then((summary) => (summary ? getPowerSplitBlock(summary.id) : null))
       .then((block) => {
         if (!block) return;
-        setPsDiffBlockId(block.id);
-        setPsDiffWeekNumber(parsed.weekNumber);
-        setPsAccessoryDiffs(computeAccessoryWeightDiffs(session, block, parsed.dayId, parsed.weekNumber));
+        setPsLiveBlock(block);
+        setPsLiveDayId(parsed.dayId);
+        setPsLiveWeekNumber(parsed.weekNumber);
       })
       .catch(() => {});
+  }, [session?.id]);
+  // Power Split accessory weight carry-forward — only computed/shown for
+  // block-day sessions; null means "not applicable or still loading".
+  const [psAccessoryDiffs, setPsAccessoryDiffs] = useState<AccessoryWeightDiff[] | null>(null);
+  useEffect(() => {
+    if (!showFinishReview || !session || !psLiveBlock || psLiveDayId == null || psLiveWeekNumber == null) return;
+    setPsAccessoryDiffs(computeAccessoryWeightDiffs(session, psLiveBlock, psLiveDayId, psLiveWeekNumber));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showFinishReview]);
   // Full-screen overlays — lock background scroll while open, same as every
@@ -2349,15 +2392,15 @@ export default function ActiveSession() {
       // into, and log the chosen cycling/walking finisher — both only ever
       // apply to a block-day session, both independent of the day-plan-diff
       // machinery above (which is custom-routine-only).
-      if (psAccessoryDiffs && psDiffBlockId && psDiffWeekNumber != null) {
+      if (psAccessoryDiffs && psLiveBlock && psLiveWeekNumber != null) {
         for (const diff of psAccessoryDiffs) {
           if (!diff.carryForward) continue;
           try {
-            await editPowerSplitSet(psDiffBlockId, {
+            await editPowerSplitSet(psLiveBlock.id, {
               exerciseName: diff.exerciseName,
               lineId: diff.lineId,
               setGroup: diff.setGroupKey,
-              fromWeek: psDiffWeekNumber + 1,
+              fromWeek: psLiveWeekNumber + 1,
               currentWeightHalf: diff.plannedWeightHalf,
               editedWeightHalf: kgToHalf(diff.loggedWeightKg),
               scope: "week-and-following",
@@ -2716,6 +2759,10 @@ export default function ActiveSession() {
       <div className="flex flex-col gap-2">
         {sortedEntries.map((entry, entryIndex) => {
           const labeledSets = withSetLabels(entry.sets);
+          const plannedMainLiftSets =
+            session && psLiveBlock && psLiveDayId != null && psLiveWeekNumber != null
+              ? mainLiftPlannedSets(psLiveBlock, psLiveDayId, psLiveWeekNumber, entry.exercise.name)
+              : null;
           const isFocused = focusedEntryId === entry.id;
           const unfinishedSetCount = entry.sets.filter((s) => !s.isDone).length;
 
@@ -3168,7 +3215,7 @@ export default function ActiveSession() {
                         </div>
                       );
                     })
-                  : labeledSets.map((s) => (
+                  : labeledSets.map((s, i) => (
                       <SetRow
                         key={s.id}
                         set={s}
@@ -3179,6 +3226,7 @@ export default function ActiveSession() {
                         onFieldChange={(data) => handleSetFieldChange(s.id, data)}
                         onDelete={() => handleDeleteSet(s.id)}
                         readOnly={readOnly}
+                        planned={plannedMainLiftSets?.[i] ?? null}
                       />
                     ))}
               </div>

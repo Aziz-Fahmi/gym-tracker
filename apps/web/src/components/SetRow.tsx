@@ -5,6 +5,8 @@ import { toDisplayWeight, toStoredWeight, WeightUnit } from "../lib/units";
 import { SetType, SetTypeSheet } from "./SetTypeSheet";
 import { NumberWheelPicker } from "./NumberWheelPicker";
 import { SwipeToDelete } from "./SwipeToDelete";
+import { RIR_COLOR } from "../lib/powerSplitDisplay";
+import type { RirStatus } from "@gym-tracker/shared";
 
 // One set row — label/warmup chip, weight stepper, reps stepper, done check —
 // ported from the design handoff's set row (Gym Tracker App.dc.html
@@ -19,6 +21,7 @@ export function SetRow({
   onFieldChange,
   onDelete,
   readOnly = false,
+  planned = null,
 }: {
   set: SetLogDto & { label: string };
   weightUnit: WeightUnit;
@@ -32,6 +35,10 @@ export function SetRow({
   onFieldChange: (data: Partial<Pick<SetLogDto, "weight" | "reps">>) => void;
   onDelete: () => void;
   readOnly?: boolean;
+  // Power Split main-lift sets only — the block's planned %TM and RPE/RIR
+  // target for this specific set, read-only. Undefined/null for every other
+  // exercise (accessories, custom routines, freeform) — no column shown.
+  planned?: { percent: number | null; rpeLabel: string | null; rpeStatus: RirStatus | null } | null;
 }) {
   const [kg, setKg] = useState(String(toDisplayWeight(set.weight, weightUnit)));
   const [reps, setReps] = useState(String(set.reps));
@@ -80,7 +87,7 @@ export function SetRow({
     <div
       className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
       style={{
-        gridTemplateColumns: "32px minmax(0,1fr) minmax(0,1fr) 44px",
+        gridTemplateColumns: planned ? "32px minmax(0,1fr) minmax(0,1fr) 36px 44px 44px" : "32px minmax(0,1fr) minmax(0,1fr) 44px",
         background: set.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
       }}
     >
@@ -164,6 +171,20 @@ export function SetRow({
           </button>
         )}
       </div>
+
+      {planned && (
+        <span className="text-[11px] text-right font-medium" style={{ color: "var(--color-neutral-500)" }}>
+          {planned.percent != null ? `${planned.percent}%` : "—"}
+        </span>
+      )}
+      {planned && (
+        <span
+          className="text-[11px] text-right font-semibold"
+          style={{ color: planned.rpeStatus ? RIR_COLOR[planned.rpeStatus] : "var(--color-neutral-500)" }}
+        >
+          {planned.rpeLabel ?? "—"}
+        </span>
+      )}
 
       <div className="relative">
         <button
