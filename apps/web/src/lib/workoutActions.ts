@@ -95,7 +95,12 @@ export interface DayChanges {
 // review can actually show what changed (before -> after) instead of a
 // blind yes/no, and so an unexpected "changed" can be seen and diagnosed
 // instead of just trusted.
-export function getDayChanges(session: SessionDto, day: ResolvedDay, removedActivityIds: string[] = []): DayChanges {
+export function getDayChanges(
+  session: SessionDto,
+  day: ResolvedDay,
+  removedActivityIds: string[] = [],
+  pendingActivities: { activityId: string; name: string }[] = []
+): DayChanges {
   const entryByExerciseId = new Map(session.entries.map((e) => [e.exerciseId, e]));
   const originalByExerciseId = new Map(day.slots.map((s) => [s.exercise.id, s]));
   const exercises: DayChangeExerciseDiff[] = [];
@@ -133,7 +138,15 @@ export function getDayChanges(session: SessionDto, day: ResolvedDay, removedActi
   }
 
   const originalActivityIds = new Set(day.activities.map((a) => a.activity.id));
-  const addedActivities = session.activityLogs.filter((l) => !originalActivityIds.has(l.activityId)).map((l) => l.activity.name);
+  // A freeform activity counts as "added" as soon as it's picked, not only
+  // once its duration is filled in and it's actually logged — it's already
+  // sitting in the workout as a pending card by then, so the finish-review
+  // diff should say so instead of waiting for a startActivityLog call that
+  // may not happen until right before Finish is tapped.
+  const addedActivities = [
+    ...session.activityLogs.filter((l) => !originalActivityIds.has(l.activityId)).map((l) => l.activity.name),
+    ...pendingActivities.filter((p) => !originalActivityIds.has(p.activityId)).map((p) => p.name),
+  ];
   // A planned activity only counts as "removed" once the user explicitly
   // discarded it (removedActivityIds) — not simply because it hasn't been
   // started/logged yet. Most activities in a fresh/in-progress session have

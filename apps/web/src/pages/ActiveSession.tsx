@@ -2143,7 +2143,9 @@ export default function ActiveSession() {
   // "keep changes?" choice always comes with what will actually change —
   // and so an unexpected diff is visible/diagnosable instead of a blind
   // yes/no prompt that showed even when nothing had actually changed.
-  const dayChanges: DayChanges | null = session && resolvedDay ? getDayChanges(session, resolvedDay, removedActivityIds) : null;
+  const dayChanges: DayChanges | null = session && resolvedDay
+    ? getDayChanges(session, resolvedDay, removedActivityIds, pendingFreeformActivities.map((p) => ({ activityId: p.activity.id, name: p.activity.name })))
+    : null;
   const dayHasChanges = !!dayChanges && dayHasAnyChanges(dayChanges);
 
   // One-off confetti burst for the "Workout complete!" card — same visual
