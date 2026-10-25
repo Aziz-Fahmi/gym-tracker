@@ -329,6 +329,11 @@ model ProgramExerciseSlot {
   // for %TM-based main lifts, exerciseId links to squat/bench/deadlift/OHP;
   // for accessory work it can be null-TM-based and just use fixed sets below.
   notes      String?    // planned note for this exercise, e.g. "pause 1s at bottom"
+  // Mirrors WorkoutExerciseEntry.supersetGroup — set once a user links two
+  // exercises into a superset mid-workout (custom routines only), so the day
+  // itself remembers the pairing and starting it again pre-applies it
+  // instead of the superset being a one-off, per-session thing.
+  supersetGroup String?
 
   sets ProgramSet[]
 

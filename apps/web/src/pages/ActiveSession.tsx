@@ -30,6 +30,7 @@ import {
   SessionMediaItem,
   setExerciseRestDefault,
   SetLogDto,
+  setDaySupersetGroups,
   startActivityLog,
   updateActivityLog,
 } from "../api";
@@ -1728,7 +1729,11 @@ export default function ActiveSession() {
         if (missingSlots.length > 0) {
           await addEntriesBulk(
             sessionId,
-            missingSlots.map((slot) => ({ exerciseId: slot.exercise.id, sets: buildDefaultSetPayloads(slot.exercise, day) }))
+            missingSlots.map((slot) => ({
+              exerciseId: slot.exercise.id,
+              supersetGroup: slot.supersetGroup,
+              sets: buildDefaultSetPayloads(slot.exercise, day),
+            }))
           );
           if (!isCancelled()) {
             const refreshed = await getSession(sessionId);
@@ -2013,6 +2018,18 @@ export default function ActiveSession() {
   // linking into an already-linked exercise extends that superset instead of
   // fragmenting it. There's no backend relation for this, just a shared
   // `supersetGroup` string id.
+  // Persists a superset pairing onto the routine day it came from — same
+  // "only a custom routine's day is editable this way" rule `load()`'s own
+  // "apply today's changes" check follows (a 531/generated program's %TM
+  // plan isn't user-editable). Fire-and-forget: the session itself (the
+  // Promise.all(patchEntry) above) is the thing that actually matters this
+  // workout, so a failure here shouldn't surface as an error to the user.
+  function rememberSupersetOnDay(toUpdate: EntryDto[], groupId: string | null) {
+    if (!resolvedDay || programType !== "custom") return;
+    const groups = Object.fromEntries(toUpdate.map((e) => [e.exerciseId, groupId]));
+    setDaySupersetGroups(resolvedDay.dayId, groups).catch(() => {});
+  }
+
   async function linkSuperset(a: EntryDto, b: EntryDto) {
     if (!session) return;
     const groupId = a.supersetGroup ?? b.supersetGroup ?? crypto.randomUUID();
@@ -2020,6 +2037,7 @@ export default function ActiveSession() {
     const toUpdate = session.entries.filter((e) => e.id === a.id || e.id === b.id || (e.supersetGroup && oldGroups.includes(e.supersetGroup)));
     try {
       await Promise.all(toUpdate.map((e) => patchEntry(e.id, { supersetGroup: groupId })));
+      rememberSupersetOnDay(toUpdate, groupId);
       if (id) await load(id);
     } catch (e) {
       setError((e as Error).message);
@@ -2036,6 +2054,7 @@ export default function ActiveSession() {
     const toUpdate = remaining.length < 2 ? [entry, ...remaining] : [entry];
     try {
       await Promise.all(toUpdate.map((e) => patchEntry(e.id, { supersetGroup: null })));
+      rememberSupersetOnDay(toUpdate, null);
       if (id) await load(id);
     } catch (e) {
       setError((e as Error).message);

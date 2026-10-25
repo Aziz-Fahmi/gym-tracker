@@ -431,6 +431,7 @@ sessionsRouter.post(
     const { entries } = req.body as {
       entries: Array<{
         exerciseId: string;
+        supersetGroup?: string | null;
         sets: Array<{ weight: number; reps: number; isAmrap?: boolean; isWarmup?: boolean; isDropset?: boolean }>;
       }>;
     };
@@ -455,6 +456,7 @@ sessionsRouter.post(
             sessionId: req.params.id,
             exerciseId: e.exerciseId,
             orderIndex: nextOrderIndex++,
+            supersetGroup: e.supersetGroup ?? null,
             sets: {
               create: e.sets.map((s, i) => ({
                 setNumber: i + 1,

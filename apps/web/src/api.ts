@@ -443,6 +443,7 @@ export interface ResolvedDay {
     id: string;
     exercise: Exercise;
     notes: string | null;
+    supersetGroup: string | null;
     sets: Array<{
       id: string;
       setNumber: number;
@@ -670,9 +671,16 @@ export const addEntriesBulk = (
   sessionId: string,
   entries: Array<{
     exerciseId: string;
+    supersetGroup?: string | null;
     sets: Array<{ weight: number; reps: number; isAmrap?: boolean; isWarmup?: boolean; isDropset?: boolean }>;
   }>
 ) => request<{ ok: true }>(`/sessions/${sessionId}/entries/bulk`, { method: "POST", body: JSON.stringify({ entries }) });
+
+// Persists a live workout's superset pairing back onto the routine day it
+// came from (custom routines only — see ActiveSession's linkSuperset),
+// keyed by exerciseId since that's what's in hand at the call site.
+export const setDaySupersetGroups = (dayId: string, groups: Record<string, string | null>) =>
+  request<{ ok: true }>(`/programs/days/${dayId}/superset-groups`, { method: "PATCH", body: JSON.stringify({ groups }) });
 
 export const patchEntry = (
   entryId: string,

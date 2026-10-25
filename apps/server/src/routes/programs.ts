@@ -649,6 +649,7 @@ programsRouter.get(
     const resolvedSlots = day.exerciseSlots.map((slot) => ({
       id: slot.id,
       notes: slot.notes,
+      supersetGroup: slot.supersetGroup,
       exercise: slot.exercise ? { ...slot.exercise, muscleGroups: JSON.parse(slot.exercise.muscleGroups) } : slot.exercise,
       sets: slot.sets.map((set) => {
         const tmExerciseId = set.exerciseId ?? slot.exerciseId;
@@ -687,6 +688,36 @@ programsRouter.get(
       slots: resolvedSlots,
       activities: resolvedActivities,
     });
+  })
+);
+
+// PATCH /api/programs/days/:dayId/superset-groups — persists a live
+// workout's superset pairing back onto the routine day it was started from,
+// keyed by exerciseId (not slot id, since the caller only has the resolved
+// exercise ids in hand). `groups` maps exerciseId -> groupId | null; any
+// exerciseId not present is left untouched. Registered before "/:id" for
+// the same reason the resolved-day route above is.
+programsRouter.patch(
+  "/days/:dayId/superset-groups",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const ownedDay = await Owned.programDay(req.params.dayId, user.id);
+    if (!ownedDay) return res.status(404).json({ error: "Program day not found" });
+
+    const { groups } = req.body as { groups?: Record<string, string | null> };
+    if (!groups || typeof groups !== "object") return res.status(400).json({ error: "groups is required" });
+
+    const slots = await prisma.programExerciseSlot.findMany({
+      where: { dayId: req.params.dayId },
+      select: { id: true, exerciseId: true },
+    });
+    const toUpdate = slots.filter((s) => s.exerciseId && s.exerciseId in groups);
+
+    await prisma.$transaction(
+      toUpdate.map((s) => prisma.programExerciseSlot.update({ where: { id: s.id }, data: { supersetGroup: groups[s.exerciseId!] } }))
+    );
+
+    res.json({ ok: true });
   })
 );
 
