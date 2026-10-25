@@ -41,7 +41,7 @@ import { usePromptPair } from "../components/PromptDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { AddToRoutineModal } from "../components/AddToRoutineModal";
 import { Toast } from "../components/Toast";
-import { addSessionAsDayToRoutines, getWorkoutName, saveSessionAsRoutine } from "../lib/workoutActions";
+import { addSessionAsDayToRoutines, getWorkoutName, parseDayBlockWeek, saveSessionAsRoutine } from "../lib/workoutActions";
 import { toDisplayDistance, toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
 import { useT } from "../i18n/I18nContext";
 
@@ -732,7 +732,28 @@ export default function Profile() {
                 >
                   <Barbell size={17} weight="bold" color="var(--color-accent)" />
                 </span>
-                <span className="flex-1 min-w-0 text-[16px] font-bold leading-snug line-clamp-2">{getWorkoutName(item.data)}</span>
+                {(() => {
+                  const workoutName = getWorkoutName(item.data);
+                  const parts = parseDayBlockWeek(workoutName);
+                  if (!parts) return <span className="flex-1 min-w-0 text-[16px] font-bold leading-snug line-clamp-2">{workoutName}</span>;
+                  const [dayLabel, blockLabel, weekLabel] = parts;
+                  return (
+                    <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="text-[12px] font-bold px-2 py-0.5 rounded-full"
+                        style={{ background: "color-mix(in oklab, var(--neon) 18%, var(--color-neutral-900))", color: "var(--color-accent)" }}
+                      >
+                        {dayLabel}
+                      </span>
+                      <span className="text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ background: "color-mix(in oklab, #e8b84b 18%, var(--color-neutral-900))", color: "#e8b84b" }}>
+                        {blockLabel}
+                      </span>
+                      <span className="text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-300)" }}>
+                        {weekLabel}
+                      </span>
+                    </div>
+                  );
+                })()}
                 <span
                   className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0"
                   style={{

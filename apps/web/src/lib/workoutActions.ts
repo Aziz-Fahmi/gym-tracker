@@ -12,6 +12,21 @@ export function getActivityName(log: { name: string | null; activity: { name: st
   return log.name ?? log.activity.name;
 }
 
+const DAY_BLOCK_WEEK_RE = /^Day (\d+) — Block #(\d+), Week (\d+)$/;
+
+// Power Split sessions get an auto-generated "Day X — Block #Y, Week Z" name
+// (see PowerSplitBlock/Weeks/Sheet and powerSplitStart.ts) that reads as one
+// run-on string and wraps awkwardly mid-phrase in a narrow card. Splitting it
+// back into its three parts is purely a display concern, not worth a schema
+// change, so this just re-parses the stored name. Returns null for anything
+// that doesn't match (custom routine names, freeform workouts) so callers
+// fall back to plain text.
+export function parseDayBlockWeek(name: string): [string, string, string] | null {
+  const m = name.match(DAY_BLOCK_WEEK_RE);
+  if (!m) return null;
+  return [`Day ${m[1]}`, `Block #${m[2]}`, `Week ${m[3]}`];
+}
+
 // Builds a routine day from a session's exercises, using each exercise's
 // working sets (excluding warmups) as the target sets — each set keeps its
 // own logged reps/weight rather than collapsing to one shared value. Also

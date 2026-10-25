@@ -2379,7 +2379,11 @@ export default function ActiveSession() {
                 popup (start time, live duration, pause, rename) — the colored
                 text + chevron are what signal "this is tappable" now that the
                 old duration chip (redundant with the popup's own) is gone. */}
-            <button onClick={() => setShowInfoModal(true)} className="flex items-center gap-1.5 w-full min-w-0 text-left">
+            <button
+              onClick={() => setShowInfoModal(true)}
+              className="flex items-center gap-1.5 w-full min-w-0 text-left rounded-full pl-3.5 pr-2.5 py-1.5"
+              style={{ background: "color-mix(in oklab, var(--neon) 10%, var(--color-neutral-900))" }}
+            >
               <span className="flex-1 min-w-0 truncate text-xl font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
                 {getWorkoutName(session)}
               </span>
@@ -3655,7 +3659,10 @@ function WorkoutInfoModal({
           </div>
         ) : (
           <div className="flex items-center justify-center gap-2 w-full">
-            <span className="min-w-0 truncate text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+            <span
+              className="min-w-0 truncate text-xl font-semibold rounded-full px-3.5 py-1.5"
+              style={{ fontFamily: "var(--font-display)", background: "var(--color-neutral-900)" }}
+            >
               {name}
             </span>
             {!readOnly && (
