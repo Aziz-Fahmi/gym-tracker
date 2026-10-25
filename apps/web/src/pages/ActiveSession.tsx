@@ -203,8 +203,8 @@ export function SessionActivityCard({
           ref={resizeTextarea}
           readOnly={readOnly}
           rows={1}
-          className="gt-plain-textarea w-full p-0 text-[13px] outline-none resize-none overflow-hidden"
-          style={{ border: "none", background: "transparent", color: "var(--color-neutral-400)" }}
+          className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
+          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
         />
         {showDistance && (
           <input
@@ -400,8 +400,8 @@ function PendingActivityCard({
         onInput={(e) => resizeTextarea(e.currentTarget)}
         ref={resizeTextarea}
         rows={1}
-        className="gt-plain-textarea w-full p-0 text-[13px] outline-none resize-none overflow-hidden"
-        style={{ border: "none", background: "transparent", color: "var(--color-neutral-400)" }}
+        className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
+        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
       />
       <div className="grid items-center gap-1 p-1.5 rounded-2xl" style={{ gridTemplateColumns: "minmax(0,1fr) 44px 44px" }}>
         <button
@@ -612,7 +612,17 @@ function computeAccessoryWeightDiffs(session: SessionDto, block: PsBlock, dayId:
     if (ex.isMainLift) continue; // main lifts are %TM-driven — out of scope per user feedback
     const entry = session.entries.find((e) => e.exercise.name === ex.exerciseName);
     if (!entry) continue;
-    const workGroup = ex.groups.find((g) => g.key === "work") ?? ex.groups[0];
+    // Accessories don't use a "work" key at all (every group is tagged
+    // "single", with a warmup group — roughly half the real weight —
+    // sometimes prepended) unlike main lifts, so the comparison baseline has
+    // to be the heaviest NON-warmup group, mirroring how `loggedKg` below is
+    // computed. Comparing against `groups[0]` (which earlier broke this)
+    // could silently grab the warmup group instead of the real work weight.
+    const nonWarmupGroups = ex.groups.filter((g) => !g.isWarmup);
+    const workGroup = nonWarmupGroups.reduce<typeof nonWarmupGroups[number] | null>(
+      (max, g) => (!max || g.weightHalf > max.weightHalf ? g : max),
+      null
+    );
     if (!workGroup) continue;
     const plannedKg = halfToKg(workGroup.weightHalf);
     // Compares against the heaviest non-warmup logged set — the single
@@ -859,14 +869,10 @@ export default function ActiveSession() {
   const [psAccessoryDiffs, setPsAccessoryDiffs] = useState<AccessoryWeightDiff[] | null>(null);
   const [psDiffBlockId, setPsDiffBlockId] = useState<string | null>(null);
   const [psDiffWeekNumber, setPsDiffWeekNumber] = useState<number | null>(null);
-  // Cycling/walking 10-minute finisher, offered on every Power Split
-  // block-day finish — null means "not chosen yet", "skip" means declined.
-  const [psFinisherChoice, setPsFinisherChoice] = useState<"cycling" | "walking" | "skip" | null>(null);
   useEffect(() => {
     if (!showFinishReview || !session) return;
     const parsed = parsePowerSplitSessionName(session);
     if (!parsed) return;
-    setPsFinisherChoice(null);
     listPowerSplitBlocks()
       .then((summaries) => summaries.find((b) => b.blockNumber === parsed.blockNumber))
       .then((summary) => (summary ? getPowerSplitBlock(summary.id) : null))
@@ -2363,10 +2369,12 @@ export default function ActiveSession() {
           }
         }
       }
-      if (psFinisherChoice === "cycling" || psFinisherChoice === "walking") {
+      // Every Power Split block-day workout ends with a fixed 10-minute
+      // cycling finisher, logged alongside it automatically — no prompt.
+      if (isPowerSplitBlockWorkout(session)) {
         try {
-          const matches = await getActivities(psFinisherChoice === "cycling" ? "Cycling" : "Walking");
-          const activity = matches.find((a) => a.name === (psFinisherChoice === "cycling" ? "Cycling" : "Walking")) ?? matches[0];
+          const matches = await getActivities("Cycling");
+          const activity = matches.find((a) => a.name === "Cycling") ?? matches[0];
           if (activity) {
             const now = new Date().toISOString();
             await startActivityLog(activity.id, id, { status: "completed", durationSec: 600, finishedAt: now, date: isInProgress ? now : session.date });
@@ -3476,27 +3484,6 @@ export default function ActiveSession() {
                       >
                         {diff.carryForward && <Check size={13} weight="bold" />}
                       </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {isPowerSplitBlockWorkout(session) && (
-              <div className="rounded-2xl p-3 flex flex-col gap-2.5" style={{ background: "var(--color-neutral-900)" }}>
-                <span className="text-sm font-medium">Add a finisher?</span>
-                <div className="flex gap-2">
-                  {(["cycling", "walking", "skip"] as const).map((choice) => (
-                    <button
-                      key={choice}
-                      onClick={() => setPsFinisherChoice(choice)}
-                      className="flex-1 h-10 rounded-full text-xs font-semibold capitalize"
-                      style={{
-                        background: psFinisherChoice === choice ? "var(--neon)" : "var(--color-neutral-800)",
-                        color: psFinisherChoice === choice ? "#0a0a0a" : "var(--color-neutral-300)",
-                      }}
-                    >
-                      {choice === "skip" ? "No thanks" : `${choice} · 10 min`}
                     </button>
                   ))}
                 </div>
