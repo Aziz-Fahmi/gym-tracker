@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { Exercise, ProgramType } from "@gym-tracker/shared";
-import { ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Star, Timer, Trash, TrendUp, Warning, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Star, Stop, Timer, Trash, TrendUp, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
   ActivityLogDto,
@@ -2788,16 +2788,9 @@ export default function ActiveSession() {
                           <span className="text-[17px] font-bold text-center">{s.label}</span>
                           <div className="flex items-center gap-2 h-12 px-2 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
                             {isTiming ? (
-                              <>
-                                <span className="flex-1 text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
-                                  {formatElapsed(liveSeconds)}
-                                </span>
-                                {!readOnly && (
-                                  <button onClick={() => stopSetTimer(s.id)} className="h-9 px-3.5 rounded-full text-[13px] font-semibold" style={{ background: "var(--danger)", color: "#f4f4f0" }}>
-                                    Stop
-                                  </button>
-                                )}
-                              </>
+                              <span className="flex-1 text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+                                {formatElapsed(liveSeconds)}
+                              </span>
                             ) : editingTimeSetId === s.id ? (
                               <TimeEditor
                                 initialSeconds={s.reps}
@@ -2815,62 +2808,64 @@ export default function ActiveSession() {
                                 </span>
                               )
                             ) : isInProgress ? (
-                              s.reps > 0 ? (
-                                s.isDone ? (
-                                  // A finished timed set shouldn't restart the
-                                  // stopwatch on tap — that silently wiped out
-                                  // the recorded time. Editing it now goes
-                                  // through the same direct mm:ss entry as a
-                                  // completed workout's edit mode.
-                                  <button
-                                    onClick={() => setEditingTimeSetId(s.id)}
-                                    className="flex-1 text-left text-[22px] font-semibold flex items-center gap-1.5"
-                                    style={{ fontFamily: "var(--font-display)" }}
-                                  >
-                                    {formatElapsed(s.reps)}
-                                    <PencilSimple size={12} color="var(--color-neutral-500)" />
-                                  </button>
-                                ) : (
-                                  <button onClick={() => startSetTimer(s.id, entry.id)} className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }} title="Click to re-time">
-                                    {formatElapsed(s.reps)}
-                                  </button>
-                                )
-                              ) : (
-                                <span className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-neutral-600)" }}>
-                                  {formatElapsed(0)}
-                                </span>
-                              )
-                            ) : (
-                              // Editing a completed workout — there's no live
-                              // clock to re-run, so tapping opens direct mm:ss
-                              // entry instead of starting a stopwatch.
-                              <button
-                                onClick={() => setEditingTimeSetId(s.id)}
-                                className="flex-1 text-left text-[22px] font-semibold flex items-center gap-1.5"
-                                style={{ fontFamily: "var(--font-display)" }}
+                              <span
+                                className="flex-1 text-left text-[22px] font-semibold"
+                                style={{ fontFamily: "var(--font-display)", color: s.reps > 0 ? undefined : "var(--color-neutral-600)" }}
                               >
+                                {formatElapsed(s.reps)}
+                              </span>
+                            ) : (
+                              // Editing a completed workout — plain display, the
+                              // pencil in the far-right box (below) is what
+                              // opens direct mm:ss entry now.
+                              <span className="flex-1 text-left text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
                                 {s.reps > 0 ? formatElapsed(s.reps) : "Set time"}
-                                <PencilSimple size={12} color="var(--color-neutral-500)" />
-                              </button>
+                              </span>
                             )}
                           </div>
-                          {!readOnly && isInProgress && !isTiming && s.reps === 0 ? (
-                            <button
-                              onClick={() => startSetTimer(s.id, entry.id)}
-                              aria-label="Start timer"
-                              className="w-12 h-12 rounded-2xl flex items-center justify-center"
-                              style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
-                            >
-                              <Play size={18} weight="fill" />
-                            </button>
+                          {/* Play / Stop / Replay — one 48x48 slot outside the
+                              time box whose icon cycles through all three
+                              states instead of the old "tap the time text"
+                              re-time gesture or a Stop pill squeezed inside
+                              the dark box. Empty once the set is done — the
+                              far-right box becomes the edit action then. */}
+                          {!readOnly && isInProgress && !s.isDone ? (
+                            isTiming ? (
+                              <button
+                                onClick={() => stopSetTimer(s.id)}
+                                aria-label="Stop timer"
+                                className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                                style={{ background: "var(--danger)", color: "#f4f4f0" }}
+                              >
+                                <Stop size={18} weight="fill" />
+                              </button>
+                            ) : s.reps > 0 ? (
+                              <button
+                                onClick={() => startSetTimer(s.id, entry.id)}
+                                aria-label="Restart timer"
+                                className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                                style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
+                              >
+                                <ArrowCounterClockwise size={18} weight="bold" />
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => startSetTimer(s.id, entry.id)}
+                                aria-label="Start timer"
+                                className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                                style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
+                              >
+                                <Play size={18} weight="fill" />
+                              </button>
+                            )
                           ) : (
                             <span />
                           )}
                           <button
                             key={s.isDone ? "done" : "undone"}
-                            onClick={() => handleToggleSetDone(entry.id, s)}
+                            onClick={() => (s.isDone ? setEditingTimeSetId(s.id) : handleToggleSetDone(entry.id, s))}
                             disabled={readOnly}
-                            aria-label="Mark set done"
+                            aria-label={s.isDone ? "Edit time" : "Mark set done"}
                             className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-transform active:scale-90 ${s.isDone ? "animate-gt-pop" : ""}`}
                             style={{
                               border: s.isDone ? "none" : "1px solid var(--color-neutral-700)",
@@ -2878,7 +2873,7 @@ export default function ActiveSession() {
                               color: s.isDone ? "#0a0a0a" : "var(--color-neutral-600)",
                             }}
                           >
-                            <Check size={20} weight="bold" />
+                            {s.isDone ? <PencilSimple size={18} weight="bold" /> : <Check size={20} weight="bold" />}
                           </button>
                         </div>
                       );
