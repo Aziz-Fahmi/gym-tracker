@@ -87,7 +87,7 @@ export function SetRow({
     <div
       className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
       style={{
-        gridTemplateColumns: planned ? "32px minmax(0,1fr) minmax(0,1fr) 36px 44px 44px" : "32px minmax(0,1fr) minmax(0,1fr) 44px",
+        gridTemplateColumns: planned ? "32px minmax(0,1fr) minmax(0,1fr) 56px 44px" : "32px minmax(0,1fr) minmax(0,1fr) 44px",
         background: set.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
       }}
     >
@@ -173,17 +173,14 @@ export function SetRow({
       </div>
 
       {planned && (
-        <span className="text-[11px] text-right font-medium" style={{ color: "var(--color-neutral-500)" }}>
-          {planned.percent != null ? `${planned.percent}%` : "—"}
-        </span>
-      )}
-      {planned && (
-        <span
-          className="text-[11px] text-right font-semibold"
-          style={{ color: planned.rpeStatus ? RIR_COLOR[planned.rpeStatus] : "var(--color-neutral-500)" }}
-        >
-          {planned.rpeLabel ?? "—"}
-        </span>
+        <div className="flex flex-col items-end leading-tight">
+          <span className="text-[11px] font-medium" style={{ color: "var(--color-neutral-500)" }}>
+            {planned.percent != null ? `${planned.percent}%` : "—"}
+          </span>
+          <span className="text-[11px] font-semibold" style={{ color: planned.rpeStatus ? RIR_COLOR[planned.rpeStatus] : "var(--color-neutral-500)" }}>
+            {planned.rpeLabel ?? "—"}
+          </span>
+        </div>
       )}
 
       <div className="relative">

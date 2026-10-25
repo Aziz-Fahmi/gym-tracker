@@ -3094,6 +3094,23 @@ export default function ActiveSession() {
                 </div>
               )}
 
+              {plannedMainLiftSets && (
+                <div className="grid items-center px-2.5" style={{ gridTemplateColumns: "32px minmax(0,1fr) minmax(0,1fr) 56px 44px" }}>
+                  <span />
+                  <span />
+                  <span />
+                  <div className="flex flex-col items-end leading-tight">
+                    <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-600)" }}>
+                      TM
+                    </span>
+                    <span className="text-[9px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-600)" }}>
+                      RPE
+                    </span>
+                  </div>
+                  <span />
+                </div>
+              )}
+
               <div className="flex flex-col gap-1.5 px-2.5">
                 {entry.exercise.isTimed
                   ? labeledSets.map((s) => {
@@ -3689,6 +3706,22 @@ export default function ActiveSession() {
                 </span>
               </div>
             </div>
+
+            {(() => {
+              const cyclingLog = session.activityLogs.find((l) => l.activity.name === "Cycling" && l.status === "completed");
+              if (!cyclingLog) return null;
+              const CyclingIcon = getActivityIcon(cyclingLog.activity);
+              return (
+                <div className="rounded-2xl p-3 flex items-center gap-2.5" style={{ background: "var(--color-neutral-900)" }}>
+                  <span className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-accent-900)" }}>
+                    <CyclingIcon size={16} color="var(--color-accent)" />
+                  </span>
+                  <span className="text-sm font-medium">
+                    + Cycling · {Math.round((cyclingLog.durationSec ?? 0) / 60)} min added
+                  </span>
+                </div>
+              );
+            })()}
 
             <MediaThumbStrip
               items={mediaItems}
