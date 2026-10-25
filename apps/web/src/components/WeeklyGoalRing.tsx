@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Barbell, Minus, Plus } from "@phosphor-icons/react";
 import { safeSetItem } from "../lib/safeStorage";
 import { useT } from "../i18n/I18nContext";
@@ -11,6 +11,37 @@ const MAX_GOAL = 7;
 function getStoredGoal(): number {
   const raw = Number(localStorage.getItem(STORAGE_KEY));
   return raw >= MIN_GOAL && raw <= MAX_GOAL ? raw : 4;
+}
+
+// Lighthearted callouts for the three "worth a comment" tiers — 7+ sessions
+// a week, something but well under half the goal, or nothing at all. Picked
+// randomly per mount so they don't go stale after a few visits; deliberately
+// not routed through i18n (jokes don't translate well 1:1 and this is a
+// purely cosmetic aside, not core UI text).
+const OVERTRAINED_MESSAGES = [
+  "Go easy, champ — even the dumbbells need a nap.",
+  "Who hurt you? Seven workouts is not therapy.",
+  "Okay Goggins, maybe sit one out tomorrow.",
+  "This isn't a cult. Rest is allowed.",
+  "Your muscles just filed a complaint.",
+];
+const UNDERTRAINED_MESSAGES = [
+  "The gym misses you. It's getting awkward.",
+  "Your gym shoes filed a missing-persons report.",
+  "Motivation is temporary. So is this excuse, hopefully.",
+  "Baby steps. Emphasis on steps — take a few more.",
+  "Your goal is lonely. Visit it sometime.",
+];
+const NO_TRAINING_MESSAGES = [
+  "Zero workouts. The couch sends its regards.",
+  "Even your resting heart rate is judging you.",
+  "This week's workout: scrolling. Great cardio for the thumbs.",
+  "Your gym bag has achieved full dust coverage.",
+  "Plot twist: you actually have to go.",
+];
+
+function pickRandom(pool: string[]): string {
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 // A weekly workout-count target, entirely client-side (not worth a DB field
@@ -52,6 +83,26 @@ export function WeeklyGoalRing({
   const exceeded = displayValue > target;
   const ringColor = exceeded ? "#e8b84b" : "var(--color-accent)";
 
+  // Only makes sense against an actual single week, not a date-range average
+  // — "overtrained"/"0 this week" don't mean anything once displayValue is
+  // an avg/week figure across a custom range.
+  const funnyTier = inRangeMode
+    ? null
+    : doneThisWeek >= 7
+      ? "overtrained"
+      : doneThisWeek === 0
+        ? "none"
+        : doneThisWeek < target * 0.5
+          ? "under"
+          : null;
+  const funnyMessage = useMemo(() => {
+    if (funnyTier === "overtrained") return pickRandom(OVERTRAINED_MESSAGES);
+    if (funnyTier === "none") return pickRandom(NO_TRAINING_MESSAGES);
+    if (funnyTier === "under") return pickRandom(UNDERTRAINED_MESSAGES);
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [funnyTier]);
+
   return (
     <div className="h-full rounded-[24px] p-3.5 pb-3 flex flex-col items-center justify-between gap-2.5" style={{ background: "var(--color-surface)" }}>
       <div className="self-stretch flex items-center justify-between gap-1.5">
@@ -75,6 +126,14 @@ export function WeeklyGoalRing({
                 : `${target - doneThisWeek} ${t("home.ringToGo")}`}
         </span>
       </div>
+      {funnyMessage && (
+        <div
+          className="self-stretch text-center text-[11px] italic leading-snug px-1 animate-gt-fade"
+          style={{ color: funnyTier === "overtrained" ? "#e8b84b" : "var(--color-neutral-400)" }}
+        >
+          {funnyMessage}
+        </div>
+      )}
       <div className="relative w-full max-w-[156px]" style={{ aspectRatio: "1" }}>
         <svg viewBox="0 0 120 120" className="absolute inset-0 w-full h-full" style={{ transform: "rotate(-90deg)", overflow: "visible" }}>
           <circle cx="60" cy="60" r="54" style={{ fill: "none", stroke: "var(--color-neutral-800)", strokeWidth: 9 }} />
