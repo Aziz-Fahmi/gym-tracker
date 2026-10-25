@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { Exercise, ProgramType } from "@gym-tracker/shared";
-import { ArrowCounterClockwise, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Stop, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Stop, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
   ActivityLogDto,
@@ -34,7 +34,7 @@ import {
   startActivityLog,
   updateActivityLog,
 } from "../api";
-import { applySessionChangesToDay, DayChanges, dayHasAnyChanges, getDayChanges } from "../lib/workoutActions";
+import { applySessionChangesToDay, DayChanges, dayHasAnyChanges, getDayChanges, parseDayBlockWeek, parseSplitAndDay } from "../lib/workoutActions";
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
 import { getActivityIcon } from "../lib/activityIcons";
@@ -537,6 +537,25 @@ function MediaThumbStrip({
         ))}
     </div>
   );
+}
+
+// Two-line "split on top, workout underneath" breakdown for any workout
+// title surface in this file — the header pill, the rename popup, and the
+// finish-summary card all used to just show one flat (sometimes run-on)
+// string. Block+Week collapse onto one top line here (there's no room for
+// three stacked lines in a single-line header), Day goes on the line below
+// with the connector arrow; custom routines get [splitName, dayName]
+// straight from parseSplitAndDay. Returns null for anything unparseable
+// (freeform workouts, a user-typed custom name) so callers fall back to the
+// plain flat name.
+function workoutHierarchyLines(session: Pick<SessionDto, "name" | "programDayLabel">): [string, string] | null {
+  const name = getWorkoutName(session);
+  const dayBlockWeek = parseDayBlockWeek(name);
+  if (dayBlockWeek) {
+    const [dayLabel, blockLabel, weekLabel] = dayBlockWeek;
+    return [`${blockLabel} · ${weekLabel}`, dayLabel];
+  }
+  return parseSplitAndDay(session);
 }
 
 export default function ActiveSession() {
@@ -2384,9 +2403,28 @@ export default function ActiveSession() {
               className="flex items-center gap-1.5 w-full min-w-0 text-left rounded-full pl-3.5 pr-2.5 py-1.5"
               style={{ background: "color-mix(in oklab, var(--neon) 10%, var(--color-neutral-900))" }}
             >
-              <span className="flex-1 min-w-0 truncate text-xl font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
-                {getWorkoutName(session)}
-              </span>
+              {(() => {
+                const hierarchy = workoutHierarchyLines(session);
+                if (!hierarchy) {
+                  return (
+                    <span className="flex-1 min-w-0 truncate text-xl font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+                      {getWorkoutName(session)}
+                    </span>
+                  );
+                }
+                const [topLine, bottomLine] = hierarchy;
+                return (
+                  <span className="flex-1 min-w-0 flex flex-col">
+                    <span className="truncate text-base font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+                      {topLine}
+                    </span>
+                    <span className="flex items-center gap-1 pl-2 truncate text-[12px] font-medium" style={{ color: "var(--color-accent-200)" }}>
+                      <ArrowElbowDownRight size={10} className="shrink-0" />
+                      {bottomLine}
+                    </span>
+                  </span>
+                );
+              })()}
               {!readOnly && <PencilSimple size={12} weight="bold" color="var(--color-accent)" className="shrink-0" />}
               <CaretRight size={13} color="var(--color-accent)" className="shrink-0" />
             </button>
@@ -3214,6 +3252,7 @@ export default function ActiveSession() {
       {showInfoModal && (
         <WorkoutInfoModal
           name={getWorkoutName(session)}
+          hierarchy={workoutHierarchyLines(session)}
           startDate={session.date}
           elapsedSeconds={elapsedSeconds}
           readOnly={readOnly}
@@ -3375,9 +3414,27 @@ export default function ActiveSession() {
               <span className="text-[11px] tracking-[0.12em] uppercase" style={{ color: "var(--color-accent)" }}>
                 Workout complete!
               </span>
-              <span className="text-lg font-semibold" style={{ color: "var(--color-neutral-300)" }}>
-                {getWorkoutName(session)}
-              </span>
+              {(() => {
+                const hierarchy = workoutHierarchyLines(session);
+                if (!hierarchy) {
+                  return (
+                    <span className="text-lg font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                      {getWorkoutName(session)}
+                    </span>
+                  );
+                }
+                return (
+                  <div className="flex flex-col items-center">
+                    <span className="text-lg font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                      {hierarchy[0]}
+                    </span>
+                    <span className="flex items-center gap-1 text-[13px] font-medium" style={{ color: "var(--color-neutral-500)" }}>
+                      <ArrowElbowDownRight size={11} className="shrink-0" />
+                      {hierarchy[1]}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -3572,6 +3629,7 @@ export default function ActiveSession() {
 // which didn't exist for a workout session at all before this.
 function WorkoutInfoModal({
   name,
+  hierarchy,
   startDate,
   elapsedSeconds,
   readOnly,
@@ -3583,6 +3641,10 @@ function WorkoutInfoModal({
   onClose,
 }: {
   name: string;
+  // Non-null for Power Split / custom-routine sessions — split on top, the
+  // actual workout name underneath, same pairing the sticky header and
+  // Previous Workouts card use, instead of the flat `name` string alone.
+  hierarchy: [string, string] | null;
   startDate: string;
   elapsedSeconds: number;
   // Blocks name/date editing — the page's own view-only mode (Home feed's
@@ -3659,12 +3721,24 @@ function WorkoutInfoModal({
           </div>
         ) : (
           <div className="flex items-center justify-center gap-2 w-full">
-            <span
-              className="min-w-0 truncate text-xl font-semibold rounded-full px-3.5 py-1.5"
-              style={{ fontFamily: "var(--font-display)", background: "var(--color-neutral-900)" }}
-            >
-              {name}
-            </span>
+            {hierarchy ? (
+              <div className="min-w-0 flex flex-col items-center rounded-[20px] px-3.5 py-2" style={{ background: "var(--color-neutral-900)" }}>
+                <span className="truncate text-lg font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
+                  {hierarchy[0]}
+                </span>
+                <span className="flex items-center gap-1 truncate text-[13px] font-medium" style={{ color: "var(--color-neutral-400)" }}>
+                  <ArrowElbowDownRight size={11} className="shrink-0" />
+                  {hierarchy[1]}
+                </span>
+              </div>
+            ) : (
+              <span
+                className="min-w-0 truncate text-xl font-semibold rounded-full px-3.5 py-1.5"
+                style={{ fontFamily: "var(--font-display)", background: "var(--color-neutral-900)" }}
+              >
+                {name}
+              </span>
+            )}
             {!readOnly && (
               <button
                 onClick={() => {

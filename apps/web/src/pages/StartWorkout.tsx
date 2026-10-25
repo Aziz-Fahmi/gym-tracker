@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, CaretDown, CaretRight, CaretUp, CheckCircle, Info, ListChecks, Lock } from "@phosphor-icons/react";
+import { ArrowElbowDownRight, Barbell, CaretDown, CaretRight, CaretUp, CheckCircle, Info, ListChecks, Lock, Stack } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
@@ -12,6 +12,7 @@ import { RoutineCards } from "../components/RoutineCards";
 import { SwipeBlocks } from "../components/SwipeBlocks";
 import { createSession, getExercises, getPowerSplitBlock, listPowerSplitBlocks, listSessions, PsBlock, PsDayId } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
+import { getPersistedWeek } from "../lib/powerSplitDisplay";
 import { consumeReturnScroll } from "../lib/returnScroll";
 import { useT } from "../i18n/I18nContext";
 
@@ -26,6 +27,10 @@ export default function StartWorkout() {
   const [loadingSplit, setLoadingSplit] = useState(true);
   const [splitBlock, setSplitBlock] = useState<PsBlock | null>(null);
   const [completedDays, setCompletedDays] = useState<Set<PsDayId>>(new Set());
+  // Which week of the open block you're actually on — computed in the effect
+  // below but not previously surfaced anywhere on this card, so "Block N"
+  // gave no way to tell which week within it you were currently training.
+  const [currentWeekInfo, setCurrentWeekInfo] = useState<{ number: number; pos: number; total: number } | null>(null);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [startingDay, setStartingDay] = useState<PsDayId | null>(null);
   const [selectedSplitDay, setSelectedSplitDay] = useState<PsDayId | null>(null);
@@ -47,7 +52,17 @@ export default function StartWorkout() {
         return getPowerSplitBlock(open.id).then((b) => {
           setSplitBlock(b);
           setLoadingSplit(false);
-          const currentWeek = b.weeks.find((w) => !w.locked) ?? b.weeks[b.weeks.length - 1];
+          // `w.locked` never actually gets set by anything (see
+          // powerSplitDisplay.ts) — every week reports unlocked, so "first
+          // unlocked week" always resolved to week 1 regardless of how far
+          // into the block you actually were. The persisted last-viewed
+          // week (same signal the Power Split hub/day/sheet views already
+          // share) is the real "which week am I on" answer.
+          const persisted = getPersistedWeek(b.id);
+          const idx = persisted != null ? b.weeks.findIndex((w) => w.weekNumber === persisted) : -1;
+          const weekIdx = idx === -1 ? 0 : idx;
+          const currentWeek = b.weeks[weekIdx];
+          setCurrentWeekInfo({ number: currentWeek.weekNumber, pos: weekIdx + 1, total: b.weeks.length });
           listSessions()
             .then((sessions) => {
               const done = new Set<PsDayId>();
@@ -195,10 +210,16 @@ export default function StartWorkout() {
               className="w-full flex items-center gap-2.5 pt-2.5 pb-3 pl-4 pr-3 text-left"
             >
               <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center" style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)" }}>
-                <Barbell size={17} weight="bold" />
+                <Stack size={17} weight="bold" />
               </span>
-              <span className="flex-1 min-w-0 flex flex-col gap-1.5">
+              <span className="flex-1 min-w-0 flex flex-col gap-1">
                 <span className="text-[16px] font-semibold">Block {splitBlock.blockNumber}</span>
+                {currentWeekInfo && (
+                  <span className="flex items-center gap-1 pl-2.5 text-xs font-medium" style={{ color: "var(--color-neutral-400)" }}>
+                    <ArrowElbowDownRight size={11} color="var(--color-neutral-600)" className="shrink-0" />
+                    Week {currentWeekInfo.number} ({currentWeekInfo.pos} of {currentWeekInfo.total})
+                  </span>
+                )}
                 <div className="flex items-center gap-2">
                   <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: "var(--color-neutral-800)" }}>
                     <div

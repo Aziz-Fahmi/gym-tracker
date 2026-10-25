@@ -749,65 +749,66 @@ export default function Profile() {
                 backgroundImage: "radial-gradient(90% 65% at 0% 0%, var(--color-accent-900), transparent 70%)",
               }}
             >
-              <div className="flex items-center gap-2.5">
-                <span
-                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-                  style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}
-                >
-                  <Barbell size={17} weight="bold" color="var(--color-accent)" />
-                </span>
-                {(() => {
-                  const workoutName = getWorkoutName(item.data);
-                  const dayBlockWeek = parseDayBlockWeek(workoutName);
-                  if (dayBlockWeek) {
-                    const [dayLabel, blockLabel, weekLabel] = dayBlockWeek;
-                    // Actual hierarchy top to bottom: a Block contains Weeks,
-                    // a Week contains Days — size scales with that nesting
-                    // (Block biggest/most prominent, Day smallest).
-                    return (
+              {(() => {
+                const workoutName = getWorkoutName(item.data);
+                const dayBlockWeek = parseDayBlockWeek(workoutName);
+                const splitAndDay = !dayBlockWeek ? parseSplitAndDay(item.data) : null;
+                // A Power Split block gets its own icon — Stack (layered
+                // weeks within a block) — instead of reusing the plain
+                // Barbell every other workout card uses, so the two concepts
+                // don't look identical at a glance.
+                const Icon = dayBlockWeek ? Stack : Barbell;
+                return (
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                      style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}
+                    >
+                      <Icon size={17} weight="bold" color="var(--color-accent)" />
+                    </span>
+                    {dayBlockWeek ? (
+                      // Actual hierarchy top to bottom: a Block contains
+                      // Weeks, a Week contains Days — size scales with that
+                      // nesting (Block biggest/most prominent, Day smallest).
                       <HierarchyLabel
                         levels={[
-                          { text: blockLabel, color: "#e8b84b", size: 16, weight: 700 },
-                          { text: weekLabel, color: "var(--color-neutral-300)", size: 13, weight: 600 },
-                          { text: dayLabel, color: "var(--color-neutral-500)", size: 11, weight: 500, uppercase: true },
+                          { text: dayBlockWeek[1], color: "#e8b84b", size: 16, weight: 700 },
+                          { text: dayBlockWeek[2], color: "var(--color-neutral-300)", size: 13, weight: 600 },
+                          { text: dayBlockWeek[0], color: "var(--color-neutral-500)", size: 11, weight: 500, uppercase: true },
                         ]}
                       />
-                    );
-                  }
-                  const splitAndDay = parseSplitAndDay(item.data);
-                  if (splitAndDay) {
-                    const [splitName, dayName] = splitAndDay;
-                    return (
+                    ) : splitAndDay ? (
                       <HierarchyLabel
                         levels={[
-                          { text: splitName, color: "var(--color-accent)", size: 16, weight: 700 },
-                          { text: dayName, color: "var(--color-neutral-300)", size: 13, weight: 600 },
+                          { text: splitAndDay[0], color: "var(--color-accent)", size: 16, weight: 700 },
+                          { text: splitAndDay[1], color: "var(--color-neutral-300)", size: 13, weight: 600 },
                         ]}
                       />
-                    );
-                  }
-                  return <span className="flex-1 min-w-0 text-[16px] font-bold leading-snug line-clamp-2">{workoutName}</span>;
-                })()}
-                <span
-                  className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0"
-                  style={{
-                    background: item.data.status === "completed" ? "var(--color-accent-900)" : "var(--color-neutral-900)",
-                    color: item.data.status === "completed" ? "var(--color-accent-200)" : "var(--color-neutral-300)",
-                  }}
-                >
-                  {item.data.status}
-                </span>
-                <div onClick={(e) => e.stopPropagation()}>
-                  <DropdownMenu
-                    items={[
-                      { label: t("profile.saveAsRoutine"), icon: <Bookmark size={16} />, onSelect: () => handleSaveAsRoutine(item.data) },
-                      { label: t("profile.addToRoutine"), icon: <ListPlus size={16} />, onSelect: () => setAddingToRoutineSession(item.data) },
-                      { label: t("profile.editWorkout"), icon: <PencilSimple size={16} />, onSelect: () => navigate(`/session/${item.data.id}`) },
-                      { label: t("profile.deleteWorkout"), icon: <Trash size={16} />, onSelect: () => handleDeleteSession(item.data), danger: true },
-                    ]}
-                  />
-                </div>
-              </div>
+                    ) : (
+                      <span className="flex-1 min-w-0 text-[16px] font-bold leading-snug line-clamp-2 self-center">{workoutName}</span>
+                    )}
+                    <span
+                      className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0 mt-0.5"
+                      style={{
+                        background: item.data.status === "completed" ? "var(--color-accent-900)" : "var(--color-neutral-900)",
+                        color: item.data.status === "completed" ? "var(--color-accent-200)" : "var(--color-neutral-300)",
+                      }}
+                    >
+                      {item.data.status}
+                    </span>
+                    <div onClick={(e) => e.stopPropagation()} className="mt-0.5">
+                      <DropdownMenu
+                        items={[
+                          { label: t("profile.saveAsRoutine"), icon: <Bookmark size={16} />, onSelect: () => handleSaveAsRoutine(item.data) },
+                          { label: t("profile.addToRoutine"), icon: <ListPlus size={16} />, onSelect: () => setAddingToRoutineSession(item.data) },
+                          { label: t("profile.editWorkout"), icon: <PencilSimple size={16} />, onSelect: () => navigate(`/session/${item.data.id}`) },
+                          { label: t("profile.deleteWorkout"), icon: <Trash size={16} />, onSelect: () => handleDeleteSession(item.data), danger: true },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="h-px" style={{ background: "var(--color-neutral-800)" }} />
               <div className="flex items-center gap-1.5 pl-11 text-xs" style={{ color: "var(--color-neutral-500)" }}>
                 <CalendarBlank size={12} />
