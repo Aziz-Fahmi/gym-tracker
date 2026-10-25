@@ -30,6 +30,20 @@ export function parseDayBlockWeek(name: string): [string, string, string] | null
   return [`Day ${m[1]}`, `Block ${m[2]}`, `Week ${m[3]}`];
 }
 
+// A custom-routine session with no user-set name falls back to the server's
+// "ProgramName - DayLabel" string (see sessions.ts's attachProgramDayLabels),
+// which already carries the routine's own name — split it back into
+// [splitName, dayName] for the same stacked hierarchy display Power Split
+// sessions get. Only applies when the name truly is that generated fallback
+// (session.name is null); splitting on " - " in an arbitrary user-typed name
+// would misfire on text that just happens to contain it.
+export function parseSplitAndDay(session: Pick<SessionDto, "name" | "programDayLabel">): [string, string] | null {
+  if (session.name != null || !session.programDayLabel) return null;
+  const idx = session.programDayLabel.indexOf(" - ");
+  if (idx === -1) return null;
+  return [session.programDayLabel.slice(0, idx), session.programDayLabel.slice(idx + 3)];
+}
+
 // Builds a routine day from a session's exercises, using each exercise's
 // working sets (excluding warmups) as the target sets — each set keeps its
 // own logged reps/weight rather than collapsing to one shared value. Also

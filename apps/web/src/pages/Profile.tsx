@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CaretRight, Barbell, Bed, Bookmark, Check, Crown, Eye, EyeSlash, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
+import { ArrowElbowDownRight, CaretRight, Barbell, Bed, Bookmark, Check, Crown, Eye, EyeSlash, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import {
   ActivityLogDto,
@@ -41,7 +41,7 @@ import { usePromptPair } from "../components/PromptDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { AddToRoutineModal } from "../components/AddToRoutineModal";
 import { Toast } from "../components/Toast";
-import { addSessionAsDayToRoutines, getWorkoutName, parseDayBlockWeek, saveSessionAsRoutine } from "../lib/workoutActions";
+import { addSessionAsDayToRoutines, getWorkoutName, parseDayBlockWeek, parseSplitAndDay, saveSessionAsRoutine } from "../lib/workoutActions";
 import { toDisplayDistance, toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
 import { useT } from "../i18n/I18nContext";
 
@@ -106,6 +106,30 @@ function loadProfileRange(): { rangeStart: number | null; rangeEnd: number | nul
     // ignore — just start from defaults
   }
   return { rangeStart: null, rangeEnd: null };
+}
+
+// Renders a workout title as a nested hierarchy — Block/Week/Day or
+// Split/Day — instead of one run-on string. Each level past the first is
+// indented further right and prefixed with a down-right elbow arrow, like
+// descending into nested folders, with size/weight shrinking per level so
+// the outermost (Block, or the routine's own name) reads as the most
+// prominent line.
+function HierarchyLabel({ levels }: { levels: { text: string; color: string; size: number; weight: 500 | 600 | 700; uppercase?: boolean }[] }) {
+  return (
+    <div className="flex-1 min-w-0 flex flex-col gap-0.5 py-0.5">
+      {levels.map((lvl, i) => (
+        <div key={i} className="flex items-center gap-1" style={{ paddingLeft: i * 10 }}>
+          {i > 0 && <ArrowElbowDownRight size={11} color="var(--color-neutral-600)" className="shrink-0" />}
+          <span
+            className={`truncate leading-tight ${lvl.uppercase ? "tracking-[0.04em] uppercase" : ""}`}
+            style={{ fontSize: lvl.size, fontWeight: lvl.weight, color: lvl.color }}
+          >
+            {lvl.text}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function Profile() {
@@ -734,31 +758,35 @@ export default function Profile() {
                 </span>
                 {(() => {
                   const workoutName = getWorkoutName(item.data);
-                  const parts = parseDayBlockWeek(workoutName);
-                  if (!parts) return <span className="flex-1 min-w-0 text-[16px] font-bold leading-snug line-clamp-2">{workoutName}</span>;
-                  const [dayLabel, blockLabel, weekLabel] = parts;
-                  // Actual hierarchy top to bottom: a Block contains Weeks,
-                  // a Week contains Days — so text size now scales with that
-                  // nesting (Block biggest/most prominent, Day smallest),
-                  // not with which one happened to read as "the title"
-                  // before. Colored accent bar on the left in place of
-                  // run-on text wrapping mid-phrase.
-                  return (
-                    <div className="flex-1 min-w-0 flex items-stretch gap-2.5">
-                      <div className="w-[3px] rounded-full shrink-0" style={{ background: "var(--color-accent)" }} />
-                      <div className="min-w-0 flex flex-col gap-0.5 py-0.5">
-                        <span className="text-[16px] font-bold leading-tight truncate" style={{ color: "#e8b84b" }}>
-                          {blockLabel}
-                        </span>
-                        <span className="text-[13px] font-semibold leading-tight truncate" style={{ color: "var(--color-neutral-300)" }}>
-                          {weekLabel}
-                        </span>
-                        <span className="text-[11px] font-medium tracking-[0.04em] uppercase truncate" style={{ color: "var(--color-neutral-500)" }}>
-                          {dayLabel}
-                        </span>
-                      </div>
-                    </div>
-                  );
+                  const dayBlockWeek = parseDayBlockWeek(workoutName);
+                  if (dayBlockWeek) {
+                    const [dayLabel, blockLabel, weekLabel] = dayBlockWeek;
+                    // Actual hierarchy top to bottom: a Block contains Weeks,
+                    // a Week contains Days — size scales with that nesting
+                    // (Block biggest/most prominent, Day smallest).
+                    return (
+                      <HierarchyLabel
+                        levels={[
+                          { text: blockLabel, color: "#e8b84b", size: 16, weight: 700 },
+                          { text: weekLabel, color: "var(--color-neutral-300)", size: 13, weight: 600 },
+                          { text: dayLabel, color: "var(--color-neutral-500)", size: 11, weight: 500, uppercase: true },
+                        ]}
+                      />
+                    );
+                  }
+                  const splitAndDay = parseSplitAndDay(item.data);
+                  if (splitAndDay) {
+                    const [splitName, dayName] = splitAndDay;
+                    return (
+                      <HierarchyLabel
+                        levels={[
+                          { text: splitName, color: "var(--color-accent)", size: 16, weight: 700 },
+                          { text: dayName, color: "var(--color-neutral-300)", size: 13, weight: 600 },
+                        ]}
+                      />
+                    );
+                  }
+                  return <span className="flex-1 min-w-0 text-[16px] font-bold leading-snug line-clamp-2">{workoutName}</span>;
                 })()}
                 <span
                   className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0"
