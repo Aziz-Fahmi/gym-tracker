@@ -238,11 +238,9 @@ export default function Home() {
             </button>
           )}
 
-          <div className="flex justify-end">
-            <button onClick={() => setFiltersOpen(false)} className="btn-primary h-[38px] px-[18px] text-sm whitespace-nowrap">
-              {t("home.showResult")} {resultCount} {resultCount === 1 ? t("home.result") : t("home.results")}
-            </button>
-          </div>
+          <button onClick={() => setFiltersOpen(false)} className="btn-primary h-14 rounded-2xl w-full flex items-center justify-center text-[15px] font-semibold">
+            {t("home.showResult")} {resultCount} {resultCount === 1 ? t("home.result") : t("home.results")}
+          </button>
         </div>
       )}
 

@@ -77,6 +77,7 @@ export function SwipeToDelete({
         </button>
       </div>
       <div
+        data-swipe-exempt
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

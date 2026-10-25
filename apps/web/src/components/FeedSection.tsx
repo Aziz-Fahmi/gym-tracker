@@ -451,6 +451,7 @@ function FeedMediaCarousel({ items, onOpenMedia }: { items: SessionMediaItem[]; 
     <div
       className="relative rounded-2xl overflow-hidden"
       style={{ aspectRatio: "4 / 5", background: "var(--color-neutral-900)" }}
+      data-swipe-exempt
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}

@@ -60,7 +60,7 @@ export function SwipeBlocks<T>({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="overflow-hidden" onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
+      <div className="overflow-hidden" data-swipe-exempt onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
         <div
           ref={trackRef}
           className="flex items-start"

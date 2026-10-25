@@ -64,10 +64,11 @@ export default function WorkoutHub() {
         {isPremium && (
           <NavCard
             onClick={() => setShowPlanSheet(true)}
-            icon={<MagicWand size={20} color="var(--color-accent)" />}
-            circle={<MagicWand size={30} weight="duotone" color="var(--color-accent)" />}
+            icon={<MagicWand size={20} weight="bold" color="#0a0a0a" />}
+            circle={<MagicWand size={30} weight="fill" color="#0a0a0a" />}
             title={<span className="flex items-center gap-1.5">Plan Builder <PremiumBadge compact /></span>}
             sub="Quick plan or full block"
+            variant="premium"
             delay="0.04s"
           />
         )}
@@ -203,19 +204,25 @@ function NavCard({
   // while `sub` below can still say the precise count in words.
   countLabel?: string;
   delay: string;
-  variant?: "surface" | "neon";
+  variant?: "surface" | "neon" | "premium";
 }) {
   const isNeon = variant === "neon";
+  // "Premium" gets its own treatment, not just a flat fill — a diagonal
+  // neon->accent gradient plus a slow pulsing glow, so the one card gating a
+  // paid feature is the one that visually invites a tap instead of blending
+  // in with the plain surface cards around it.
+  const isPremium = variant === "premium";
+  const isHighlighted = isNeon || isPremium;
   return (
     <button
       onClick={onClick}
-      className="grid items-stretch gap-3 p-3.5 rounded-[24px] text-left animate-gt-rise transition-transform"
+      className={`grid items-stretch gap-3 p-3.5 rounded-[24px] text-left animate-gt-rise transition-transform ${isPremium ? "animate-gt-pulse-glow" : ""}`}
       style={{
         minHeight: HUB_CARD_HEIGHT,
         gridTemplateColumns: "minmax(0,1fr) minmax(0,110px)",
-        border: isNeon ? "none" : "1px solid var(--color-neutral-800)",
-        background: isNeon ? "var(--neon)" : "var(--color-surface)",
-        color: isNeon ? "#0a0a0a" : "var(--color-text)",
+        border: isHighlighted ? "none" : "1px solid var(--color-neutral-800)",
+        background: isPremium ? "linear-gradient(135deg, var(--neon) 0%, var(--color-accent) 100%)" : isNeon ? "var(--neon)" : "var(--color-surface)",
+        color: isHighlighted ? "#0a0a0a" : "var(--color-text)",
         animationDelay: delay,
       }}
     >
@@ -223,7 +230,7 @@ function NavCard({
         {icon}
         <span className="flex flex-col gap-0.5">
           <span className="text-lg font-semibold leading-tight">{title}</span>
-          <span className="text-xs" style={{ color: isNeon ? "rgba(10,10,10,0.65)" : "var(--color-neutral-400)" }}>
+          <span className="text-xs" style={{ color: isHighlighted ? "rgba(10,10,10,0.65)" : "var(--color-neutral-400)" }}>
             {sub}
           </span>
         </span>
@@ -232,8 +239,8 @@ function NavCard({
         <span
           className="relative w-[72px] h-[72px] rounded-full flex items-center justify-center animate-gt-pop"
           style={{
-            background: isNeon ? "#0a0a0a" : "var(--color-neutral-900)",
-            border: isNeon ? "none" : "1px solid var(--color-neutral-800)",
+            background: isHighlighted ? "#0a0a0a" : "var(--color-neutral-900)",
+            border: isHighlighted ? "none" : "1px solid var(--color-neutral-800)",
           }}
         >
           {circle}
