@@ -1,4 +1,4 @@
-import { addDayToProgram, applyProgramDayChanges, createCustomProgram, CustomRoutineDay, SessionDto } from "../api";
+import { addDayToProgram, applyProgramDayChanges, createCustomProgram, CustomRoutineDay, ResolvedDay, SessionDto } from "../api";
 
 // A user-set name always wins; otherwise fall back to the program day's label,
 // then to a generic name for freeform sessions.
@@ -53,4 +53,37 @@ export async function addSessionAsDayToRoutines(session: SessionDto, programIds:
 // Only succeeds server-side if the owning program is a custom routine.
 export async function applySessionChangesToDay(session: SessionDto, dayId: string, label: string) {
   return applyProgramDayChanges(dayId, buildDayFromSession(session, label));
+}
+
+// True if applying `applySessionChangesToDay` right now would actually
+// write something different than what the day already has — gates whether
+// "Keep today's changes?" is worth showing at all, instead of appearing
+// after every single routine workout even when nothing was touched.
+export function dayHasChangedFromSession(session: SessionDto, day: ResolvedDay): boolean {
+  const currentIds = new Set(session.entries.map((e) => e.exerciseId));
+  const originalIds = new Set(day.slots.map((s) => s.exercise.id));
+  if (currentIds.size !== originalIds.size) return true;
+  for (const exId of currentIds) if (!originalIds.has(exId)) return true;
+
+  for (const slot of day.slots) {
+    const entry = session.entries.find((e) => e.exerciseId === slot.exercise.id);
+    if (!entry) return true;
+    const workingSets = entry.sets.filter((s) => !s.isWarmup);
+    const sourceSets = workingSets.length > 0 ? workingSets : entry.sets;
+    const originalSets = slot.sets.filter((s) => !s.isWarmup);
+    if (sourceSets.length !== originalSets.length) return true;
+    for (let i = 0; i < sourceSets.length; i++) {
+      if (sourceSets[i].reps !== originalSets[i].targetReps) return true;
+      if (Math.abs(sourceSets[i].weight - (originalSets[i].resolvedWeight ?? 0)) > 0.01) return true;
+    }
+  }
+
+  const currentActivityIds = session.activityLogs.map((l) => l.activityId).sort();
+  const originalActivityIds = day.activities.map((a) => a.activity.id).sort();
+  if (currentActivityIds.length !== originalActivityIds.length) return true;
+  for (let i = 0; i < currentActivityIds.length; i++) {
+    if (currentActivityIds[i] !== originalActivityIds[i]) return true;
+  }
+
+  return false;
 }

@@ -34,7 +34,7 @@ import {
   startActivityLog,
   updateActivityLog,
 } from "../api";
-import { applySessionChangesToDay } from "../lib/workoutActions";
+import { applySessionChangesToDay, dayHasChangedFromSession } from "../lib/workoutActions";
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
 import { getActivityIcon } from "../lib/activityIcons";
@@ -744,6 +744,16 @@ export default function ActiveSession() {
   const [linkPickerForEntryId, setLinkPickerForEntryId] = useState<string | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const [showFinishSummary, setShowFinishSummary] = useState(false);
+  // Full-screen overlay — lock background scroll while it's open, same as
+  // every other modal/overlay in the app.
+  useEffect(() => {
+    if (!showFinishSummary) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [showFinishSummary]);
   const [mediaBusy, setMediaBusy] = useState(false);
   // Sequential crop/zoom/rotate step for newly-picked photos — one file at a
   // time via ImageCropper (same tool bodyweight/avatar photos already use),
@@ -751,12 +761,6 @@ export default function ActiveSession() {
   // in one after another as each crop finishes or is skipped.
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   const cropQueueRef = useRef<File[]>([]);
-  // Staged edits to the workout's photo gallery — adding/removing a photo no
-  // longer writes to the server right away; it only sits here until the
-  // floating Save button is pressed (or discarded by navigating away), same
-  // as every other editable field on this page. null = no pending edit.
-  const [pendingMedia, setPendingMedia] = useState<SessionMediaItem[] | null>(null);
-  const [savingMedia, setSavingMedia] = useState(false);
   // Which photo/video in the gallery is open full-screen — null means closed.
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   // Per-exercise rest duration, session-scoped — but seeded from
@@ -2158,6 +2162,14 @@ export default function ActiveSession() {
   // changed), so starting the same day again shows today's numbers instead
   // of the original plan.
   const canApplyDayChanges = !!(session?.programId && session?.programDayId && programType === "custom");
+  // Only worth showing the "Keep today's changes?" prompt at all if
+  // anything actually differs from the day's original plan — otherwise it
+  // popped up after every single routine workout, even ones logged exactly
+  // as planned. Computed fresh each render so it still reflects "no longer
+  // different" right after the user applies (keeping the "applied"/
+  // "skipped" confirmation states below visible either way, since those are
+  // keyed off `dayChangesState`, not off this).
+  const dayHasChanges = !!session && !!resolvedDay && dayHasChangedFromSession(session, resolvedDay);
 
   async function handleApplyDayChanges() {
     if (!session?.programDayId) return;
@@ -2173,16 +2185,14 @@ export default function ActiveSession() {
 
   // The full ordered gallery for this session — `media` is the source of
   // truth once it exists; a session saved before multi-photo shipped only has
-  // the legacy single `mediaUrl`/`mediaType`, so that's the fallback.
-  const savedMediaItems: SessionMediaItem[] =
+  // the legacy single `mediaUrl`/`mediaType`, so that's the fallback. Adding
+  // or removing a photo saves straight to the server as soon as that one
+  // action completes (crop confirmed, or removal confirmed) — there used to
+  // be a separate "Save photos" button for this, but once every edit already
+  // goes through its own confirm/crop step, a second explicit save on top of
+  // that is just a redundant tap.
+  const mediaItems: SessionMediaItem[] =
     session?.media ?? (session?.mediaUrl ? [{ url: session.mediaUrl, type: session.mediaType ?? "image" }] : []);
-  // Adding/removing a photo only stages the change here until Save is
-  // pressed — it used to write straight to the server on every tap, so
-  // leaving the page without an explicit save (e.g. back to Profile) still
-  // silently kept the edit, which is exactly what the Save button elsewhere
-  // on this page is supposed to prevent.
-  const mediaItems = pendingMedia ?? savedMediaItems;
-  const mediaDirty = pendingMedia !== null;
 
   async function saveMediaItems(next: SessionMediaItem[]) {
     if (!id) return;
@@ -2190,21 +2200,10 @@ export default function ActiveSession() {
     try {
       const updated = await patchSession(id, { media: next.length ? next : null });
       setSession(updated);
-      setPendingMedia(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setMediaBusy(false);
-    }
-  }
-
-  async function handleSaveMediaClick() {
-    if (pendingMedia === null) return;
-    setSavingMedia(true);
-    try {
-      await saveMediaItems(pendingMedia);
-    } finally {
-      setSavingMedia(false);
     }
   }
 
@@ -2229,14 +2228,14 @@ export default function ActiveSession() {
   }
 
   function handleCropDone(dataUrl: string) {
-    setPendingMedia([...mediaItems, { url: dataUrl, type: "image" }]);
+    saveMediaItems([...mediaItems, { url: dataUrl, type: "image" }]);
     advanceCropQueue();
   }
 
   async function handleRemoveMediaAt(idx: number) {
     const ok = await confirm("Remove this photo?");
     if (!ok) return;
-    setPendingMedia(mediaItems.filter((_, i) => i !== idx));
+    saveMediaItems(mediaItems.filter((_, i) => i !== idx));
   }
 
   async function handleDiscardWorkout() {
@@ -3064,11 +3063,6 @@ export default function ActiveSession() {
               onAddFiles={handleMediaFiles}
               large
             />
-            {mediaDirty && (
-              <button onClick={handleSaveMediaClick} disabled={savingMedia} className="btn-primary w-full h-11 text-sm">
-                {savingMedia ? "Saving…" : "Save photos"}
-              </button>
-            )}
           </>
         )}
 
@@ -3201,7 +3195,7 @@ export default function ActiveSession() {
               large
             />
 
-            {canApplyDayChanges && dayChangesState === "pending" && (
+            {canApplyDayChanges && dayHasChanges && dayChangesState === "pending" && (
               <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
                 <span className="text-sm font-medium">Keep today's changes?</span>
                 <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
@@ -3239,16 +3233,7 @@ export default function ActiveSession() {
               </div>
             )}
 
-            <button
-              onClick={async () => {
-                // This modal's own gallery edits would otherwise sit staged
-                // and get silently dropped the moment "Done" navigates away.
-                if (pendingMedia !== null) await saveMediaItems(pendingMedia);
-                navigate("/");
-              }}
-              disabled={mediaBusy}
-              className="btn-primary w-full h-11 text-sm"
-            >
+            <button onClick={() => navigate("/")} disabled={mediaBusy} className="btn-primary w-full h-11 text-sm">
               Done
             </button>
           </div>
