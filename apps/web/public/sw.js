@@ -1,4 +1,4 @@
-// Two jobs:
+// Three jobs:
 // 1. Keep the "workout in progress" notification interactive (Complete/Skip
 //    action buttons) even when the app tab is backgrounded — a plain
 //    page-level Notification can't have action buttons, only a
@@ -9,6 +9,9 @@
 //    that's handled at the app layer (see src/lib/offline.ts), which
 //    understands response shapes well enough to apply queued writes
 //    optimistically instead of just serving a stale blob.
+// 3. Show the rest-end alert pushed from the server (lib/webPush.ts) — this
+//    is the one path that still runs when the page/tab isn't, since the
+//    push event itself is what wakes this service worker up.
 
 const SHELL_CACHE = "gt-shell-v1";
 
@@ -96,5 +99,23 @@ self.addEventListener("notificationclick", (event) => {
         await self.clients.openWindow("/");
       }
     })()
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let payload = { title: "Gym Tracker", body: "" };
+  try {
+    if (event.data) payload = { ...payload, ...event.data.json() };
+  } catch {
+    // malformed/empty push payload — fall back to the generic title/body
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icon.svg",
+      badge: "/icon.svg",
+      vibrate: [80, 60, 80],
+      tag: "gym-tracker-rest-end",
+    })
   );
 });

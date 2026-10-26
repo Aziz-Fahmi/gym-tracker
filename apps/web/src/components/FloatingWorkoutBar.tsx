@@ -368,7 +368,7 @@ export function FloatingWorkoutBar() {
               }}
               aria-label="Complete set and rest again"
               title="Complete set and rest again"
-              className="self-start shrink-0 w-12 h-12 rounded-full flex items-center justify-center animate-gt-pulse-glow"
+              className="self-center shrink-0 w-12 h-12 rounded-full flex items-center justify-center animate-gt-pulse-glow"
               style={{ background: "var(--neon)", color: "#0a0a0a" }}
             >
               <Check size={22} weight="bold" />

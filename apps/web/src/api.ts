@@ -1516,3 +1516,11 @@ export const closePowerSplitBlock = (id: string, liftSummaries: PsLiftSummary[])
 export const getPowerSplitHistory = () => request<PsHistoryEntry[]>("/power-split/history");
 export const undoPowerSplit = (id: string) => request<PsBlock>(`/power-split/blocks/${id}/undo`, { method: "POST" });
 export const redoPowerSplit = (id: string) => request<PsBlock>(`/power-split/blocks/${id}/redo`, { method: "POST" });
+
+// ---------- Web Push (rest-end alert, see lib/pushNotifications.ts) ----------
+export const getVapidPublicKey = () => request<{ publicKey: string | null }>("/push/vapid-public-key");
+export const subscribePush = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+  request<void>("/push/subscribe", { method: "POST", body: JSON.stringify(sub) });
+export const scheduleRestEndPush = (key: string, delaySeconds: number, exerciseName: string | null) =>
+  request<void>("/push/schedule-rest-end", { method: "POST", body: JSON.stringify({ key, delaySeconds, exerciseName }) });
+export const cancelRestEndPush = (key: string) => request<void>("/push/cancel-rest-end", { method: "POST", body: JSON.stringify({ key }) });

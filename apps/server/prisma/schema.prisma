@@ -74,6 +74,7 @@ model User {
   notificationsCaused   Notification[] @relation("NotificationActor")
   powerSplitBlocks        PowerSplitBlock[]
   powerSplitBlockHistories PowerSplitBlockHistory[]
+  pushSubscriptions        PushSubscription[]
 }
 
 // A follow from one user to another. Following a public account is
@@ -232,6 +233,20 @@ model ExerciseRestDefault {
   updatedAt  DateTime @updatedAt
 
   @@unique([userId, exerciseId])
+}
+
+// A device's Web Push subscription (see lib/webPush.ts) — one row per
+// browser/device a user has granted push permission on, so the rest-end
+// alert (routes/push.ts) reaches every device they're logged into, not just
+// whichever one started the timer.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
 }
 
 // ---------- Training Max Tracking ----------

@@ -64,6 +64,7 @@ import { getWorkoutName } from "../lib/workoutActions";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { hapticSetComplete, hapticFinishWorkout, hapticPR } from "../lib/haptics";
 import { playSetCompleteSound, playRestEndSound } from "../lib/sound";
+import { ensurePushSubscribed, scheduleRestEndPush, cancelRestEndPush } from "../lib/pushNotifications";
 import { DistanceUnit, formatCompactWeight, lbsToKg, toDisplayDistance, toDisplayWeight, toStoredDistance, useUserUnits, WeightUnit } from "../lib/units";
 import {
   clearWorkoutNotification,
@@ -1171,6 +1172,7 @@ export default function ActiveSession() {
     // arbitrarily picking whichever had the most time left; now the most
     // recently completed set always wins and is the only one counting down.
     setRestTimers({ [ownerId]: { endsAt: Date.now() + seconds * 1000, remaining: seconds, paused: false } });
+    scheduleRestEndPush(ownerId, seconds, session?.entries.find((e) => e.id === ownerId)?.exercise.name ?? null);
   }
 
   function skipRest(entryId: string) {
@@ -1181,6 +1183,7 @@ export default function ActiveSession() {
       delete next[ownerId];
       return next;
     });
+    cancelRestEndPush(ownerId);
   }
 
   function setRestDuration(entryId: string, seconds: number) {
@@ -1191,6 +1194,11 @@ export default function ActiveSession() {
       if (!t) return prev;
       return { ...prev, [ownerId]: t.paused ? { ...t, remaining: seconds } : { ...t, endsAt: Date.now() + seconds * 1000, remaining: seconds } };
     });
+    // Only an ACTIVE countdown has a pending push to reschedule — editing
+    // the default for next time (no timer running yet) has nothing to push.
+    if (restTimers[ownerId] && !restTimers[ownerId].paused) {
+      scheduleRestEndPush(ownerId, seconds, session?.entries.find((e) => e.id === ownerId)?.exercise.name ?? null);
+    }
     // This is the one explicit "set rest time" edit — remembered against the
     // exercise itself (not just this entry/session) so it's the default
     // again next time, anywhere. The superset-shared owner's own exercise is
@@ -1213,6 +1221,7 @@ export default function ActiveSession() {
       if (!t) return prev;
       const current = liveRemaining(t);
       const next = Math.max(1, current + deltaSeconds);
+      scheduleRestEndPush(ownerId, next, session?.entries.find((e) => e.id === ownerId)?.exercise.name ?? null);
       return { ...prev, [ownerId]: t.paused ? { ...t, remaining: next } : { ...t, endsAt: Date.now() + next * 1000, remaining: next } };
     });
   }
@@ -1594,8 +1603,13 @@ export default function ActiveSession() {
   // Ask for notification permission as soon as a workout is actually running
   // — asking earlier (e.g. on page load for a not-yet-started session) would
   // fire the browser prompt before the user has any reason to grant it.
+  // Subscribing to push right after is what lets the rest-end alert reach
+  // this device even while the app's backgrounded/closed.
   useEffect(() => {
-    if (session?.status === "in_progress") requestNotificationPermission();
+    if (session?.status !== "in_progress") return;
+    requestNotificationPermission().then((granted) => {
+      if (granted) ensurePushSubscribed();
+    });
   }, [session?.status]);
 
   // Round the live countdown to the nearest 5s for notification purposes —
@@ -2476,6 +2490,7 @@ export default function ActiveSession() {
 
       const updated = await patchSession(id, { status: "completed" });
       setSession(updated);
+      Object.keys(restTimers).forEach((ownerId) => cancelRestEndPush(ownerId));
       setRestTimers({});
       sessionStorage.removeItem(restStorageKey);
       localStorage.removeItem(`gym-tracker-focus-${id}`);
