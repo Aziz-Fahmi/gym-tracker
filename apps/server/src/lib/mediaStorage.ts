@@ -8,7 +8,11 @@ import fs from "fs";
 import path from "path";
 import sharp from "sharp";
 
-export const UPLOADS_ROOT = path.resolve(__dirname, "../../media/uploads");
+// Dev instance overrides this to "uploads-dev" (see .env.development) so a
+// photo uploaded while testing never lands in the same folder prod reads
+// from — the two instances share a database schema's worth of code but
+// never actual files.
+export const UPLOADS_ROOT = path.resolve(__dirname, "../../media", process.env.UPLOADS_DIR_NAME || "uploads");
 
 const MIME_EXT: Record<string, string> = {
   "image/jpeg": "jpg",

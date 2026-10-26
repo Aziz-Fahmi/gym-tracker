@@ -117,9 +117,37 @@ function startServers() {
   spawnDetached("npm.cmd", ["run", "prod:web"]);
 }
 
+// Starts from the already-built dist/ without rebuilding — used only after
+// deployServers() has confirmed a fresh build is on disk, so the handoff
+// itself is just "kill old process, start new one" instead of also paying
+// for a multi-second build with the app offline.
+function startServersNoBuild() {
+  startTailscale();
+  spawnDetached("npm.cmd", ["run", "start:server"]);
+  spawnDetached("npm.cmd", ["run", "start:web"]);
+}
+
 function stopServers() {
   killPort(4000);
   killPort(5173);
+}
+
+function buildAll() {
+  return new Promise((resolve, reject) => {
+    exec(`npm run build`, { cwd: ROOT }, (err, stdout, stderr) => {
+      if (stdout) console.log(stdout);
+      if (stderr) console.error(stderr);
+      if (err) return reject(err);
+      resolve();
+    });
+  });
+}
+
+function pruneDistAssets() {
+  exec(`node launcher/prune-dist-assets.js`, { cwd: ROOT }, (err, stdout, stderr) => {
+    if (stdout) console.log(stdout);
+    if (err) console.error("Asset pruning failed (non-fatal):", err.message);
+  });
 }
 
 // killPort's taskkill runs async (shelled out via exec), so starting again
@@ -128,15 +156,28 @@ function stopServers() {
 // before starting fresh. Capped so a genuinely stuck process can't hang this
 // forever; vite's strictPort (vite.config.ts) then fails loudly instead of
 // silently moving to a different port if something's still holding 5173.
-async function restartServers() {
-  stopServers();
+async function waitForPortsFree() {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     const [backendUp, frontendUp] = await Promise.all([isPortOpen(4000), isPortOpen(5173)]);
     if (!backendUp && !frontendUp) break;
     await new Promise((r) => setTimeout(r, 300));
   }
-  startServers();
+}
+
+// The actual fix for "the app stops working for users during an update":
+// build the new version first, while the OLD process is still up and
+// serving live traffic untouched, and only stop/start once that build has
+// fully succeeded. This shrinks the outage from the whole build (~15-20s)
+// down to just the stop+start handoff (~1-2s). It is not zero-downtime (that
+// would need a reverse proxy / blue-green port pair, which was explicitly
+// ruled out) — but nobody is left staring at a dead app for the build.
+async function deployServers() {
+  await buildAll();
+  pruneDistAssets();
+  stopServers();
+  await waitForPortsFree();
+  startServersNoBuild();
 }
 
 function page(body) {
@@ -196,11 +237,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url === "/restart") {
-    restartServers();
+    // Builds first (old app keeps running, unaffected), then swaps — so this
+    // is the deploy-an-update path, not a plain stop/start. If the build
+    // itself fails (e.g. a syntax error just pushed), the old app is left
+    // running untouched rather than torn down for a build that never finishes.
+    deployServers().catch((err) => console.error("Deploy failed, old servers left running:", err.message));
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(
       page(
-        `<h1>Restarting Gym Tracker…</h1><p>Stopping, then starting fresh — give it 5–10 seconds.</p><a class="btn" href="${APP_URL}">Open Gym Tracker</a><a class="btn back" href="/">Back</a>`
+        `<h1>Deploying update…</h1><p>Building the new version first — the app stays up until the build finishes, then swaps over in about a second.</p><a class="btn" href="${APP_URL}">Open Gym Tracker</a><a class="btn back" href="/">Back</a>`
       )
     );
     return;

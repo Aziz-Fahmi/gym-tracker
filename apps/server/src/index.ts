@@ -1,8 +1,15 @@
-import "dotenv/config";
 import fs from "node:fs";
 import path from "node:path";
+import dotenv from "dotenv";
 import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
+
+// APP_ENV=development (set by launcher/dev-instance.js) loads
+// .env.development instead of .env — same code, separate port/database/
+// upload folder from production. Everything else about the dev instance
+// (secrets, VAPID keys, etc.) is deliberately identical to keep this file
+// small; only the three dev-isolation values actually differ between them.
+dotenv.config({ path: path.resolve(__dirname, "..", process.env.APP_ENV === "development" ? ".env.development" : ".env") });
 import compression from "compression";
 import { Prisma } from "@prisma/client";
 import { exercisesRouter } from "./routes/exercises";

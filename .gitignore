@@ -1,9 +1,12 @@
 node_modules/
 dist/
+dist-dev/
 build/
 .env
+.env.development
 launcher/tls-cert.pem
 launcher/tls-key.pem
+apps/server/media/uploads-dev/
 *.db
 *.db-journal
 apps/server/prisma/dev.db
