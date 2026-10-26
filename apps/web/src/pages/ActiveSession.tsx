@@ -3054,11 +3054,12 @@ export default function ActiveSession() {
               {(!readOnly || entry.notes) && (
                 // When this exercise has planned %TM/RPE columns, the header
                 // labels for those live on this same row instead of a
-                // separate row above the sets — the notes box only spans the
-                // type+weight+reps width (its border stops before the %TM/
-                // RPE column), with the labels sitting to the right of it.
+                // separate row above the sets — the notes box starts flush
+                // with the set-type column (same left edge as a plain
+                // exercise's notes box) and spans type+weight+reps, with the
+                // labels sitting to the right of it.
                 <div
-                  className={plannedMainLiftSets ? "grid items-center gap-1 px-2.5" : "px-3.5"}
+                  className={plannedMainLiftSets ? "grid items-center gap-1 px-3.5" : "px-3.5"}
                   style={
                     plannedMainLiftSets
                       ? {
@@ -3067,9 +3068,8 @@ export default function ActiveSession() {
                       : undefined
                   }
                 >
-                  {plannedMainLiftSets && <span />}
                   <textarea
-                    placeholder="Notes (e.g. form cues)"
+                    placeholder="Notes"
                     defaultValue={entry.notes ?? ""}
                     onBlur={(e) => saveEntryNotes(entry, e.target.value)}
                     onInput={(e) => resizeTextarea(e.currentTarget)}
@@ -3081,7 +3081,7 @@ export default function ActiveSession() {
                       border: "1px solid var(--color-neutral-800)",
                       background: "var(--color-neutral-900)",
                       color: "var(--color-neutral-400)",
-                      gridColumn: plannedMainLiftSets ? "span 2" : undefined,
+                      gridColumn: plannedMainLiftSets ? "span 3" : undefined,
                     }}
                   />
                   {plannedMainLiftSets && (

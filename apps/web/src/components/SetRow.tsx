@@ -152,7 +152,7 @@ export function SetRow({
       style={{
         gridTemplateColumns: planned
           ? `32px minmax(0,${fr.weight}fr) minmax(0,${fr.reps}fr) minmax(0,${fr.tm}fr) minmax(0,${fr.rpe}fr) 44px`
-          : "32px minmax(0,1fr) minmax(0,1fr) 44px",
+          : `32px minmax(0,${fr.weight}fr) minmax(0,${fr.reps}fr) 44px`,
         background: set.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
       }}
     >
@@ -184,7 +184,7 @@ export function SetRow({
       )}
 
       <div ref={weightBoxRef} className="relative flex items-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
-        {resizable && planned && <ColumnHandle leftKey="weight" rightKey="reps" leftEl={weightBoxRef.current} rightEl={repsBoxRef.current} />}
+        {resizable && <ColumnHandle leftKey="weight" rightKey="reps" leftEl={weightBoxRef.current} rightEl={repsBoxRef.current} />}
         {!readOnly && (
           <button onClick={() => stepWeight(-1)} aria-label="Less weight" className="w-5 h-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-400)" }}>
             <Minus size={12} />

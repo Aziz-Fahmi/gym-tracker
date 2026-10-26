@@ -352,8 +352,8 @@ export function FloatingWorkoutBar() {
               }}
               aria-label="Skip rest"
               title="Skip rest"
-              className="self-start shrink-0 text-[13px] font-semibold px-2 h-10 flex items-center"
-              style={{ color: "var(--color-accent)" }}
+              className="self-start shrink-0 text-[13px] font-semibold px-3.5 h-10 flex items-center rounded-full"
+              style={{ color: "var(--color-accent)", border: "1px solid var(--color-accent)" }}
             >
               Skip
             </button>
