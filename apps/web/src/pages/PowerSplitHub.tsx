@@ -11,6 +11,7 @@ import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettin
 import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
 import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
 import { DAY_FOCUS, getPersistedDay, getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
+import { safeSetItem } from "../lib/safeStorage";
 
 const DAY_LABEL: Record<number, string> = { 1: "Day 1", 2: "Day 2", 3: "Day 3", 4: "Day 4" };
 
@@ -83,7 +84,7 @@ export default function PowerSplitHub() {
   }, []);
 
   function closeOnboarding() {
-    localStorage.setItem(ONBOARDING_SEEN_KEY, "1");
+    safeSetItem(ONBOARDING_SEEN_KEY, "1");
     setOnboardingOpen(false);
   }
 

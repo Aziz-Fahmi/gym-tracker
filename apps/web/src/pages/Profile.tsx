@@ -29,6 +29,7 @@ import { dayKey } from "../components/RangeCalendar";
 import { DateRangeFilterCard } from "../components/DateRangeFilterCard";
 import { MuscleRecovery } from "../components/MuscleRecovery";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
+import { safeSetItem } from "../lib/safeStorage";
 import { GallerySection } from "../components/GallerySection";
 import { EmptyState } from "../components/FeedSection";
 import { Nav } from "../components/Nav";
@@ -185,7 +186,7 @@ export default function Profile() {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
-      localStorage.setItem(HIDDEN_SECTIONS_KEY, JSON.stringify([...next]));
+      safeSetItem(HIDDEN_SECTIONS_KEY, JSON.stringify([...next]));
       return next;
     });
   }
@@ -518,7 +519,7 @@ export default function Profile() {
                   const allHidden = HIDEABLE_SECTIONS.every((s) => hiddenSections.has(s.id));
                   const next = allHidden ? new Set<string>() : new Set(HIDEABLE_SECTIONS.map((s) => s.id));
                   setHiddenSections(next);
-                  localStorage.setItem(HIDDEN_SECTIONS_KEY, JSON.stringify([...next]));
+                  safeSetItem(HIDDEN_SECTIONS_KEY, JSON.stringify([...next]));
                 }}
                 className="text-[12px] font-semibold"
                 style={{ color: "var(--color-accent)" }}

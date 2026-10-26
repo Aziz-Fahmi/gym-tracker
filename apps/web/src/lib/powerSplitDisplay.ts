@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { PsDayId, PsExerciseBlock, PsLineId } from "../api";
+import { safeSetItem } from "./safeStorage";
 
 export type SplitRole = "Main" | "Top" | "PracticeBench" | "Accessory" | "Bodybuilding";
 
@@ -92,7 +93,7 @@ export function usePersistedToggle(key: string, defaultValue: boolean): [boolean
     return stored != null ? stored === "1" : defaultValue;
   });
   useEffect(() => {
-    localStorage.setItem(key, value ? "1" : "0");
+    safeSetItem(key, value ? "1" : "0");
   }, [key, value]);
   return [value, setValue];
 }
@@ -122,7 +123,7 @@ export function getPersistedWeek(blockId: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 export function setPersistedWeek(blockId: string, weekNumber: number): void {
-  localStorage.setItem(currentWeekKey(blockId), String(weekNumber));
+  safeSetItem(currentWeekKey(blockId), String(weekNumber));
 }
 
 // Same idea, one level deeper — which of the current week's 4 days Day
@@ -137,7 +138,7 @@ export function getPersistedDay(blockId: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 export function setPersistedDay(blockId: string, dayId: number): void {
-  localStorage.setItem(currentDayKey(blockId), String(dayId));
+  safeSetItem(currentDayKey(blockId), String(dayId));
 }
 
 export const DAY_FOCUS: Record<number, string> = {
@@ -157,5 +158,5 @@ export function hasCelebratedWeek(blockId: string, weekNumber: number): boolean 
   return localStorage.getItem(weekCelebratedKey(blockId, weekNumber)) === "1";
 }
 export function markWeekCelebrated(blockId: string, weekNumber: number): void {
-  localStorage.setItem(weekCelebratedKey(blockId, weekNumber), "1");
+  safeSetItem(weekCelebratedKey(blockId, weekNumber), "1");
 }
