@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Check, Trash } from "@phosphor-icons/react";
 import { ActivityLogDto, deleteActivityLog, deleteSession, listActivityLogs, listSessions, patchSet, SessionDto } from "../api";
 import { getWorkoutName } from "../lib/workoutActions";
 import { useConfirm } from "./ConfirmDialog";
 import { toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
+import { playRestEndSound } from "../lib/sound";
+import { showRestEndNotification } from "../lib/workoutNotification";
 
 const DEFAULT_REST_SECONDS = 120;
 
@@ -170,6 +172,25 @@ export function FloatingWorkoutBar() {
     }
   }
 
+  // ActiveSession.tsx's own rest-end sound/notification only fires while
+  // that page is actually mounted — which it isn't whenever this bar is the
+  // thing showing the countdown (any other page). Mirrors that same
+  // once-per-end edge detection here so leaving the live workout page
+  // doesn't silently lose the alert. Guarded to skip entirely while ON the
+  // session page so the two don't both fire for the same rest ending.
+  const prevRestingOwnerRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (active?.kind !== "session") return;
+    const onSessionPage = location.pathname === `/session/${active.session.id}`;
+    if (resting) {
+      prevRestingOwnerRef.current = resting.ownerEntryId;
+    } else if (!onSessionPage && prevRestingOwnerRef.current && (justEndedAction || endedButInactive)) {
+      playRestEndSound();
+      showRestEndNotification(justEndedAction?.exerciseName ?? endedButInactive?.nextSetExerciseName ?? undefined);
+      prevRestingOwnerRef.current = null;
+    }
+  });
+
   async function handleCompleteAndRestart() {
     if (!active || active.kind !== "session" || !justEndedAction) return;
     const sessionId = active.session.id;
@@ -274,11 +295,10 @@ export function FloatingWorkoutBar() {
               </span>
             </div>
           ) : isRestBar ? (
-            // Two lines instead of the old three (a "Rest 1:23" row, then a
-            // separate exercise-name row, then a separate meta row) — the
-            // name and meta now share one truncated line under the
-            // countdown, which is also what let the Skip pill go away (see
-            // the merged ring/Skip button below) without losing any info.
+            // Three lines: "Rest 1:23", then the exercise name, then the
+            // set/weight×reps meta underneath it — kept separate (rather
+            // than sharing a line) so the meta reads clearly on its own
+            // instead of getting truncated away behind a long exercise name.
             <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-1.5">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-400)" }}>
@@ -289,10 +309,13 @@ export function FloatingWorkoutBar() {
                 </span>
               </div>
               {(resting?.nextSetExerciseName ?? justEndedAction?.exerciseName ?? endedButInactive?.nextSetExerciseName) && (
-                <span className="text-xs leading-snug truncate" style={{ color: "var(--color-neutral-500)" }}>
+                <span className="text-sm font-semibold leading-snug truncate">
                   {resting?.nextSetExerciseName ?? justEndedAction?.exerciseName ?? endedButInactive?.nextSetExerciseName}
-                  {(resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta) &&
-                    ` · ${resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta}`}
+                </span>
+              )}
+              {(resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta) && (
+                <span className="text-xs leading-snug truncate" style={{ color: "var(--color-neutral-500)" }}>
+                  {resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta}
                 </span>
               )}
             </div>
@@ -362,14 +385,14 @@ export function FloatingWorkoutBar() {
               }}
               aria-label="Skip rest"
               title="Skip rest"
-              className="self-center relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center"
+              className="self-center relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center"
             >
-              <svg viewBox="0 0 44 44" className="absolute inset-0 w-full h-full" style={{ transform: "rotate(-90deg)" }}>
-                <circle cx="22" cy="22" r="18" style={{ fill: "none", stroke: "var(--color-neutral-800)", strokeWidth: 4 }} />
+              <svg viewBox="0 0 48 48" className="absolute inset-0 w-full h-full" style={{ transform: "rotate(-90deg)" }}>
+                <circle cx="24" cy="24" r="20" style={{ fill: "none", stroke: "var(--color-neutral-800)", strokeWidth: 4 }} />
                 <circle
-                  cx="22"
-                  cy="22"
-                  r="18"
+                  cx="24"
+                  cy="24"
+                  r="20"
                   pathLength={100}
                   strokeDasharray={100}
                   strokeDashoffset={ringOffset}
@@ -377,7 +400,7 @@ export function FloatingWorkoutBar() {
                   style={{ fill: "none", stroke: "var(--color-accent)", strokeWidth: 4, transition: "stroke-dashoffset 1s linear" }}
                 />
               </svg>
-              <span className="text-[10px] font-bold" style={{ color: "var(--color-accent)" }}>
+              <span className="text-[11px] font-bold" style={{ color: "var(--color-accent)" }}>
                 Skip
               </span>
             </button>
@@ -388,10 +411,10 @@ export function FloatingWorkoutBar() {
               handleDiscard();
             }}
             aria-label="Discard"
-            className="shrink-0 w-[38px] h-[38px] flex items-center justify-center rounded-full"
+            className="shrink-0 w-11 h-11 flex items-center justify-center rounded-full"
             style={{ background: "var(--color-neutral-900)", color: "var(--danger)" }}
           >
-            <Trash size={16} />
+            <Trash size={18} />
           </button>
         </div>
       </div>
