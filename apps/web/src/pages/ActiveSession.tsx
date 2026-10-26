@@ -5,6 +5,7 @@ import type { Exercise, ProgramType, RirStatus } from "@gym-tracker/shared";
 import { halfToKg, kgToHalf, rirStatus } from "@gym-tracker/shared";
 import { round1 } from "../lib/powerSplitDisplay";
 import { usePsColumnFr, resetPsColumnFr } from "../lib/psColumnWidths";
+import { usePsCardLayout, setPsCardLayoutField, resetPsCardLayout, startNumericDrag, PsCardVariant } from "../lib/psCardLayout";
 import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Stop, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
@@ -677,6 +678,27 @@ function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, 
   return flat;
 }
 
+// Temporary drag handle for the card-layout resize tool — a small accent
+// dot, positioned by the caller, that reports raw pointer drag deltas via
+// `startNumericDrag`.
+function CardLayoutHandle({
+  onPointerDown,
+  className = "",
+}: {
+  onPointerDown: (e: React.PointerEvent) => void;
+  className?: string;
+}) {
+  return (
+    <span
+      onPointerDown={onPointerDown}
+      className={`absolute z-10 flex items-center justify-center ${className}`}
+      style={{ width: 22, height: 22, touchAction: "none", cursor: "ns-resize" }}
+    >
+      <span className="w-2.5 h-2.5 rounded-full" style={{ background: "var(--color-accent)" }} />
+    </span>
+  );
+}
+
 export default function ActiveSession() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -687,6 +709,8 @@ export default function ActiveSession() {
   const [searchParams] = useSearchParams();
   const readOnly = searchParams.get("readonly") === "1";
   const psColFr = usePsColumnFr();
+  const mainLiftCardLayout = usePsCardLayout("mainLift");
+  const normalCardLayout = usePsCardLayout("normal");
   // Exercise/activity picking now happens on their own dedicated pages
   // (ExercisePickerPage / AddActivityPickerPage) instead of an inline
   // overlay — they hand back their pick via navigate state the same way
@@ -2586,6 +2610,15 @@ export default function ActiveSession() {
   const workoutProgress = totalSetProgressCount > 0 ? doneSetProgressCount / totalSetProgressCount : 0;
   const workoutFullyDone = totalSetProgressCount > 0 && doneSetProgressCount === totalSetProgressCount;
 
+  const focusedEntryForLayout = focusedEntryId ? session.entries.find((e) => e.id === focusedEntryId) : null;
+  const focusedCardVariant: PsCardVariant =
+    focusedEntryForLayout && psLiveBlock && psLiveDayId != null && psLiveWeekNumber != null
+      ? mainLiftPlannedSets(psLiveBlock, psLiveDayId, psLiveWeekNumber, focusedEntryForLayout.exercise.name)
+        ? "mainLift"
+        : "normal"
+      : "normal";
+  const focusedCardLayout = focusedCardVariant === "mainLift" ? mainLiftCardLayout : normalCardLayout;
+
   return (
     <div
       className={`min-h-screen max-w-lg mx-auto flex flex-col gap-3.5 ${
@@ -2602,6 +2635,21 @@ export default function ActiveSession() {
             W {round1(psColFr.weight)} · R {round1(psColFr.reps)} · TM {round1(psColFr.tm)} · RPE {round1(psColFr.rpe)}
           </span>
           <button onClick={() => resetPsColumnFr()} style={{ color: "var(--color-accent)" }}>
+            Reset
+          </button>
+        </div>
+      )}
+      {focusedEntryForLayout && !readOnly && (
+        <div
+          className="fixed bottom-32 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold"
+          style={{ background: "var(--color-neutral-900)", border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+        >
+          <span>
+            [{focusedCardVariant}] Icon {Math.round(focusedCardLayout.iconSize)} · Title {Math.round(focusedCardLayout.titleFontSize)} · Timer{" "}
+            {Math.round(focusedCardLayout.timerFontSize)} · Btn {focusedCardLayout.buttonScale.toFixed(2)} · Pad {Math.round(focusedCardLayout.cardPaddingY)} ·
+            Radius {Math.round(focusedCardLayout.cardRadius)}
+          </span>
+          <button onClick={() => resetPsCardLayout(focusedCardVariant)} style={{ color: "var(--color-accent)" }}>
             Reset
           </button>
         </div>
@@ -2926,25 +2974,51 @@ export default function ActiveSession() {
 
           const prevRecord = previousRecords[entry.exerciseId];
           const pagerDots = sortedEntries.map((e) => e.id === entry.id);
+          const cardVariant: PsCardVariant = plannedMainLiftSets ? "mainLift" : "normal";
+          const cardLayout = cardVariant === "mainLift" ? mainLiftCardLayout : normalCardLayout;
 
           return (
             <div
               key={entry.id}
               ref={focusedCardRef}
-              className={focusDir === 1 ? "animate-gt-slide-l" : focusDir === -1 ? "animate-gt-slide-r" : "animate-gt-fade"}
+              className={`relative ${focusDir === 1 ? "animate-gt-slide-l" : focusDir === -1 ? "animate-gt-slide-r" : "animate-gt-fade"}`}
               style={{
                 marginLeft: 10,
                 marginRight: 10,
                 marginTop: prevSameGroup ? -6 : undefined,
                 background: "var(--color-surface)",
-                borderRadius: 22,
-                padding: "14px 0",
+                borderRadius: cardLayout.cardRadius,
+                padding: `${cardLayout.cardPaddingY}px 0`,
                 display: "flex",
                 flexDirection: "column",
                 gap: 12,
                 boxShadow: `inset 0 0 0 1px ${inSS ? "var(--color-accent-700)" : "var(--color-neutral-800)"}`,
               }}
             >
+              {!readOnly && (
+                <>
+                  <CardLayoutHandle
+                    className="bottom-0 right-0"
+                    onPointerDown={(e) =>
+                      startNumericDrag(e, cardLayout.cardRadius, (next) => setPsCardLayoutField(cardVariant, { cardRadius: next }), {
+                        axis: "x",
+                        min: 0,
+                        max: 40,
+                      })
+                    }
+                  />
+                  <CardLayoutHandle
+                    className="bottom-0 left-0"
+                    onPointerDown={(e) =>
+                      startNumericDrag(e, cardLayout.cardPaddingY, (next) => setPsCardLayoutField(cardVariant, { cardPaddingY: next }), {
+                        axis: "y",
+                        min: 0,
+                        max: 32,
+                      })
+                    }
+                  />
+                </>
+              )}
               {sortedEntries.length > 1 && (
                 <div className="flex items-center justify-center gap-2.5 px-3.5">
                   <button
@@ -2991,15 +3065,45 @@ export default function ActiveSession() {
                 onTouchStart={(e) => handleSwipeStart(entry.id, e.touches[0].clientX, e.touches[0].clientY)}
                 onTouchEnd={(e) => handleSwipeEnd(entry.id, e.changedTouches[0].clientX, e.changedTouches[0].clientY)}
               >
-                <span className="w-14 h-14 rounded-xl flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-900)" }}>
+                <span
+                  className="relative rounded-xl flex items-center justify-center shrink-0"
+                  style={{ width: cardLayout.iconSize, height: cardLayout.iconSize, background: "var(--color-neutral-900)" }}
+                >
                   <EntityImage name={entry.exercise.name} imageUrl={entry.exercise.imageUrl} thumbPath={entry.exercise.thumbPath} demoImageUrl={entry.exercise.demoImageUrl} />
+                  {!readOnly && (
+                    <CardLayoutHandle
+                      className="bottom-0 right-0 translate-x-1/2 translate-y-1/2"
+                      onPointerDown={(e) =>
+                        startNumericDrag(e, cardLayout.iconSize, (next) => setPsCardLayoutField(cardVariant, { iconSize: next }), {
+                          axis: "x",
+                          min: 32,
+                          max: 96,
+                        })
+                      }
+                    />
+                  )}
                 </span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[17px] font-semibold leading-snug">{entry.exercise.name}</div>
+                <div className="relative flex-1 min-w-0">
+                  <div className="font-semibold leading-snug" style={{ fontSize: cardLayout.titleFontSize }}>
+                    {entry.exercise.name}
+                  </div>
                   {entry.exercise.isTimed && (
                     <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                       {prevRecord ? `Previous: ${formatElapsed(prevRecord)}` : "No previous record"}
                     </div>
+                  )}
+                  {!readOnly && (
+                    <CardLayoutHandle
+                      className="top-0 left-10"
+                      onPointerDown={(e) =>
+                        startNumericDrag(e, cardLayout.titleFontSize, (next) => setPsCardLayoutField(cardVariant, { titleFontSize: next }), {
+                          axis: "x",
+                          sensitivity: 0.3,
+                          min: 12,
+                          max: 28,
+                        })
+                      }
+                    />
                   )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -3008,15 +3112,36 @@ export default function ActiveSession() {
                       floating bar once a timer is already running. Reads
                       through restOwnerId, so every exercise in a superset
                       shows and edits the SAME shared duration, not one each. */}
-                  <button
-                    onClick={() => setEditingRestDurationFor(entry.id)}
-                    aria-label="Set rest time"
-                    className="h-8 px-2.5 rounded-full flex items-center gap-1 text-[12px] font-semibold shrink-0"
-                    style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
-                  >
-                    <Timer size={13} weight="bold" />
-                    {formatElapsed(restDurations[restOwnerId(entry.id)] ?? workoutSettings.defaultRestSeconds)}
-                  </button>
+                  <span className="relative shrink-0">
+                    <button
+                      onClick={() => setEditingRestDurationFor(entry.id)}
+                      aria-label="Set rest time"
+                      className="px-2.5 rounded-full flex items-center gap-1 font-semibold shrink-0"
+                      style={{
+                        height: Math.round(cardLayout.timerFontSize * 2.5),
+                        fontSize: cardLayout.timerFontSize,
+                        background: "var(--color-neutral-900)",
+                        color: "var(--color-neutral-300)",
+                      }}
+                    >
+                      <Timer size={cardLayout.timerFontSize} weight="bold" />
+                      {formatElapsed(restDurations[restOwnerId(entry.id)] ?? workoutSettings.defaultRestSeconds)}
+                    </button>
+                    {!readOnly && (
+                      <CardLayoutHandle
+                        className="-top-2.5 right-0"
+                        onPointerDown={(e) =>
+                          startNumericDrag(e, cardLayout.timerFontSize, (next) => setPsCardLayoutField(cardVariant, { timerFontSize: next }), {
+                            axis: "x",
+                            sensitivity: 0.3,
+                            min: 9,
+                            max: 20,
+                          })
+                        }
+                      />
+                    )}
+                  </span>
+                  <span className="relative shrink-0" style={{ transform: `scale(${cardLayout.buttonScale})` }}>
                   <DropdownMenu
                     items={[
                       ...(!readOnly
@@ -3048,6 +3173,20 @@ export default function ActiveSession() {
                         : []),
                     ]}
                   />
+                  {!readOnly && (
+                    <CardLayoutHandle
+                      className="-top-2.5 -right-2.5"
+                      onPointerDown={(e) =>
+                        startNumericDrag(e, cardLayout.buttonScale, (next) => setPsCardLayoutField(cardVariant, { buttonScale: next }), {
+                          axis: "x",
+                          sensitivity: 0.01,
+                          min: 0.6,
+                          max: 1.8,
+                        })
+                      }
+                    />
+                  )}
+                  </span>
                 </div>
               </div>
 
@@ -3871,8 +4010,8 @@ export default function ActiveSession() {
                   </button>
                   <button
                     onClick={() => skipRest(barOwnerId)}
-                    className="text-[13px] font-semibold px-1 shrink-0"
-                    style={{ color: "var(--color-accent)" }}
+                    className="text-[13px] font-semibold px-3.5 h-10 flex items-center rounded-full shrink-0"
+                    style={{ color: "var(--color-accent)", border: "1px solid var(--color-accent)" }}
                   >
                     Skip
                   </button>
