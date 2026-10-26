@@ -63,6 +63,7 @@ import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
 import { getWorkoutName } from "../lib/workoutActions";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { hapticSetComplete, hapticFinishWorkout, hapticPR } from "../lib/haptics";
+import { playSetCompleteSound } from "../lib/sound";
 import { DistanceUnit, formatCompactWeight, lbsToKg, toDisplayDistance, toDisplayWeight, toStoredDistance, useUserUnits, WeightUnit } from "../lib/units";
 import {
   clearWorkoutNotification,
@@ -836,6 +837,7 @@ export default function ActiveSession() {
   const [pendingFreeformActivities, setPendingFreeformActivities] = useState<
     { key: string; activity: ActivityDto; minutes: number; notes: string }[]
   >([]);
+  const pendingActivityRef = useRef<HTMLDivElement>(null);
   // Every Power Split block-day workout gets a 10-minute cycling finisher
   // seeded as a pending activity card right after the last exercise — same
   // as picking it via "+ Add Activity" — so it's visible and editable
@@ -860,6 +862,17 @@ export default function ActiveSession() {
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.id]);
+  // Once every set in the workout is checked off, there's always one more
+  // thing to do — either a pending activity (e.g. the cycling finisher) or
+  // just tapping Finish. Surface whichever one applies: scroll down to the
+  // activity card so it isn't missed below the fold, or (handled where
+  // Finish itself renders) glow the button instead.
+  const allSetsJustDone =
+    !!session && session.entries.length > 0 && session.entries.every((e) => e.sets.length > 0 && e.sets.every((s) => s.isDone));
+  useEffect(() => {
+    if (!allSetsJustDone || readOnly || pendingFreeformActivities.length === 0) return;
+    pendingActivityRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [allSetsJustDone, readOnly, pendingFreeformActivities.length]);
   // Restored from localStorage so navigating away (e.g. to Home via the
   // floating bar) and back doesn't reset the page to the first exercise —
   // the whole page unmounts/remounts on that round trip, so plain React
@@ -2002,7 +2015,10 @@ export default function ActiveSession() {
 
   async function handleToggleSetDone(entryId: string, s: SetLogDto) {
     const newDone = !s.isDone;
-    if (newDone) hapticSetComplete();
+    if (newDone) {
+      hapticSetComplete();
+      playSetCompleteSound();
+    }
     // Finishing a timed set that's actively being timed must stop the clock
     // in the same action — previously the "Finish set" check button only
     // patched `isDone`, leaving `timingSetId` set and the on-screen stopwatch
@@ -2639,7 +2655,10 @@ export default function ActiveSession() {
             </button>
           </div>
           {isInProgress && !readOnly ? (
-            <button onClick={() => setShowFinishReview(true)} className="btn-primary h-9 px-4 shrink-0">
+            <button
+              onClick={() => setShowFinishReview(true)}
+              className={`btn-primary h-9 px-4 shrink-0 ${workoutFullyDone && pendingFreeformActivities.length === 0 ? "animate-gt-pulse-glow" : ""}`}
+            >
               Finish
             </button>
           ) : (
@@ -3367,19 +3386,22 @@ export default function ActiveSession() {
           />
         ))}
 
-        {!readOnly &&
-          pendingFreeformActivities.map(({ key, activity, minutes }) => (
-            <PendingActivityCard
-              key={key}
-              activity={activity}
-              initialMinutes={minutes}
-              onComplete={(sec, notes) => handleCompleteFreeformActivity(key, activity, sec, notes)}
-              onDismiss={() => handleDismissFreeformActivity(key)}
-              onDraftChange={(minutes, notes) =>
-                setPendingFreeformActivities((prev) => prev.map((p) => (p.key === key ? { ...p, minutes, notes } : p)))
-              }
-            />
-          ))}
+        {!readOnly && pendingFreeformActivities.length > 0 && (
+          <div ref={pendingActivityRef} className="flex flex-col gap-3">
+            {pendingFreeformActivities.map(({ key, activity, minutes }) => (
+              <PendingActivityCard
+                key={key}
+                activity={activity}
+                initialMinutes={minutes}
+                onComplete={(sec, notes) => handleCompleteFreeformActivity(key, activity, sec, notes)}
+                onDismiss={() => handleDismissFreeformActivity(key)}
+                onDraftChange={(minutes, notes) =>
+                  setPendingFreeformActivities((prev) => prev.map((p) => (p.key === key ? { ...p, minutes, notes } : p)))
+                }
+              />
+            ))}
+          </div>
+        )}
 
         {!readOnly &&
           isInProgress &&
@@ -3817,72 +3839,68 @@ export default function ActiveSession() {
           back round trip instead of just disappearing. */}
       {isInProgress && barOwnerId && (barIsActive || barJustEnded) && (
         <div
-          className="fixed left-0 right-0 bottom-0 z-30 px-4 pt-3 animate-gt-rise"
-          style={{ background: "var(--color-surface)", borderTop: "1px solid var(--color-neutral-800)", paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
+          className="fixed left-0 right-0 bottom-0 z-30 px-4 pt-2 animate-gt-rise"
+          style={{ background: "var(--color-surface)", borderTop: "1px solid var(--color-neutral-800)", paddingBottom: "max(10px, env(safe-area-inset-bottom))" }}
         >
-          <div className="max-w-lg mx-auto flex flex-col gap-2 min-h-[64px] justify-center">
+          <div className="max-w-lg mx-auto flex items-center min-h-[52px]">
             {barIsActive ? (
-              <div className="flex flex-col gap-1.5">
-                {/* Label lives on its own full-width row so a long exercise
-                    name can wrap to 2 lines without dragging the ±15/Skip
-                    controls out of alignment below — those controls sit in a
-                    second row that only ever holds single-line content, so
-                    items-center there always lines them up with the
-                    countdown digits regardless of how long the name is. */}
+              // Single row: ±15 steppers flank a pill that bundles the
+              // countdown, exercise name, progress bar, and Skip together —
+              // replacing the old two-row layout (a standalone "Resting ·
+              // Exercise" header line above a separate ±15/digits/Skip row),
+              // which cost an extra ~30px of height for a label that fits
+              // fine alongside the digits.
+              <div className="flex items-center gap-2 w-full">
                 <button
-                  onClick={() => setEditingRestDurationFor(barOwnerId)}
-                  className="text-[11px] flex items-center justify-center gap-1 text-center"
-                  style={{ color: "var(--color-neutral-500)" }}
+                  onClick={() => adjustRest(barOwnerId, -15)}
+                  aria-label="Subtract 15 seconds"
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
                 >
-                  <Timer size={12} weight="bold" className="shrink-0" />
-                  <span className="truncate">Resting{barEntry ? ` · ${barEntry.exercise.name}` : ""}</span>
+                  <Minus size={14} weight="bold" />
                 </button>
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => adjustRest(barOwnerId, -15)}
-                    aria-label="Subtract 15 seconds"
-                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-                    style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
-                  >
-                    <Minus size={16} weight="bold" />
-                  </button>
-                  <button onClick={() => setEditingRestDurationFor(barOwnerId)} className="flex-1 min-w-0 flex flex-col items-center gap-1">
-                    <span
-                      className="text-[32px] font-semibold leading-none"
-                      style={{ fontFamily: "var(--font-display)", color: activeRestEntry!.remaining <= 5 ? "var(--danger)" : "var(--color-accent)" }}
-                    >
-                      {formatElapsed(activeRestEntry!.remaining)}
-                    </span>
-                    <span className="w-full h-[3px] rounded-full" style={{ background: "var(--color-neutral-800)" }}>
+                <div className="flex-1 min-w-0 flex flex-col gap-1 rounded-2xl px-3 py-1.5" style={{ background: "var(--color-neutral-900)" }}>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setEditingRestDurationFor(barOwnerId)} className="flex items-center gap-1.5 shrink-0">
+                      <Timer size={12} weight="bold" style={{ color: "var(--color-neutral-500)" }} />
                       <span
-                        className="block h-full rounded-full transition-all"
-                        style={{
-                          width: `${(activeRestEntry!.remaining / (restDurations[barOwnerId] ?? workoutSettings.defaultRestSeconds)) * 100}%`,
-                          background: activeRestEntry!.remaining <= 5 ? "var(--danger)" : "var(--color-accent)",
-                          transitionTimingFunction: "linear",
-                        }}
-                      />
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => adjustRest(barOwnerId, 15)}
-                    aria-label="Add 15 seconds"
-                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-                    style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
-                  >
-                    <Plus size={16} weight="bold" />
-                  </button>
-                  <button
-                    onClick={() => skipRest(barOwnerId)}
-                    className="text-[13px] font-semibold px-3.5 h-10 flex items-center rounded-full shrink-0"
-                    style={{ color: "var(--color-accent)", border: "1px solid var(--color-accent)" }}
-                  >
-                    Skip
-                  </button>
+                        className="text-[22px] font-semibold leading-none tabular-nums"
+                        style={{ fontFamily: "var(--font-display)", color: activeRestEntry!.remaining <= 5 ? "var(--danger)" : "var(--color-accent)" }}
+                      >
+                        {formatElapsed(activeRestEntry!.remaining)}
+                      </span>
+                    </button>
+                    {barEntry && <span className="flex-1 min-w-0 truncate text-[11px]" style={{ color: "var(--color-neutral-500)" }}>{barEntry.exercise.name}</span>}
+                    <button
+                      onClick={() => skipRest(barOwnerId)}
+                      className="shrink-0 text-[12px] font-semibold px-2.5 h-6 flex items-center rounded-full"
+                      style={{ color: "var(--color-accent)", border: "1px solid var(--color-accent)" }}
+                    >
+                      Skip
+                    </button>
+                  </div>
+                  <span className="w-full h-[3px] rounded-full" style={{ background: "var(--color-neutral-800)" }}>
+                    <span
+                      className="block h-full rounded-full transition-all"
+                      style={{
+                        width: `${(activeRestEntry!.remaining / (restDurations[barOwnerId] ?? workoutSettings.defaultRestSeconds)) * 100}%`,
+                        background: activeRestEntry!.remaining <= 5 ? "var(--danger)" : "var(--color-accent)",
+                        transitionTimingFunction: "linear",
+                      }}
+                    />
+                  </span>
                 </div>
+                <button
+                  onClick={() => adjustRest(barOwnerId, 15)}
+                  aria-label="Add 15 seconds"
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+                >
+                  <Plus size={14} weight="bold" />
+                </button>
               </div>
             ) : (
-              <button onClick={() => skipRest(barOwnerId)} className="flex items-center gap-3 text-left">
+              <button onClick={() => skipRest(barOwnerId)} className="w-full flex items-center gap-3 text-left">
                 <span
                   className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
                   style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}

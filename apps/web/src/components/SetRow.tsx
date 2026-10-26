@@ -85,6 +85,11 @@ export function SetRow({
 
   function commitReps(value: number) {
     if (Number.isNaN(value)) return;
+    // Mirrors stepWeight's optimistic local update — without this, the
+    // +/- buttons visibly lagged behind a tap until the PATCH round-trip
+    // landed and `set.reps` came back through props, where weight's own
+    // steppers (which do setKg immediately) felt instant.
+    setReps(String(value));
     onFieldChange({ reps: value });
   }
 
