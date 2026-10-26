@@ -87,7 +87,7 @@ export function SetRow({
     <div
       className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
       style={{
-        gridTemplateColumns: planned ? "32px minmax(0,1fr) minmax(0,1fr) 96px 44px" : "32px minmax(0,1fr) minmax(0,1fr) 44px",
+        gridTemplateColumns: planned ? "32px minmax(0,1.3fr) minmax(0,1fr) 96px 44px" : "32px minmax(0,1fr) minmax(0,1fr) 44px",
         background: set.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
       }}
     >
