@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type { Exercise, ProgramType, RirStatus } from "@gym-tracker/shared";
 import { halfToKg, kgToHalf, rirStatus } from "@gym-tracker/shared";
 import { round1 } from "../lib/powerSplitDisplay";
+import { usePsColumnFr, resetPsColumnFr } from "../lib/psColumnWidths";
 import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Stop, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
@@ -685,6 +686,7 @@ export default function ActiveSession() {
   // only reachable from Profile's "Previous workouts" list.
   const [searchParams] = useSearchParams();
   const readOnly = searchParams.get("readonly") === "1";
+  const psColFr = usePsColumnFr();
   // Exercise/activity picking now happens on their own dedicated pages
   // (ExercisePickerPage / AddActivityPickerPage) instead of an inline
   // overlay — they hand back their pick via navigate state the same way
@@ -2591,6 +2593,19 @@ export default function ActiveSession() {
       }`}
       style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
     >
+      {psLiveBlock && !readOnly && (
+        <div
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold"
+          style={{ background: "var(--color-neutral-900)", border: "1px solid var(--color-neutral-700)", color: "var(--color-neutral-300)" }}
+        >
+          <span>
+            W {round1(psColFr.weight)} · R {round1(psColFr.reps)} · TM {round1(psColFr.tm)} · RPE {round1(psColFr.rpe)}
+          </span>
+          <button onClick={() => resetPsColumnFr()} style={{ color: "var(--color-accent)" }}>
+            Reset
+          </button>
+        </div>
+      )}
       {/* The name/Finish row (and the progress bar right under it) always
           stay stuck to the top — only the stats grid below has a
           user-toggleable sticky-ness. */}
@@ -3046,7 +3061,9 @@ export default function ActiveSession() {
                   className={plannedMainLiftSets ? "grid items-center gap-1 px-2.5" : "px-3.5"}
                   style={
                     plannedMainLiftSets
-                      ? { gridTemplateColumns: "32px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 44px" }
+                      ? {
+                          gridTemplateColumns: `32px minmax(0,${psColFr.weight}fr) minmax(0,${psColFr.reps}fr) minmax(0,${psColFr.tm}fr) minmax(0,${psColFr.rpe}fr) 44px`,
+                        }
                       : undefined
                   }
                 >
@@ -3268,6 +3285,7 @@ export default function ActiveSession() {
                         onDelete={() => handleDeleteSet(s.id)}
                         readOnly={readOnly}
                         planned={plannedMainLiftSets?.[i] ?? null}
+                        resizable={i === 0}
                       />
                     ))}
               </div>
