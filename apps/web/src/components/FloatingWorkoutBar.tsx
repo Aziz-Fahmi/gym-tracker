@@ -1,30 +1,74 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Check, Trash } from "@phosphor-icons/react";
-import { ActivityLogDto, deleteActivityLog, deleteSession, listActivityLogs, listSessions, patchSet, SessionDto } from "../api";
+import { ActivityLogDto, deleteActivityLog, deleteSession, EntryDto, getExerciseRestDefaults, listActivityLogs, listSessions, patchSet, SessionDto, SetLogDto } from "../api";
 import { getWorkoutName } from "../lib/workoutActions";
 import { useConfirm } from "./ConfirmDialog";
 import { toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
 import { playRestEndSound } from "../lib/sound";
 import { showRestEndNotification } from "../lib/workoutNotification";
+import { scheduleRestEndPush, cancelRestEndPush } from "../lib/pushNotifications";
+import { DEFAULT_WORKOUT_SETTINGS, WorkoutSettings } from "./WorkoutSettingsSheet";
 
+// Last-resort fallback only — real rest durations come from the exercise's
+// own remembered default (getExerciseRestDefaults) or the user's standing
+// default rest setting (see getWorkoutSettings below), same precedence
+// ActiveSession.tsx's own startRest() uses. This only matters if both of
+// those are somehow unavailable.
 const DEFAULT_REST_SECONDS = 120;
 
-// The next set to do is the first undone set on the first entry (in order)
-// that still has one — shown with its position and target so the bar is
-// useful the instant a workout starts, not just once a rest timer kicks in.
-function getNextSetInfo(session: SessionDto, weightUnit: WeightUnit): { exerciseName: string; meta: string } | null {
+// Mirrors ActiveSession.tsx's settingsStorageKey/DEFAULT_WORKOUT_SETTINGS
+// read exactly — this bar is a separate, globally-mounted component with no
+// access to that page's state, so it re-reads the same localStorage key
+// rather than duplicating a second source of truth for the default.
+function getWorkoutSettings(): WorkoutSettings {
+  try {
+    const raw = localStorage.getItem("gym-tracker-workout-settings");
+    return raw ? { ...DEFAULT_WORKOUT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_WORKOUT_SETTINGS;
+  } catch {
+    return DEFAULT_WORKOUT_SETTINGS;
+  }
+}
+
+// Same superset-collapsing rule as ActiveSession.tsx's restOwnerId — a
+// shared rest timer is always attributed to the LAST exercise in the group.
+function groupOwnerEntryId(session: SessionDto, entryId: string): string {
+  const entry = session.entries.find((e) => e.id === entryId);
+  if (!entry?.supersetGroup) return entryId;
+  const group = session.entries
+    .filter((e) => e.supersetGroup === entry.supersetGroup)
+    .sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
+  return group[group.length - 1]?.id ?? entryId;
+}
+
+// The first undone set anywhere in the workout, in entry order — used both
+// for the plain elapsed-time bar's "Next: X" subline, and (below) to find
+// what to offer once an entire exercise's own superset group is finished.
+function findNextSetAnywhere(session: SessionDto): { entry: EntryDto; set: SetLogDto; setPos: number } | null {
   const sorted = [...session.entries].sort((a, b) => a.orderIndex - b.orderIndex);
   for (const entry of sorted) {
     const nextSet = entry.sets.find((s) => !s.isDone);
     if (!nextSet) continue;
     const setPos = entry.sets.findIndex((s) => s.id === nextSet.id) + 1;
-    const meta = entry.exercise.isTimed
-      ? `Set ${setPos}/${entry.sets.length} · ${formatElapsed(nextSet.reps)}`
-      : `Set ${setPos}/${entry.sets.length} · ${toDisplayWeight(nextSet.weight, weightUnit)}${weightUnit} × ${nextSet.reps}`;
-    return { exerciseName: entry.exercise.name, meta };
+    return { entry, set: nextSet, setPos };
   }
   return null;
+}
+
+function formatSetMeta(entry: EntryDto, set: SetLogDto, setPos: number, weightUnit: WeightUnit): string {
+  return entry.exercise.isTimed
+    ? `Set ${setPos}/${entry.sets.length} · ${formatElapsed(set.reps)}`
+    : `Set ${setPos}/${entry.sets.length} · ${toDisplayWeight(set.weight, weightUnit)}${weightUnit} × ${set.reps}`;
+}
+
+// The next set to do is the first undone set on the first entry (in order)
+// that still has one — shown with its position and target so the bar is
+// useful the instant a workout starts, not just once a rest timer kicks in.
+function getNextSetInfo(session: SessionDto, weightUnit: WeightUnit): { exerciseName: string; meta: string } | null {
+  const next = findNextSetAnywhere(session);
+  if (!next) return null;
+  return { exerciseName: next.entry.exercise.name, meta: formatSetMeta(next.entry, next.set, next.setPos, weightUnit) };
 }
 
 type Active = { kind: "session"; session: SessionDto } | { kind: "activity"; log: ActivityLogDto };
@@ -90,7 +134,7 @@ export function FloatingWorkoutBar() {
   // the timer" action is possible without opening the full session — the
   // whole point being the user doesn't have to tap into the interface just
   // to log the next set and keep resting.
-  let justEndedAction: { ownerEntryId: string; setId: string; exerciseName: string; meta: string } | null = null;
+  let justEndedAction: { ownerEntryId: string; setId: string; exerciseId: string; exerciseName: string; meta: string } | null = null;
   // Set whenever a timer ended but no quick-complete action applies (the
   // next set is timed) — without this, the bar fell all the way back to the
   // plain elapsed-time layout (tiny dot instead of the 40px ring) the moment
@@ -130,14 +174,15 @@ export function FloatingWorkoutBar() {
           if (nextSet) {
             const setPos = ge.sets.findIndex((s) => s.id === nextSet.id) + 1;
             nextSetExerciseName = ge.exercise.name;
-            nextSetMeta = ge.exercise.isTimed
-              ? `Set ${setPos}/${ge.sets.length} · ${formatElapsed(nextSet.reps)}`
-              : `Set ${setPos}/${ge.sets.length} · ${toDisplayWeight(nextSet.weight, weightUnit)}${weightUnit} × ${nextSet.reps}`;
+            nextSetMeta = formatSetMeta(ge, nextSet, setPos, weightUnit);
             if (best) break;
             // Only offer the quick-complete action for a plain (non-timed)
             // set — a timed set needs its own stopwatch run, which isn't
             // something this bar can drive without opening the real page.
-            if (!ge.exercise.isTimed) justEndedAction = { ownerEntryId, setId: nextSet.id, exerciseName: nextSetExerciseName, meta: nextSetMeta };
+            // ownerEntryId is already this group's own rest-owner here.
+            if (!ge.exercise.isTimed) {
+              justEndedAction = { ownerEntryId, setId: nextSet.id, exerciseId: ge.exerciseId, exerciseName: nextSetExerciseName, meta: nextSetMeta };
+            }
             break;
           }
         }
@@ -147,12 +192,24 @@ export function FloatingWorkoutBar() {
         // nothing in the loop above ever matches and the bar showed no
         // "next set" at all. Fall back to the first undone set anywhere in
         // the workout so finishing one exercise correctly surfaces the
-        // start of the next one.
+        // start of the next one — and, since that's a DIFFERENT exercise
+        // (possibly its own superset), re-derive its own rest-owner entry
+        // rather than reusing the just-finished exercise's: completing this
+        // quick action rests according to the exercise being moved INTO.
         if (!nextSetExerciseName) {
-          const globalNext = getNextSetInfo(active.session, weightUnit);
+          const globalNext = findNextSetAnywhere(active.session);
           if (globalNext) {
-            nextSetExerciseName = globalNext.exerciseName;
-            nextSetMeta = globalNext.meta;
+            nextSetExerciseName = globalNext.entry.exercise.name;
+            nextSetMeta = formatSetMeta(globalNext.entry, globalNext.set, globalNext.setPos, weightUnit);
+            if (!best && !globalNext.entry.exercise.isTimed) {
+              justEndedAction = {
+                ownerEntryId: groupOwnerEntryId(active.session, globalNext.entry.id),
+                setId: globalNext.set.id,
+                exerciseId: globalNext.entry.exerciseId,
+                exerciseName: nextSetExerciseName,
+                meta: nextSetMeta,
+              };
+            }
           }
         }
         if (best) {
@@ -163,7 +220,7 @@ export function FloatingWorkoutBar() {
             nextSetExerciseName,
             nextSetMeta,
           };
-        } else if (mostRecentlyEnded) {
+        } else if (mostRecentlyEnded && !justEndedAction) {
           endedButInactive = { nextSetExerciseName, nextSetMeta };
         }
       }
@@ -195,11 +252,28 @@ export function FloatingWorkoutBar() {
     if (!active || active.kind !== "session" || !justEndedAction) return;
     const sessionId = active.session.id;
     try {
+      // Fetched fresh right here rather than cached from mount — this bar
+      // stays mounted for the whole session, so a cached copy went stale the
+      // moment the user edited an exercise's rest time from the session page
+      // itself (e.g. 2 min default → 45s), and every quick-restart from here
+      // kept using the old value for the rest of the session.
+      let seconds = getWorkoutSettings().defaultRestSeconds;
+      try {
+        const defaults = await getExerciseRestDefaults();
+        if (defaults[justEndedAction.exerciseId] != null) seconds = defaults[justEndedAction.exerciseId];
+      } catch {
+        // network hiccup — fall back to the user's standing default above
+        // rather than blocking the quick-complete action entirely.
+      }
       await patchSet(justEndedAction.setId, { isDone: true });
       const raw = sessionStorage.getItem(`gym-tracker-rest-timers-${sessionId}`);
       const timers: Record<string, { endsAt: number; remaining: number; paused: boolean }> = raw ? JSON.parse(raw) : {};
-      timers[justEndedAction.ownerEntryId] = { endsAt: Date.now() + DEFAULT_REST_SECONDS * 1000, remaining: DEFAULT_REST_SECONDS, paused: false };
+      timers[justEndedAction.ownerEntryId] = { endsAt: Date.now() + seconds * 1000, remaining: seconds, paused: false };
       sessionStorage.setItem(`gym-tracker-rest-timers-${sessionId}`, JSON.stringify(timers));
+      // Re-schedule the server-side push for the new countdown — without
+      // this, restarting rest from the bar left no alert behind for the
+      // phone to fire if it's locked/closed before this timer ends too.
+      scheduleRestEndPush(justEndedAction.ownerEntryId, seconds, justEndedAction.exerciseName);
       // Patch the local copy directly rather than refetching — this bar
       // doesn't own the session, it's just displaying it, and a full
       // `listSessions()` round trip would show a stale "set still pending"
@@ -234,6 +308,10 @@ export function FloatingWorkoutBar() {
       const existing = timers[ownerEntryId];
       timers[ownerEntryId] = { endsAt: Date.now(), remaining: existing?.remaining ?? DEFAULT_REST_SECONDS, paused: false };
       sessionStorage.setItem(`gym-tracker-rest-timers-${active.session.id}`, JSON.stringify(timers));
+      // The push notification scheduled when this rest started is no longer
+      // wanted — without cancelling it, skipping still left a stale "rest's
+      // over" alert queued for the original (now-abandoned) end time.
+      cancelRestEndPush(ownerEntryId);
       setNow(Date.now());
     } catch (e) {
       console.error("Skip rest failed", e);
@@ -279,147 +357,151 @@ export function FloatingWorkoutBar() {
   const allSetsDone = active.kind === "session" && totalSetCount > 0 && !nextSetInfo;
   const isRestBar = !allSetsDone && (!!resting || !!justEndedAction || !!endedButInactive);
 
-  return (
+  const nextSetExerciseName = resting?.nextSetExerciseName ?? justEndedAction?.exerciseName ?? endedButInactive?.nextSetExerciseName ?? null;
+  const nextSetMeta = resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta ?? null;
+
+  // Portaled straight to <body>, same reason as Nav.tsx: this renders inside
+  // #root (mounted globally in App.tsx), and #root carries a permanent
+  // will-change: transform for the swipe-between-tabs gesture (see
+  // SwipeTabNavigator) — which makes it a containing block for any
+  // `position: fixed` descendant, pinning this bar to #root's box instead of
+  // the viewport. Portaling out of #root entirely sidesteps that for good.
+  return createPortal(
     <>
       <div className="fixed bottom-[86px] inset-x-3 z-20 max-w-lg mx-auto">
         <div
           onClick={() => navigate(targetPath)}
-          className="flex items-center gap-3 cursor-pointer animate-gt-rise py-2.5 pl-5 pr-2 rounded-[20px]"
+          className="flex flex-col gap-0 cursor-pointer animate-gt-rise py-2.5 pl-5 pr-2 rounded-[20px]"
           style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
         >
-          {allSetsDone ? (
-            <div className="flex-1 min-w-0 flex items-center gap-2 pr-1.5">
-              <span className="w-2 h-2 rounded-full shrink-0 animate-gt-pulse-glow" style={{ background: "var(--neon)", boxShadow: "0 0 10px var(--neon)" }} />
-              <span className="text-base font-semibold" style={{ color: "var(--color-text)" }}>
-                Workout complete
+          {/* The row carrying the action buttons (finish/complete/skip) and
+              the discard button always sits level with the EXERCISE NAME —
+              not the "Rest 1:23" line above it, and not centered against the
+              whole 3-line block. "Rest 1:23" is its own standalone line on
+              top, and the set/weight meta is its own standalone line
+              underneath the name — matching how this looked before the
+              rest-bar rework, which is what got misaligned. */}
+          {isRestBar && (
+            <div className="flex items-center gap-2 pr-1.5 leading-none">
+              <span className="text-sm font-semibold leading-none" style={{ color: "var(--color-neutral-400)" }}>
+                Rest
+              </span>
+              <span className="text-base font-mono tabular-nums leading-none" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+                {resting ? formatElapsed(resting.remainingSeconds) : "0:00"}
               </span>
             </div>
-          ) : isRestBar ? (
-            // Three lines: "Rest 1:23", then the exercise name, then the
-            // set/weight×reps meta underneath it — kept separate (rather
-            // than sharing a line) so the meta reads clearly on its own
-            // instead of getting truncated away behind a long exercise name.
-            <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-1.5">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-400)" }}>
-                  Rest
-                </span>
-                <span className="text-base font-mono tabular-nums" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
-                  {resting ? formatElapsed(resting.remainingSeconds) : "0:00"}
-                </span>
-              </div>
-              {(resting?.nextSetExerciseName ?? justEndedAction?.exerciseName ?? endedButInactive?.nextSetExerciseName) && (
-                <span className="text-sm font-semibold leading-snug truncate">
-                  {resting?.nextSetExerciseName ?? justEndedAction?.exerciseName ?? endedButInactive?.nextSetExerciseName}
-                </span>
-              )}
-              {(resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta) && (
-                <span className="text-xs leading-snug truncate" style={{ color: "var(--color-neutral-500)" }}>
-                  {resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta}
-                </span>
-              )}
-            </div>
-          ) : (
-            <>
-              <span className="w-2 h-2 rounded-full shrink-0 animate-gt-pulse-glow" style={{ background: "var(--neon)", boxShadow: "0 0 10px var(--neon)" }} />
-              <div className="flex-1 min-w-0 flex flex-col gap-0.5 py-0.5 pr-1.5">
-                <div className="flex items-baseline gap-2">
-                  {/* Single line, truncated — letting a long exercise name wrap
-                      to a 2nd line grew this row taller than the icon next to
-                      it, which stays vertically centered against the WHOLE row
-                      (title + subtitle) and so drifted away from the time
-                      digits it's meant to sit level with. A fixed one-line
-                      height keeps that center point constant regardless of
-                      name length. */}
-                  <span className="flex-1 min-w-0 text-base font-semibold leading-snug truncate">
+          )}
+          <div className="flex items-center gap-3">
+            <div className="flex-1 min-w-0 flex items-center gap-2 pr-1.5">
+              {allSetsDone ? (
+                <>
+                  <span className="w-2 h-2 rounded-full shrink-0 animate-gt-pulse-glow" style={{ background: "var(--neon)", boxShadow: "0 0 10px var(--neon)" }} />
+                  <span className="text-base font-semibold truncate" style={{ color: "var(--color-text)" }}>
+                    Workout complete
+                  </span>
+                </>
+              ) : isRestBar ? (
+                nextSetExerciseName && <span className="flex-1 min-w-0 text-sm font-semibold leading-none truncate">{nextSetExerciseName}</span>
+              ) : (
+                <>
+                  <span className="w-2 h-2 rounded-full shrink-0 animate-gt-pulse-glow" style={{ background: "var(--neon)", boxShadow: "0 0 10px var(--neon)" }} />
+                  <span className="flex-1 min-w-0 text-base font-semibold truncate">
                     {active.kind === "session" ? getWorkoutName(active.session) : active.log.activity.name}
                   </span>
                   <span className="text-base font-mono tabular-nums shrink-0" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
                     {formatElapsed(elapsedSeconds)}
                   </span>
-                </div>
-                {nextSetInfo && (
-                  <span className="text-xs leading-snug line-clamp-2" style={{ color: "var(--color-neutral-500)" }}>
-                    Next: {nextSetInfo.exerciseName} · {nextSetInfo.meta}
-                  </span>
-                )}
-              </div>
-            </>
-          )}
-          {allSetsDone && (
+                </>
+              )}
+            </div>
+            {allSetsDone && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate(targetPath);
+                }}
+                aria-label="Go finish workout"
+                title="Finish workout"
+                className="shrink-0 w-12 h-12 rounded-full flex items-center justify-center animate-gt-pulse-glow"
+                style={{ background: "var(--neon)", color: "#0a0a0a" }}
+              >
+                <Check size={22} weight="bold" />
+              </button>
+            )}
+            {justEndedAction && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCompleteAndRestart();
+                }}
+                aria-label="Complete set and rest again"
+                title="Complete set and rest again"
+                className="shrink-0 w-12 h-12 rounded-full flex items-center justify-center animate-gt-pulse-glow"
+                style={{ background: "var(--neon)", color: "#0a0a0a" }}
+              >
+                <Check size={22} weight="bold" />
+              </button>
+            )}
+            {resting && (
+              // Merges what used to be two separate controls — a decorative
+              // progress ring and a standalone "Skip" pill — into one tappable
+              // circle, winning back the width the pill used to take.
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSkipRest();
+                }}
+                aria-label="Skip rest"
+                title="Skip rest"
+                className="relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center"
+              >
+                <svg viewBox="0 0 48 48" className="absolute inset-0 w-full h-full" style={{ transform: "rotate(-90deg)" }}>
+                  <circle cx="24" cy="24" r="20" style={{ fill: "none", stroke: "var(--color-neutral-800)", strokeWidth: 4 }} />
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r="20"
+                    pathLength={100}
+                    strokeDasharray={100}
+                    strokeDashoffset={ringOffset}
+                    strokeLinecap="round"
+                    style={{ fill: "none", stroke: "var(--color-accent)", strokeWidth: 4, transition: "stroke-dashoffset 1s linear" }}
+                  />
+                </svg>
+                <span className="text-[11px] font-bold" style={{ color: "var(--color-accent)" }}>
+                  Skip
+                </span>
+              </button>
+            )}
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                navigate(targetPath);
+                handleDiscard();
               }}
-              aria-label="Go finish workout"
-              title="Finish workout"
-              className="shrink-0 w-12 h-12 rounded-full flex items-center justify-center animate-gt-pulse-glow"
-              style={{ background: "var(--neon)", color: "#0a0a0a" }}
+              aria-label="Discard"
+              className="shrink-0 w-11 h-11 flex items-center justify-center rounded-full"
+              style={{ background: "var(--color-neutral-900)", color: "var(--danger)" }}
             >
-              <Check size={22} weight="bold" />
+              <Trash size={18} />
             </button>
-          )}
-          {justEndedAction && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCompleteAndRestart();
-              }}
-              aria-label="Complete set and rest again"
-              title="Complete set and rest again"
-              className="self-center shrink-0 w-12 h-12 rounded-full flex items-center justify-center animate-gt-pulse-glow"
-              style={{ background: "var(--neon)", color: "#0a0a0a" }}
-            >
-              <Check size={22} weight="bold" />
-            </button>
-          )}
-          {resting && (
-            // Merges what used to be two separate controls — a decorative
-            // progress ring and a standalone "Skip" pill — into one tappable
-            // circle, winning back the width the pill used to take.
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSkipRest();
-              }}
-              aria-label="Skip rest"
-              title="Skip rest"
-              className="self-center relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center"
-            >
-              <svg viewBox="0 0 48 48" className="absolute inset-0 w-full h-full" style={{ transform: "rotate(-90deg)" }}>
-                <circle cx="24" cy="24" r="20" style={{ fill: "none", stroke: "var(--color-neutral-800)", strokeWidth: 4 }} />
-                <circle
-                  cx="24"
-                  cy="24"
-                  r="20"
-                  pathLength={100}
-                  strokeDasharray={100}
-                  strokeDashoffset={ringOffset}
-                  strokeLinecap="round"
-                  style={{ fill: "none", stroke: "var(--color-accent)", strokeWidth: 4, transition: "stroke-dashoffset 1s linear" }}
-                />
-              </svg>
-              <span className="text-[11px] font-bold" style={{ color: "var(--color-accent)" }}>
-                Skip
-              </span>
-            </button>
-          )}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              handleDiscard();
-            }}
-            aria-label="Discard"
-            className="shrink-0 w-11 h-11 flex items-center justify-center rounded-full"
-            style={{ background: "var(--color-neutral-900)", color: "var(--danger)" }}
-          >
-            <Trash size={18} />
-          </button>
+          </div>
+          {isRestBar
+            ? nextSetMeta && (
+                <span className="text-xs leading-none truncate pr-1.5" style={{ color: "var(--color-neutral-500)" }}>
+                  {nextSetMeta}
+                </span>
+              )
+            : !allSetsDone &&
+              nextSetInfo && (
+                <span className="text-xs leading-snug line-clamp-2 pr-1.5" style={{ color: "var(--color-neutral-500)" }}>
+                  Next: {nextSetInfo.exerciseName} · {nextSetInfo.meta}
+                </span>
+              )}
         </div>
       </div>
       {dialog}
-    </>
+    </>,
+    document.body
   );
 }
 

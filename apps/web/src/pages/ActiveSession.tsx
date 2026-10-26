@@ -72,6 +72,7 @@ import {
   requestNotificationPermission,
   showWorkoutNotification,
   showRestEndNotification,
+  showInactivityReminderNotification,
 } from "../lib/workoutNotification";
 
 // Notes fields auto-grow to fit their content instead of offering a manual
@@ -651,6 +652,10 @@ function computeAccessoryWeightDiffs(session: SessionDto, block: PsBlock, dayId:
 
 interface PlannedSetInfo {
   percent: number | null;
+  // What the plan's `percent` was computed against — lets the %TM column
+  // re-derive the *actual* percent live as the logged weight is edited away
+  // from the target, instead of freezing on the original plan value.
+  plannedWeightKg: number | null;
   rpeLabel: string | null;
   rpeStatus: RirStatus | null;
 }
@@ -671,6 +676,7 @@ function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, 
     const rpe = g.prescribedRir != null ? round1(10 - g.prescribedRir) : null;
     const info: PlannedSetInfo = {
       percent: g.actualPercent,
+      plannedWeightKg: halfToKg(g.weightHalf),
       rpeLabel: rpe != null ? String(rpe) : null,
       rpeStatus: g.estimatedRir != null ? rirStatus(g.estimatedRir) : null,
     };
@@ -773,6 +779,24 @@ export default function ActiveSession() {
   }, [session]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [editingDate, setEditingDate] = useState(false);
+  // Inactivity reminder — compares real timestamps on every tick rather than
+  // relying on one long-lived setTimeout, which browsers throttle/suspend in
+  // a backgrounded tab. A plain timer could miss the 10-minute mark entirely
+  // (or fire wildly late) while the tab is hidden; checking elapsed wall-clock
+  // time on each (possibly delayed) tick still gets it right whenever the tab
+  // next runs. `firedRef` makes it a one-shot per inactivity window — it only
+  // resets when `markActivity` sees a real update, not when the banner itself
+  // is dismissed.
+  const lastActivityAtRef = useRef(Date.now());
+  const inactivityFiredRef = useRef(false);
+  const [showInactivityReminder, setShowInactivityReminder] = useState(false);
+  const INACTIVITY_THRESHOLD_MS = 10 * 60 * 1000;
+
+  function markActivity() {
+    lastActivityAtRef.current = Date.now();
+    inactivityFiredRef.current = false;
+    setShowInactivityReminder(false);
+  }
   const [showInfoModal, setShowInfoModal] = useState(false);
   // Whether the name/stats header follows you while scrolling — a plain
   // per-session UI preference (not worth a DB column), on by default.
@@ -1758,6 +1782,27 @@ export default function ActiveSession() {
     return () => window.clearInterval(interval);
   }, [timingSetId]);
 
+  // "Still training?" reminder — only while actually in progress; stops
+  // outright (interval cleared) the moment the workout ends, and resets
+  // whenever markActivity() sees a real update. Checked every 15s rather
+  // than every second since a few seconds' slop on a 10-minute threshold is
+  // invisible to the user and this is cheap either way.
+  useEffect(() => {
+    if (!session || session.status !== "in_progress") return;
+    lastActivityAtRef.current = Date.now();
+    inactivityFiredRef.current = false;
+    setShowInactivityReminder(false);
+    const checkInactivity = () => {
+      if (inactivityFiredRef.current) return;
+      if (Date.now() - lastActivityAtRef.current < INACTIVITY_THRESHOLD_MS) return;
+      inactivityFiredRef.current = true;
+      setShowInactivityReminder(true);
+      showInactivityReminderNotification().catch(() => {});
+    };
+    const interval = window.setInterval(checkInactivity, 15000);
+    return () => window.clearInterval(interval);
+  }, [session?.id, session?.status]);
+
   function startSetTimer(setId: string, entryId?: string) {
     setTimingSetId(setId);
     timingStartedAtRef.current = Date.now();
@@ -1773,6 +1818,7 @@ export default function ActiveSession() {
     setTimingSetId(null);
     timingStartedAtRef.current = null;
     if (startedAt == null) return;
+    markActivity();
     const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     try {
       await patchSet(setId, { reps: seconds });
@@ -1786,6 +1832,7 @@ export default function ActiveSession() {
   // when editing a completed workout, where there's no live clock to re-run.
   async function handleEditSetTime(setId: string, totalSeconds: number) {
     setEditingTimeSetId(null);
+    markActivity();
     try {
       await patchSet(setId, { reps: Math.max(0, totalSeconds) });
       if (id) await load(id);
@@ -1812,6 +1859,7 @@ export default function ActiveSession() {
 
   async function handleCompleteFreeformActivity(key: string, activity: ActivityDto, sec: number, notes: string) {
     if (!id) return;
+    markActivity();
     try {
       const now = new Date().toISOString();
       await startActivityLog(activity.id, id, {
@@ -1830,6 +1878,7 @@ export default function ActiveSession() {
 
   async function handleFinishSessionActivity(log: ActivityLogDto, distance: string, notes: string) {
     if (!id) return;
+    markActivity();
     const elapsed = Math.max(0, Math.floor((Date.now() - new Date(log.date).getTime()) / 1000));
     try {
       await updateActivityLog(log.id, {
@@ -1859,6 +1908,7 @@ export default function ActiveSession() {
 
   async function handleCompletePlannedActivity(activity: ActivityDto, sec: number, notes: string) {
     if (!id) return;
+    markActivity();
     try {
       const now = new Date().toISOString();
       await startActivityLog(activity.id, id, { status: "completed", durationSec: sec, finishedAt: now, date: now, notes: notes.trim() || null });
@@ -2016,6 +2066,7 @@ export default function ActiveSession() {
   }
 
   async function handleAddPlainSet(entryId: string) {
+    markActivity();
     try {
       // Prefill from the last existing set (same weight/reps) instead of
       // 0/0 — most sets in a working set of 3+ repeat the same numbers, so
@@ -2033,6 +2084,7 @@ export default function ActiveSession() {
   async function handleDeleteSet(setId: string) {
     const ok = await confirm("Are you sure you want to delete this set?");
     if (!ok) return;
+    markActivity();
     try {
       await deleteSet(setId);
       if (id) await load(id);
@@ -2042,6 +2094,7 @@ export default function ActiveSession() {
   }
 
   async function handleToggleSetDone(entryId: string, s: SetLogDto) {
+    markActivity();
     const newDone = !s.isDone;
     if (newDone) {
       hapticSetComplete();
@@ -2159,6 +2212,7 @@ export default function ActiveSession() {
 
 // Weight/reps steppers commit a patch directly — see `SetRow` below.
   async function handleSetFieldChange(setId: string, data: Partial<Pick<SetLogDto, "weight" | "reps">>) {
+    markActivity();
     try {
       const updated = await patchSet(setId, data);
       // Same reasoning as handleToggleSetDone: a weight/rep stepper tap is
@@ -2200,6 +2254,7 @@ export default function ActiveSession() {
   // the next real working-set number rather than needing a separate "set
   // number" field.
   async function handleSelectSetType(setId: string, type: SetType) {
+    markActivity();
     const next = {
       isWarmup: type === "warmup",
       isDropset: type === "dropset",
@@ -2216,6 +2271,7 @@ export default function ActiveSession() {
   async function handleRemoveEntry(entry: EntryDto) {
     const ok = await confirm(`Are you sure you want to remove ${entry.exercise.name} from this workout?`);
     if (!ok) return;
+    markActivity();
     const isProgramSlot = resolvedDay?.slots.some((s) => s.exercise.id === entry.exerciseId) ?? false;
     try {
       if (isProgramSlot && id) {
@@ -2265,6 +2321,7 @@ export default function ActiveSession() {
     if (!id) return;
     const ok = await confirm(`Replace ${entry.exercise.name} with ${newExercise.name}? Its sets will carry over.`, "Replace");
     if (!ok) return;
+    markActivity();
     const isProgramSlot = resolvedDay?.slots.some((s) => s.exercise.id === entry.exerciseId) ?? false;
     try {
       if (isProgramSlot) {
@@ -2342,6 +2399,7 @@ export default function ActiveSession() {
 
   async function handleAddExercises(exercises: Exercise[]) {
     if (!id) return;
+    markActivity();
     try {
       // One bulk request instead of one addEntry + one addSet-per-set,
       // fully sequential — same fix `load()`'s own auto-add step already
@@ -2727,6 +2785,23 @@ export default function ActiveSession() {
           </div>
         )}
       </div>
+
+      {showInactivityReminder && (
+        <div className="flex items-center gap-2.5 rounded-2xl mx-4 p-3" style={{ background: "color-mix(in srgb, #e8b84b 14%, var(--color-neutral-900))" }}>
+          <Warning size={16} weight="bold" color="#e8b84b" className="shrink-0" />
+          <span className="flex-1 text-sm font-medium" style={{ color: "var(--color-text)" }}>
+            Still training? No update in 10 minutes
+          </span>
+          <button
+            onClick={() => setShowInactivityReminder(false)}
+            aria-label="Dismiss"
+            className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+            style={{ background: "var(--color-neutral-800)" }}
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
 
       {editingDate && (
         <SingleDatePickerModal initialDate={new Date(session.date)} onCancel={() => setEditingDate(false)} onConfirm={saveEditDate} />
@@ -3629,31 +3704,49 @@ export default function ActiveSession() {
                   <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                     Carry it forward so next week's same day starts from what you actually lifted.
                   </span>
+                  <span className="text-xs font-medium" style={{ color: "var(--color-accent)" }}>
+                    Tap any row to check or uncheck it. Only checked changes apply.
+                  </span>
                 </div>
                 <div className="flex flex-col gap-2">
-                  {psAccessoryDiffs.map((diff, i) => (
-                    <button
-                      key={diff.exerciseName + diff.setGroupKey}
-                      onClick={() =>
-                        setPsAccessoryDiffs((prev) => prev!.map((d, j) => (j === i ? { ...d, carryForward: !d.carryForward } : d)))
-                      }
-                      className="flex items-center gap-2.5 rounded-xl p-2.5 text-left"
-                      style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
-                    >
-                      <div className="flex flex-col gap-0.5 flex-1 min-w-0">
-                        <span className="text-xs font-semibold truncate">{diff.exerciseName}</span>
-                        <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
-                          {halfToKg(diff.plannedWeightHalf)}kg planned → {diff.loggedWeightKg}kg logged
-                        </span>
-                      </div>
-                      <span
-                        className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center"
-                        style={{ background: diff.carryForward ? "var(--neon)" : "var(--color-neutral-800)", color: "#0a0a0a" }}
+                  {psAccessoryDiffs.map((diff, i) => {
+                    const matchedExercise = session?.entries.find((e) => e.exercise.name === diff.exerciseName)?.exercise;
+                    return (
+                      <button
+                        key={diff.exerciseName + diff.setGroupKey}
+                        onClick={() =>
+                          setPsAccessoryDiffs((prev) => prev!.map((d, j) => (j === i ? { ...d, carryForward: !d.carryForward } : d)))
+                        }
+                        className="flex items-center gap-2.5 rounded-xl p-2.5 text-left"
+                        style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
                       >
-                        {diff.carryForward && <Check size={13} weight="bold" />}
-                      </span>
-                    </button>
-                  ))}
+                        <div className="w-9 h-9 rounded-full overflow-hidden shrink-0">
+                          <EntityImage
+                            name={diff.exerciseName}
+                            imageUrl={matchedExercise?.imageUrl}
+                            thumbPath={matchedExercise?.thumbPath}
+                            demoImageUrl={matchedExercise?.demoImageUrl}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-0.5 flex-1 min-w-0">
+                          <span className="text-xs font-semibold truncate">{diff.exerciseName}</span>
+                          <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                            {halfToKg(diff.plannedWeightHalf)}kg planned → {diff.loggedWeightKg}kg logged
+                          </span>
+                        </div>
+                        <span
+                          className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center transition-shadow duration-150"
+                          style={{
+                            background: diff.carryForward ? "var(--neon)" : "var(--color-neutral-800)",
+                            color: "#0a0a0a",
+                            boxShadow: diff.carryForward ? "0 0 0 3px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 10px var(--neon)" : "none",
+                          }}
+                        >
+                          {diff.carryForward && <Check size={13} weight="bold" />}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -3761,7 +3854,7 @@ export default function ActiveSession() {
                   }
                 />
               ))}
-              <span className="relative w-16 h-16 rounded-full flex items-center justify-center animate-gt-celebrate-badge" style={{ background: "var(--neon)" }}>
+              <span className="relative w-16 h-16 rounded-full flex items-center justify-center animate-gt-celebrate-loop" style={{ background: "var(--neon)" }}>
                 <Trophy size={30} weight="fill" color="#0a0a0a" />
                 <Sparkle size={14} weight="fill" className="absolute -top-1 -right-1" color="var(--color-accent)" />
               </span>
@@ -3872,7 +3965,10 @@ export default function ActiveSession() {
           0:00 — restTimers deliberately keeps the expired entry around (see
           the interval effect above) so this survives a navigate-away-and-
           back round trip instead of just disappearing. */}
-      {isInProgress && barOwnerId && (barIsActive || barJustEnded) && (
+      {isInProgress &&
+        barOwnerId &&
+        (barIsActive || barJustEnded) &&
+        createPortal(
         <div
           className="fixed left-0 right-0 bottom-0 z-30 px-4 pt-3 animate-gt-rise"
           style={{ background: "var(--color-surface)", borderTop: "1px solid var(--color-neutral-800)", paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
@@ -3959,7 +4055,8 @@ export default function ActiveSession() {
               </button>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {editingRestDurationFor && (

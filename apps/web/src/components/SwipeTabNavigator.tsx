@@ -34,6 +34,13 @@ export function SwipeTabNavigator() {
 
   useEffect(() => {
     const root = document.getElementById("root");
+    // Keep #root on its own compositing layer permanently instead of letting
+    // the browser create/destroy that layer each time transform toggles
+    // on/off below (see setTransform) — that create/destroy cycle, happening
+    // right as a swipe commits and the new page mounts a fresh portaled Nav
+    // (backdrop-filter, separate layer), is what caused the bottom nav to
+    // visibly glitch/collapse for an instant on a committed swipe.
+    if (root) root.style.willChange = "transform";
 
     function isExempt(target: EventTarget | null): boolean {
       let el = target instanceof Element ? target : null;
@@ -50,7 +57,10 @@ export function SwipeTabNavigator() {
     function setTransform(px: number, animate: boolean) {
       if (!root) return;
       root.style.transition = animate ? `transform ${ANIM_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)` : "none";
-      root.style.transform = px === 0 ? "" : `translateX(${px}px)`;
+      // Always a translateX(), even at rest — never clear the property
+      // entirely. Removing it would drop #root out of its own compositing
+      // layer (see willChange above) until the next swipe re-creates one.
+      root.style.transform = `translateX(${px}px)`;
     }
 
     function onTouchStart(e: TouchEvent) {
@@ -73,6 +83,12 @@ export function SwipeTabNavigator() {
         if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
         draggingRef.current = true;
       }
+      // Once this is confirmed as a horizontal tab-swipe (not before — that
+      // would also swallow normal vertical scrolling elsewhere), stop the
+      // browser from ALSO treating the rest of this same gesture as a native
+      // scroll/edge-swipe-back. Requires this listener to be non-passive
+      // (see below); passive:true (the old setup) made this a no-op.
+      e.preventDefault();
       const tabIndex = TAB_ORDER.indexOf(locationRef.current.pathname);
       // Rubber-band resistance at the first/last tab instead of a hard stop.
       const atStart = tabIndex === 0 && dx > 0;
@@ -107,7 +123,7 @@ export function SwipeTabNavigator() {
     }
 
     window.addEventListener("touchstart", onTouchStart, { passive: true });
-    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
     window.addEventListener("touchend", onTouchEnd, { passive: true });
     return () => {
       window.removeEventListener("touchstart", onTouchStart);

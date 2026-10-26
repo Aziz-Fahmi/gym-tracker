@@ -313,6 +313,26 @@ input::-webkit-inner-spin-button {
 .animate-gt-celebrate-badge {
   animation: gtCelebrateBadge 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+@keyframes gtCelebratePulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--neon) 45%, transparent);
+  }
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--neon) 0%, transparent);
+  }
+}
+/* Same entrance bounce as .animate-gt-celebrate-badge, followed by a gentle
+   glow pulse that keeps going for as long as the workout-complete screen is
+   up — the entrance alone read as "done" the instant it finished, whereas
+   this keeps the trophy feeling alive while you're looking at the summary. */
+.animate-gt-celebrate-loop {
+  animation:
+    gtCelebrateBadge 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    gtCelebratePulse 1.8s ease-in-out 0.6s infinite;
+}
 @keyframes gtConfettiBurst {
   0% {
     opacity: 1;

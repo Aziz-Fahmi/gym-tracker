@@ -43,7 +43,10 @@ export function SetRow({
   // Power Split main-lift sets only — the block's planned %TM and RPE/RIR
   // target for this specific set, read-only. Undefined/null for every other
   // exercise (accessories, custom routines, freeform) — no column shown.
-  planned?: { percent: number | null; rpeLabel: string | null; rpeStatus: RirStatus | null } | null;
+  // `plannedWeightKg` is the weight the plan's `percent` was computed for —
+  // it's what lets the %TM column re-derive the *actual* percent live as the
+  // logged weight is edited, instead of just freezing on the original target.
+  planned?: { percent: number | null; plannedWeightKg: number | null; rpeLabel: string | null; rpeStatus: RirStatus | null } | null;
 }) {
   const [kg, setKg] = useState(String(toDisplayWeight(set.weight, weightUnit)));
   const [reps, setReps] = useState(String(set.reps));
@@ -68,6 +71,15 @@ export function SetRow({
   function commitKg(value: number) {
     if (Number.isNaN(value)) return;
     onFieldChange({ weight: toStoredWeight(value, weightUnit) });
+  }
+
+  // Live %TM — recomputed from whatever weight is currently in the box, not
+  // just the plan's original target. Both sides of the ratio are in the same
+  // unit (stored kg), so no display-unit conversion is needed. E.g. a set
+  // planned at 70kg/70% shown after bumping the weight to 80kg reads 80%.
+  function livePercent(currentStoredWeight: number): number | null {
+    if (!planned?.percent || !planned.plannedWeightKg) return planned?.percent ?? null;
+    return (currentStoredWeight / planned.plannedWeightKg) * planned.percent;
   }
 
   // The +/- buttons step off the canonical stored weight (full precision),
@@ -187,7 +199,10 @@ export function SetRow({
       {planned && (
         <div className="flex items-center justify-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
           <span className="text-[16px] font-semibold truncate" style={{ fontFamily: "var(--font-display)", color: "var(--color-neutral-400)" }}>
-            {planned.percent != null ? `${Math.round(planned.percent)}%` : "—"}
+            {(() => {
+              const pct = livePercent(toStoredWeight(Number(kg), weightUnit));
+              return pct != null ? `${Math.round(pct)}%` : "—";
+            })()}
           </span>
         </div>
       )}

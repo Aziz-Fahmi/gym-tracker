@@ -631,39 +631,60 @@ function DayTable({
       .map((g) => ({ ...g, rows: hideWarmups ? g.rows.filter((r) => !r.isWarmup) : g.rows }))
       .filter((g) => g.rows.length > 0);
   }, [exercises, unit, hideWarmups, hideAccessories, hideBodybuilding]);
+  // Collapsed defaults to false (expanded) — persisted per day id, shared
+  // across every block/week since the key doesn't include either, matching
+  // how a lifter thinks of "Day 2" as the same slot block over block.
+  const [collapsed, setCollapsed] = usePersistedToggle(`gym-tracker-power-split-sheet-day-${dayId}-collapsed`, false);
   if (groups.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5 px-0.5">
+      <button onClick={() => setCollapsed((c) => !c)} className="flex items-center gap-1.5 px-0.5">
         <CalendarBlank size={14} weight="bold" color="var(--color-accent)" />
         <span className="text-sm font-semibold" style={{ color: "var(--color-accent)" }}>
           {DAY_LABELS[String(dayId)]}
         </span>
-        <ChartInfoButton
-          title="Table columns"
-          description={`What Sets, Reps, Wt, %TM and RPE mean for each row, in ${unit}.`}
-          extra={
-            <div className="flex flex-col gap-2 mt-1">
-              <FormulaPill>%TM = weight ÷ max × 100</FormulaPill>
-              <FormulaPill>RPE = 10 − RIR</FormulaPill>
-              <span className="text-[12px] leading-snug" style={{ color: "var(--color-neutral-300)" }}>
-                %TM has no training max to measure against for accessory/bodybuilding work, shown as a dash. The number in parentheses after RPE is an{" "}
-                <span className="font-semibold" style={{ color: "var(--color-accent)" }}>estimated</span> RPE, recalculated from how far the actual, plate-rounded weight sits from your max.
-              </span>
-              <div className="flex items-center gap-2.5 flex-wrap">
-                {ROLE_LEGEND.map((r) => (
-                  <span key={r.role} className="flex items-center gap-1 text-[9px]" style={{ color: "var(--color-neutral-400)" }}>
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: SPLIT_ROLE_STYLE[r.role].background }} />
-                    {r.label}
-                  </span>
-                ))}
+        <span onClick={(e) => e.stopPropagation()}>
+          <ChartInfoButton
+            title="Table columns"
+            description={`What Sets, Reps, Wt, %TM and RPE mean for each row, in ${unit}.`}
+            extra={
+              <div className="flex flex-col gap-2 mt-1">
+                <FormulaPill>%TM = weight ÷ max × 100</FormulaPill>
+                <FormulaPill>RPE = 10 − RIR</FormulaPill>
+                <span className="text-[12px] leading-snug" style={{ color: "var(--color-neutral-300)" }}>
+                  %TM has no training max to measure against for accessory/bodybuilding work, shown as a dash. The number in parentheses after RPE is an{" "}
+                  <span className="font-semibold" style={{ color: "var(--color-accent)" }}>estimated</span> RPE, recalculated from how far the actual, plate-rounded weight sits from your max.
+                </span>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  {ROLE_LEGEND.map((r) => (
+                    <span key={r.role} className="flex items-center gap-1 text-[9px]" style={{ color: "var(--color-neutral-400)" }}>
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: SPLIT_ROLE_STYLE[r.role].background }} />
+                      {r.label}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
-          }
+            }
+          />
+        </span>
+        <CaretDown
+          size={14}
+          weight="bold"
+          color="var(--color-neutral-500)"
+          className="ml-auto mr-1"
+          style={{ transform: collapsed ? "rotate(0deg)" : "rotate(180deg)", transition: "transform 0.25s ease" }}
         />
-      </div>
-      <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
+      </button>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateRows: collapsed ? "0fr" : "1fr",
+          transition: "grid-template-rows 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)",
+          overflow: "hidden",
+        }}
+      >
+      <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", minHeight: 0 }}>
         {/* Keyed on the filters: rowSpan'd exercise cells span a variable
             number of rows depending on which are hidden, and patching that
             in place (rather than a clean remount) leaves stale rowSpan
@@ -737,6 +758,7 @@ function DayTable({
             })}
           </tbody>
         </table>
+      </div>
       </div>
     </div>
   );

@@ -22,6 +22,7 @@ const NOTIFICATIONS_ENABLED = false;
 const WORKOUT_TAG = "gym-tracker-workout";
 const ACTIVITY_TAG = "gym-tracker-activity";
 const REST_END_TAG = "gym-tracker-rest-end";
+const INACTIVITY_TAG = "gym-tracker-inactivity";
 
 export type WorkoutNotificationAction = "complete" | "skip" | "skip-rest";
 
@@ -175,6 +176,24 @@ export async function showRestEndNotification(exerciseName?: string): Promise<vo
     badge: "/icon.svg",
     vibrate: [80, 60, 80],
     data: { kind: "rest-end" },
+  } as NotificationOptions);
+}
+
+// One-shot "you've gone quiet" alert — same un-gated, no-action-buttons shape
+// as showRestEndNotification, so it still reaches you if the tab is
+// backgrounded or the phone is locked when the 10-minute inactivity window
+// elapses (see the timestamp-based check in ActiveSession.tsx).
+export async function showInactivityReminderNotification(): Promise<void> {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const registration = await getRegistration();
+  if (!registration) return;
+  await registration.showNotification("Still training?", {
+    tag: INACTIVITY_TAG,
+    body: "No update in 10 minutes",
+    icon: "/icon.svg",
+    badge: "/icon.svg",
+    vibrate: [80, 60, 80],
+    data: { kind: "inactivity" },
   } as NotificationOptions);
 }
 

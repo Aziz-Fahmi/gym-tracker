@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { CloudSlash, CloudCheck } from "@phosphor-icons/react";
 import { getQueueLength, onQueueChange, flushQueue } from "../lib/offline";
 
@@ -80,7 +81,7 @@ export function OfflineSyncBadge() {
       ? "Synced"
       : `Syncing ${pending} change${pending === 1 ? "" : "s"}…`;
 
-  return (
+  return createPortal(
     <div
       className="fixed top-0 left-0 right-0 z-40 flex justify-center pointer-events-none"
       style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)" }}
@@ -96,6 +97,7 @@ export function OfflineSyncBadge() {
         {justSynced ? <CloudCheck size={14} weight="bold" /> : <CloudSlash size={14} weight="bold" />}
         {label}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

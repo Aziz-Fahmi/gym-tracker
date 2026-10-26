@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { Check, Warning } from "@phosphor-icons/react";
 
 // A quick, self-dismissing confirmation pill — for actions whose result
@@ -13,7 +14,7 @@ export function Toast({ message, onDone, tone = "success" }: { message: string; 
     return () => clearTimeout(timer);
   }, [onDone]);
 
-  return (
+  return createPortal(
     <div className="fixed bottom-[96px] inset-x-4 z-50 flex justify-center pointer-events-none">
       <div
         className="flex items-center gap-2 px-4 py-2.5 rounded-full max-w-full animate-gt-rise"
@@ -27,6 +28,7 @@ export function Toast({ message, onDone, tone = "success" }: { message: string; 
         </span>
         <span className="text-sm font-medium truncate">{message}</span>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

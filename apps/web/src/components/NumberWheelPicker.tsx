@@ -170,7 +170,6 @@ export function NumberWheelPicker({
               </span>
             )}
           </div>
-
           <div className="relative -mx-5">
             <div
               ref={scrollerRef}

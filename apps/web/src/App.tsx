@@ -7,6 +7,7 @@ import Login from "./pages/Login";
 import Onboarding from "./pages/Onboarding";
 import { FloatingWorkoutBar } from "./components/FloatingWorkoutBar";
 import { OfflineSyncBadge } from "./components/OfflineSyncBadge";
+import { DevBadge } from "./components/DevBadge";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { SwipeTabNavigator } from "./components/SwipeTabNavigator";
 import { clearWorkoutNotification, clearActivityNotification } from "./lib/workoutNotification";
@@ -130,6 +131,7 @@ export default function App() {
       <ScrollToTop />
       <SwipeTabNavigator />
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+      <DevBadge />
       <OfflineSyncBadge />
       <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--color-bg)" }} />}>
       <Routes>
