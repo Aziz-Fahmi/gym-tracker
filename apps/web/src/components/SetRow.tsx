@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Minus, Plus, Check, Trophy } from "@phosphor-icons/react";
 import { SetLogDto } from "../api";
 import { toDisplayWeight, toStoredWeight, WeightUnit } from "../lib/units";
@@ -7,7 +7,11 @@ import { NumberWheelPicker } from "./NumberWheelPicker";
 import { SwipeToDelete } from "./SwipeToDelete";
 import { RIR_COLOR } from "../lib/powerSplitDisplay";
 import type { RirStatus } from "@gym-tracker/shared";
-import { MIN_PS_COLUMN_FR, PsColumnFr, setPsColumnPair, usePsColumnFr } from "../lib/psColumnWidths";
+
+// Locked set-row column ratios (weight:reps:%TM:RPE), hand-tuned on-device
+// and reported back — see commit history for the resize-then-lock tool this
+// replaced.
+const COL_FR = { weight: 1.6, reps: 1.1, tm: 0.8, rpe: 0.5 };
 
 // One set row — label/warmup chip, weight stepper, reps stepper, done check —
 // ported from the design handoff's set row (Gym Tracker App.dc.html
@@ -23,7 +27,6 @@ export function SetRow({
   onDelete,
   readOnly = false,
   planned = null,
-  resizable = false,
 }: {
   set: SetLogDto & { label: string };
   weightUnit: WeightUnit;
@@ -41,72 +44,11 @@ export function SetRow({
   // target for this specific set, read-only. Undefined/null for every other
   // exercise (accessories, custom routines, freeform) — no column shown.
   planned?: { percent: number | null; rpeLabel: string | null; rpeStatus: RirStatus | null } | null;
-  // Temporary: render the manual column-width drag handles on this row.
-  // Only passed true for the first set of each exercise so there's one set
-  // of handles per exercise, not one per row.
-  resizable?: boolean;
 }) {
   const [kg, setKg] = useState(String(toDisplayWeight(set.weight, weightUnit)));
   const [reps, setReps] = useState(String(set.reps));
   const [typeSheetOpen, setTypeSheetOpen] = useState(false);
   const [wheelField, setWheelField] = useState<"weight" | "reps" | null>(null);
-  const fr = usePsColumnFr();
-  const weightBoxRef = useRef<HTMLDivElement>(null);
-  const repsBoxRef = useRef<HTMLDivElement>(null);
-  const tmBoxRef = useRef<HTMLDivElement>(null);
-  const rpeBoxRef = useRef<HTMLDivElement>(null);
-
-  function startColumnDrag(
-    e: React.PointerEvent,
-    leftKey: keyof PsColumnFr,
-    rightKey: keyof PsColumnFr,
-    leftEl: HTMLDivElement | null,
-    rightEl: HTMLDivElement | null,
-  ) {
-    if (!leftEl || !rightEl) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const startX = e.clientX;
-    const leftPx0 = leftEl.getBoundingClientRect().width;
-    const rightPx0 = rightEl.getBoundingClientRect().width;
-    const frSum = fr[leftKey] + fr[rightKey];
-    const pxPerFr = (leftPx0 + rightPx0) / frSum;
-    const startFrLeft = fr[leftKey];
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    const onMove = (ev: PointerEvent) => {
-      const deltaFr = (ev.clientX - startX) / pxPerFr;
-      const newLeft = Math.min(Math.max(startFrLeft + deltaFr, MIN_PS_COLUMN_FR), frSum - MIN_PS_COLUMN_FR);
-      setPsColumnPair(leftKey, rightKey, newLeft, frSum - newLeft);
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  }
-
-  function ColumnHandle({
-    leftKey,
-    rightKey,
-    leftEl,
-    rightEl,
-  }: {
-    leftKey: keyof PsColumnFr;
-    rightKey: keyof PsColumnFr;
-    leftEl: HTMLDivElement | null;
-    rightEl: HTMLDivElement | null;
-  }) {
-    return (
-      <div
-        onPointerDown={(e) => startColumnDrag(e, leftKey, rightKey, leftEl, rightEl)}
-        className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-8 flex items-center justify-center z-10"
-        style={{ touchAction: "none", cursor: "col-resize" }}
-      >
-        <div className="w-1 h-6 rounded-full" style={{ background: "var(--color-accent)" }} />
-      </div>
-    );
-  }
 
   // Re-sync local text state whenever the underlying set data actually
   // changes (e.g. after a reload) — but not on every keystroke, since these
@@ -151,8 +93,8 @@ export function SetRow({
       className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
       style={{
         gridTemplateColumns: planned
-          ? `32px minmax(0,${fr.weight}fr) minmax(0,${fr.reps}fr) minmax(0,${fr.tm}fr) minmax(0,${fr.rpe}fr) 44px`
-          : `32px minmax(0,${fr.weight}fr) minmax(0,${fr.reps}fr) 44px`,
+          ? `32px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) minmax(0,${COL_FR.tm}fr) minmax(0,${COL_FR.rpe}fr) 44px`
+          : `32px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) 44px`,
         background: set.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
       }}
     >
@@ -183,8 +125,7 @@ export function SetRow({
         />
       )}
 
-      <div ref={weightBoxRef} className="relative flex items-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
-        {resizable && <ColumnHandle leftKey="weight" rightKey="reps" leftEl={weightBoxRef.current} rightEl={repsBoxRef.current} />}
+      <div className="flex items-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
         {!readOnly && (
           <button onClick={() => stepWeight(-1)} aria-label="Less weight" className="w-5 h-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-400)" }}>
             <Minus size={12} />
@@ -211,8 +152,7 @@ export function SetRow({
         )}
       </div>
 
-      <div ref={repsBoxRef} className="relative flex items-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
-        {resizable && planned && <ColumnHandle leftKey="reps" rightKey="tm" leftEl={repsBoxRef.current} rightEl={tmBoxRef.current} />}
+      <div className="flex items-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
         {!readOnly && (
           <button onClick={() => commitReps(Math.max(0, Number(reps) - 1))} aria-label="Fewer reps" className="w-5 h-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-400)" }}>
             <Minus size={12} />
@@ -240,8 +180,7 @@ export function SetRow({
       </div>
 
       {planned && (
-        <div ref={tmBoxRef} className="relative flex items-center justify-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
-          {resizable && <ColumnHandle leftKey="tm" rightKey="rpe" leftEl={tmBoxRef.current} rightEl={rpeBoxRef.current} />}
+        <div className="flex items-center justify-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
           <span className="text-[16px] font-semibold truncate" style={{ fontFamily: "var(--font-display)", color: "var(--color-neutral-400)" }}>
             {planned.percent != null ? `${Math.round(planned.percent)}%` : "—"}
           </span>
@@ -250,7 +189,6 @@ export function SetRow({
 
       {planned && (
         <div
-          ref={rpeBoxRef}
           className="flex items-center justify-center h-12 rounded-xl"
           style={{
             background: "var(--color-neutral-900)",
