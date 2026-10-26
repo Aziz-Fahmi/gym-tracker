@@ -44,3 +44,19 @@ export function playSetCompleteSound() {
     // Audio can throw in odd embedded/WebView contexts — never block the UI.
   }
 }
+
+// Three even beeps on the same note — deliberately more insistent than the
+// set-complete ding, since this fires unattended (rest just ran out, nobody
+// tapped anything) and needs to actually get noticed over gym noise.
+export function playRestEndSound() {
+  try {
+    const ctx = getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    tone(ctx, 1046, now, 0.16, 0.22);
+    tone(ctx, 1046, now + 0.22, 0.16, 0.22);
+    tone(ctx, 1046, now + 0.44, 0.22, 0.22);
+  } catch {
+    // Audio can throw in odd embedded/WebView contexts — never block the UI.
+  }
+}

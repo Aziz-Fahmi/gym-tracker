@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Check, Timer, Trash } from "@phosphor-icons/react";
+import { Check, Trash } from "@phosphor-icons/react";
 import { ActivityLogDto, deleteActivityLog, deleteSession, listActivityLogs, listSessions, patchSet, SessionDto } from "../api";
 import { getWorkoutName } from "../lib/workoutActions";
 import { useConfirm } from "./ConfirmDialog";
@@ -274,18 +274,14 @@ export function FloatingWorkoutBar() {
               </span>
             </div>
           ) : isRestBar ? (
-            <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-1.5 pb-0.5">
-              {/* Fixed height matching the ring/check button's own size
-                  (w-10/w-12) so that trailing element can self-align to the
-                  TOP of this column and land level with "Rest 1:23"
-                  specifically, instead of the outer row centering it against
-                  the whole 2-3 line column (which drifted it downward). The
-                  trailing Skip/ring/Trash buttons all match with self-start
-                  below for the same reason — mixing self-start (ring) with
-                  default centering (Skip, Trash) was what made the ring read
-                  as floating above everything else in the row. */}
-              <div className="h-10 flex items-center gap-2">
-                <span className="text-base font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+            // Two lines instead of the old three (a "Rest 1:23" row, then a
+            // separate exercise-name row, then a separate meta row) — the
+            // name and meta now share one truncated line under the
+            // countdown, which is also what let the Skip pill go away (see
+            // the merged ring/Skip button below) without losing any info.
+            <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-400)" }}>
                   Rest
                 </span>
                 <span className="text-base font-mono tabular-nums" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
@@ -293,13 +289,10 @@ export function FloatingWorkoutBar() {
                 </span>
               </div>
               {(resting?.nextSetExerciseName ?? justEndedAction?.exerciseName ?? endedButInactive?.nextSetExerciseName) && (
-                <span className="text-sm font-semibold leading-snug truncate pl-0.5">
+                <span className="text-xs leading-snug truncate" style={{ color: "var(--color-neutral-500)" }}>
                   {resting?.nextSetExerciseName ?? justEndedAction?.exerciseName ?? endedButInactive?.nextSetExerciseName}
-                </span>
-              )}
-              {(resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta) && (
-                <span className="text-xs leading-snug pl-0.5" style={{ color: "var(--color-neutral-500)" }}>
-                  {resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta}
+                  {(resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta) &&
+                    ` · ${resting?.nextSetMeta ?? justEndedAction?.meta ?? endedButInactive?.nextSetMeta}`}
                 </span>
               )}
             </div>
@@ -344,20 +337,6 @@ export function FloatingWorkoutBar() {
               <Check size={22} weight="bold" />
             </button>
           )}
-          {resting && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSkipRest();
-              }}
-              aria-label="Skip rest"
-              title="Skip rest"
-              className="self-start shrink-0 text-[13px] font-semibold px-3.5 h-10 flex items-center rounded-full"
-              style={{ color: "var(--color-accent)", border: "1px solid var(--color-accent)" }}
-            >
-              Skip
-            </button>
-          )}
           {justEndedAction && (
             <button
               onClick={(e) => {
@@ -373,13 +352,24 @@ export function FloatingWorkoutBar() {
             </button>
           )}
           {resting && (
-            <span className="self-start relative w-10 h-10 shrink-0 rounded-full">
-              <svg viewBox="0 0 40 40" className="absolute inset-0 w-full h-full" style={{ transform: "rotate(-90deg)" }}>
-                <circle cx="20" cy="20" r="17" style={{ fill: "none", stroke: "var(--color-neutral-800)", strokeWidth: 4 }} />
+            // Merges what used to be two separate controls — a decorative
+            // progress ring and a standalone "Skip" pill — into one tappable
+            // circle, winning back the width the pill used to take.
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSkipRest();
+              }}
+              aria-label="Skip rest"
+              title="Skip rest"
+              className="self-center relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center"
+            >
+              <svg viewBox="0 0 44 44" className="absolute inset-0 w-full h-full" style={{ transform: "rotate(-90deg)" }}>
+                <circle cx="22" cy="22" r="18" style={{ fill: "none", stroke: "var(--color-neutral-800)", strokeWidth: 4 }} />
                 <circle
-                  cx="20"
-                  cy="20"
-                  r="17"
+                  cx="22"
+                  cy="22"
+                  r="18"
                   pathLength={100}
                   strokeDasharray={100}
                   strokeDashoffset={ringOffset}
@@ -387,8 +377,10 @@ export function FloatingWorkoutBar() {
                   style={{ fill: "none", stroke: "var(--color-accent)", strokeWidth: 4, transition: "stroke-dashoffset 1s linear" }}
                 />
               </svg>
-              <Timer size={15} weight="fill" color="var(--color-accent)" className="absolute inset-0 m-auto" />
-            </span>
+              <span className="text-[10px] font-bold" style={{ color: "var(--color-accent)" }}>
+                Skip
+              </span>
+            </button>
           )}
           <button
             onClick={(e) => {
@@ -396,7 +388,7 @@ export function FloatingWorkoutBar() {
               handleDiscard();
             }}
             aria-label="Discard"
-            className={`shrink-0 w-[38px] h-[38px] flex items-center justify-center rounded-full ${isRestBar ? "self-start" : ""}`}
+            className="shrink-0 w-[38px] h-[38px] flex items-center justify-center rounded-full"
             style={{ background: "var(--color-neutral-900)", color: "var(--danger)" }}
           >
             <Trash size={16} />

@@ -10,14 +10,18 @@
 // kill a backgrounded tab under aggressive battery optimization, in which case
 // only the service worker's direct-fetch fallback (see sw.js) still works.
 
-// Disabled per request — the live workout/activity notifications were
-// unwanted, not just buggy (the silent+vibrate crash happened to also
-// suppress them entirely, which is why fixing that crash made them
-// reappear). Flip back to `true` to re-enable.
+// Disabled per request — the persistent, continuously-updating live
+// workout/activity notification (set details, rest countdown, action
+// buttons) was unwanted, not just buggy (the silent+vibrate crash happened
+// to also suppress it entirely, which is why fixing that crash made it
+// reappear). Flip back to `true` to re-enable it. This does NOT gate
+// showRestEndNotification below — that's a single one-shot "rest's over"
+// alert, scoped much narrower than what got turned off here.
 const NOTIFICATIONS_ENABLED = false;
 
 const WORKOUT_TAG = "gym-tracker-workout";
 const ACTIVITY_TAG = "gym-tracker-activity";
+const REST_END_TAG = "gym-tracker-rest-end";
 
 export type WorkoutNotificationAction = "complete" | "skip" | "skip-rest";
 
@@ -41,8 +45,9 @@ export async function registerWorkoutServiceWorker(): Promise<ServiceWorkerRegis
   }
 }
 
+// Not gated by NOTIFICATIONS_ENABLED — permission is needed for the
+// rest-end alert even while the full live-notification system stays off.
 export async function requestNotificationPermission(): Promise<boolean> {
-  if (!NOTIFICATIONS_ENABLED) return false;
   if (!("Notification" in window)) return false;
   if (Notification.permission === "granted") return true;
   if (Notification.permission === "denied") return false;
@@ -151,6 +156,25 @@ export async function showActivityNotification(params: {
     silent: true, // no `vibrate` alongside `silent: true` — see showWorkoutNotification's note
     data: { kind: "activity", activityLogId: params.activityLogId },
     actions: [{ action: "complete", title: "Finish" }],
+  } as NotificationOptions);
+}
+
+// A single one-shot "rest's over" alert — not gated by NOTIFICATIONS_ENABLED
+// (see the comment on that flag), no action buttons, and left to
+// auto-dismiss rather than persisting/updating like the full live
+// notification does. This is what reaches you if you've left the app/locked
+// the phone while resting, which the in-app sound (sound.ts) can't.
+export async function showRestEndNotification(exerciseName?: string): Promise<void> {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const registration = await getRegistration();
+  if (!registration) return;
+  await registration.showNotification("Rest's over", {
+    tag: REST_END_TAG,
+    body: exerciseName ? `Back to ${exerciseName}` : "Time for your next set",
+    icon: "/icon.svg",
+    badge: "/icon.svg",
+    vibrate: [80, 60, 80],
+    data: { kind: "rest-end" },
   } as NotificationOptions);
 }
 
