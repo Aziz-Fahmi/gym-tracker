@@ -3044,7 +3044,11 @@ export default function ActiveSession() {
                 // RPE column), with the labels sitting to the right of it.
                 <div
                   className={plannedMainLiftSets ? "grid items-center gap-1 px-2.5" : "px-3.5"}
-                  style={plannedMainLiftSets ? { gridTemplateColumns: "32px minmax(0,2fr) minmax(0,1fr) 96px 44px" } : undefined}
+                  style={
+                    plannedMainLiftSets
+                      ? { gridTemplateColumns: "32px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 44px" }
+                      : undefined
+                  }
                 >
                   {plannedMainLiftSets && <span />}
                   <textarea
@@ -3064,14 +3068,14 @@ export default function ActiveSession() {
                     }}
                   />
                   {plannedMainLiftSets && (
-                    <div className="flex items-center justify-end gap-2">
-                      <span className="text-[9px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
-                        %TM
-                      </span>
-                      <span className="text-[9px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
-                        RPE
-                      </span>
-                    </div>
+                    <span className="text-[9px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
+                      %TM
+                    </span>
+                  )}
+                  {plannedMainLiftSets && (
+                    <span className="text-[9px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
+                      RPE
+                    </span>
                   )}
                   {plannedMainLiftSets && <span />}
                 </div>

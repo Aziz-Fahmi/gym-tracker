@@ -87,7 +87,9 @@ export function SetRow({
     <div
       className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
       style={{
-        gridTemplateColumns: planned ? "32px minmax(0,2fr) minmax(0,1fr) 96px 44px" : "32px minmax(0,1fr) minmax(0,1fr) 44px",
+        gridTemplateColumns: planned
+          ? "32px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 44px"
+          : "32px minmax(0,1fr) minmax(0,1fr) 44px",
         background: set.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
       }}
     >
@@ -173,18 +175,26 @@ export function SetRow({
       </div>
 
       {planned && (
-        <div className="flex items-center justify-end gap-2">
-          <span
-            className="text-sm font-semibold px-1.5 py-1 rounded-lg text-center"
-            style={{ border: "1px solid var(--color-neutral-800)", color: "var(--color-neutral-400)" }}
-          >
+        <div className="flex items-center justify-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+          <span className="text-[16px] font-semibold truncate" style={{ fontFamily: "var(--font-display)", color: "var(--color-neutral-400)" }}>
             {planned.percent != null ? `${Math.round(planned.percent)}%` : "—"}
           </span>
+        </div>
+      )}
+
+      {planned && (
+        <div
+          className="flex items-center justify-center h-12 rounded-xl"
+          style={{
+            background: "var(--color-neutral-900)",
+            boxShadow: planned.rpeStatus ? `inset 0 0 0 1px ${RIR_COLOR[planned.rpeStatus]}` : undefined,
+          }}
+        >
           <span
-            className="text-sm font-semibold px-1.5 py-1 rounded-lg text-center"
+            className="text-[16px] font-semibold truncate"
             style={{
-              border: `1px solid ${planned.rpeStatus ? RIR_COLOR[planned.rpeStatus] : "var(--color-neutral-800)"}`,
-              color: planned.rpeStatus ? RIR_COLOR[planned.rpeStatus] : "var(--color-neutral-500)",
+              fontFamily: "var(--font-display)",
+              color: planned.rpeStatus ? RIR_COLOR[planned.rpeStatus] : "var(--color-neutral-400)",
             }}
           >
             {planned.rpeLabel ?? "—"}
