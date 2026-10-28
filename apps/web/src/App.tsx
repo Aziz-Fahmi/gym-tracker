@@ -13,6 +13,7 @@ import { SwipeTabNavigator } from "./components/SwipeTabNavigator";
 import { clearWorkoutNotification, clearActivityNotification } from "./lib/workoutNotification";
 import { installGlobalTapHaptics } from "./lib/haptics";
 import { I18nProvider } from "./i18n/I18nContext";
+import { AdminGuard } from "./components/AdminGuard";
 
 // Every route below is code-split (one JS chunk per page, fetched on first
 // visit) instead of bundled into the single ~1.3MB chunk Vite was warning
@@ -52,6 +53,10 @@ const ActiveActivity = lazy(() => import("./pages/ActiveActivity"));
 const CreateRoutine = lazy(() => import("./pages/CreateRoutine"));
 const Settings = lazy(() => import("./pages/Settings"));
 const AccountSettings = lazy(() => import("./pages/AccountSettings"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const AdminUsers = lazy(() => import("./pages/AdminUsers"));
+const AdminInvites = lazy(() => import("./pages/AdminInvites"));
+const AdminAuditLog = lazy(() => import("./pages/AdminAuditLog"));
 const AdminUserDetail = lazy(() => import("./pages/AdminUserDetail"));
 const AdminExerciseDuplicates = lazy(() => import("./pages/AdminExerciseDuplicates"));
 const ThemeSettings = lazy(() => import("./pages/ThemeSettings"));
@@ -166,8 +171,54 @@ export default function App() {
         <Route path="/routines/:id/edit" element={<CreateRoutine />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/settings/account" element={<AccountSettings />} />
-        <Route path="/settings/admin/users/:id" element={<AdminUserDetail />} />
-        <Route path="/settings/admin/exercise-duplicates" element={<AdminExerciseDuplicates />} />
+        <Route
+          path="/settings/admin"
+          element={
+            <AdminGuard>
+              <AdminDashboard />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/settings/admin/users"
+          element={
+            <AdminGuard>
+              <AdminUsers />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/settings/admin/users/:id"
+          element={
+            <AdminGuard>
+              <AdminUserDetail />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/settings/admin/invites"
+          element={
+            <AdminGuard>
+              <AdminInvites />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/settings/admin/exercise-cleanup"
+          element={
+            <AdminGuard>
+              <AdminExerciseDuplicates />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/settings/admin/audit"
+          element={
+            <AdminGuard>
+              <AdminAuditLog />
+            </AdminGuard>
+          }
+        />
         <Route path="/settings/theme" element={<ThemeSettings />} />
         <Route path="/settings/data" element={<DataSettings />} />
         <Route path="/settings/about" element={<AboutSettings />} />

@@ -30,6 +30,7 @@ export function ExercisePicker({
   recentExerciseIds,
   swipeLayout = false,
   initialMuscleGroups,
+  defaultScope,
 }: {
   onAdd: (exercises: Exercise[]) => void;
   onCancel: () => void;
@@ -54,6 +55,12 @@ export function ExercisePicker({
   // replaced, instead of a blind full-library search. Only applies to
   // `single` mode (batch mode always restores from its own saved draft).
   initialMuscleGroups?: string[];
+  // Picking a couple of "showcase" exercises (e.g. Account's profile card)
+  // doesn't need the full 1300+-exercise browser dumped on screen by
+  // default — with this set, an empty search starts scoped to just
+  // favorites + `recentExerciseIds`, with a link to fall back to the full
+  // library. Typing a search always searches everything, same as normal.
+  defaultScope?: "favoritesAndRecent";
 }) {
   const navigate = useNavigate();
   const { t, tRaw } = useT();
@@ -66,6 +73,7 @@ export function ExercisePicker({
   const [error, setError] = useState<string | null>(null);
   const [muscleSheetOpen, setMuscleSheetOpen] = useState(false);
   const [equipmentSheetOpen, setEquipmentSheetOpen] = useState(false);
+  const [showAll, setShowAll] = useState(!defaultScope);
   // Every exercise ever seen across searches, keyed by id — `exercises`
   // itself gets replaced wholesale on each new search, so checking a box
   // under one query then typing a different search to find an exercise from
@@ -153,6 +161,15 @@ export function ExercisePicker({
       })()
     : filteredExercises;
 
+  // Scoped down to favorites + recent when the caller asked for it and the
+  // user hasn't typed a search or asked to see everything — falls back to
+  // the full list on its own if that subset is empty (a brand-new account
+  // with nothing favorited yet shouldn't hit a dead end).
+  const isScoped = !!defaultScope && !showAll && !query.trim();
+  const scopedExercises = isScoped ? orderedExercises.filter((e) => e.isFavorite || recentExerciseIds?.includes(e.id)) : orderedExercises;
+  const visibleExercises = isScoped && scopedExercises.length > 0 ? scopedExercises : orderedExercises;
+  const isActuallyScoped = isScoped && scopedExercises.length > 0;
+
   function renderRow(ex: Exercise) {
     const isSelected = !single && selectedIds.includes(ex.id);
     const primaryMuscle = ex.muscleGroups[0];
@@ -215,51 +232,64 @@ export function ExercisePicker({
         {query && <ClearButton onClear={() => setQuery("")} style={{ right: 10 }} />}
       </div>
 
-      <div className="flex gap-2 mb-2.5">
-        <button
-          onClick={() => setEquipmentSheetOpen(true)}
-          className="flex-1 min-w-0 h-9 px-3.5 rounded-full text-[13px] font-medium truncate"
-          style={{
-            background: selectedEquipment.length ? "var(--neon)" : "var(--color-neutral-900)",
-            color: selectedEquipment.length ? "#0a0a0a" : "var(--color-text)",
-          }}
-        >
-          {selectedEquipment.length ? selectedEquipment.map((e) => tRaw(`equipment.${e}`)).join(", ") : t("library.allEquipment")}
-        </button>
-        <button
-          onClick={() => setMuscleSheetOpen(true)}
-          className="flex-1 min-w-0 h-9 px-3.5 rounded-full text-[13px] font-medium truncate"
-          style={{
-            background: selectedMuscleGroups.length ? "var(--neon)" : "var(--color-neutral-900)",
-            color: selectedMuscleGroups.length ? "#0a0a0a" : "var(--color-text)",
-          }}
-        >
-          {selectedMuscleGroups.length ? selectedMuscleGroups.map((m) => tRaw(`muscles.${m}`)).join(", ") : t("library.allMuscleGroups")}
-        </button>
-        <button
-          onClick={toggleFavoritesOnly}
-          aria-label={t("library.favoritesOnly")}
-          title={t("library.favoritesOnly")}
-          className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center"
-          style={{
-            background: favoritesOnly ? "var(--neon)" : "var(--color-neutral-900)",
-            color: favoritesOnly ? "#0a0a0a" : "var(--color-text)",
-          }}
-        >
-          <Star size={15} weight={favoritesOnly ? "fill" : "regular"} />
-        </button>
-      </div>
+      {!defaultScope && (
+        <div className="flex gap-2 mb-2.5">
+          <button
+            onClick={() => setEquipmentSheetOpen(true)}
+            className="flex-1 min-w-0 h-9 px-3.5 rounded-full text-[13px] font-medium truncate"
+            style={{
+              background: selectedEquipment.length ? "var(--neon)" : "var(--color-neutral-900)",
+              color: selectedEquipment.length ? "#0a0a0a" : "var(--color-text)",
+            }}
+          >
+            {selectedEquipment.length ? selectedEquipment.map((e) => tRaw(`equipment.${e}`)).join(", ") : t("library.allEquipment")}
+          </button>
+          <button
+            onClick={() => setMuscleSheetOpen(true)}
+            className="flex-1 min-w-0 h-9 px-3.5 rounded-full text-[13px] font-medium truncate"
+            style={{
+              background: selectedMuscleGroups.length ? "var(--neon)" : "var(--color-neutral-900)",
+              color: selectedMuscleGroups.length ? "#0a0a0a" : "var(--color-text)",
+            }}
+          >
+            {selectedMuscleGroups.length ? selectedMuscleGroups.map((m) => tRaw(`muscles.${m}`)).join(", ") : t("library.allMuscleGroups")}
+          </button>
+          <button
+            onClick={toggleFavoritesOnly}
+            aria-label={t("library.favoritesOnly")}
+            title={t("library.favoritesOnly")}
+            className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center"
+            style={{
+              background: favoritesOnly ? "var(--neon)" : "var(--color-neutral-900)",
+              color: favoritesOnly ? "#0a0a0a" : "var(--color-text)",
+            }}
+          >
+            <Star size={15} weight={favoritesOnly ? "fill" : "regular"} />
+          </button>
+        </div>
+      )}
 
-      {orderedExercises.length === 0 ? (
+      {isActuallyScoped && (
+        <div className="flex items-center justify-between mb-2.5 px-0.5">
+          <span className="text-[12px]" style={{ color: "var(--color-neutral-500)" }}>
+            {t("library.favoritesAndRecent")}
+          </span>
+          <button onClick={() => setShowAll(true)} className="text-[12px] font-semibold" style={{ color: "var(--color-accent)" }}>
+            {t("library.browseFullLibrary")}
+          </button>
+        </div>
+      )}
+
+      {visibleExercises.length === 0 ? (
         <p className="text-sm px-2.5 py-2 mb-2.5" style={{ color: "var(--color-neutral-500)" }}>
           {t("library.noExercisesFoundShort")}
         </p>
       ) : swipeLayout ? (
         <div className="mb-2.5">
-          <SwipeBlocks items={orderedExercises} blockSize={3} renderItem={(ex) => renderRow(ex)} />
+          <SwipeBlocks items={visibleExercises} blockSize={3} renderItem={(ex) => renderRow(ex)} />
         </div>
       ) : (
-        <div className="flex flex-col gap-1.5 max-h-[65vh] overflow-y-auto mb-2.5">{orderedExercises.map((ex) => renderRow(ex))}</div>
+        <div className="flex flex-col gap-1.5 max-h-[65vh] overflow-y-auto mb-2.5">{visibleExercises.map((ex) => renderRow(ex))}</div>
       )}
 
       <div className="flex gap-2">

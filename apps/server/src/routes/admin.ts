@@ -314,6 +314,24 @@ adminRouter.get(
   })
 );
 
+// GET /api/admin/audit — every admin edit across every account, newest
+// first, for the dashboard's audit log (the per-user one above only shows a
+// single account's history; this is the global feed).
+adminRouter.get(
+  "/audit",
+  asyncHandler(async (_req, res) => {
+    const logs = await prisma.adminAuditLog.findMany({
+      include: {
+        admin: { select: { id: true, handle: true, name: true, email: true } },
+        target: { select: { id: true, handle: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+    res.json(logs);
+  })
+);
+
 // Shared by the duplicates review and the marked-for-removal review below:
 // how many times each of these exercise ids is actually referenced anywhere
 // a hard delete would break — favorites, training maxes, program slots/sets,

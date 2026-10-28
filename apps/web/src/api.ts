@@ -1352,6 +1352,37 @@ export interface ExerciseDuplicateClusterDto {
 }
 export const getExerciseDuplicates = () => request<ExerciseDuplicateClusterDto[]>("/admin/exercise-duplicates");
 
+export interface MarkedExerciseDto {
+  id: string;
+  name: string;
+  category: string;
+  equipment: string | null;
+  imageUrl: string | null;
+  thumbPath: string | null;
+  demoImageUrl: string | null;
+  isCustom: boolean;
+  usageCount: number;
+}
+export const getMarkedExercises = () => request<MarkedExerciseDto[]>("/admin/marked-exercises");
+export const deleteUnusedMarkedExercises = () =>
+  request<{ deleted: Array<{ id: string; name: string }>; keptInUse: Array<{ id: string; name: string; usageCount: number }> }>(
+    "/admin/marked-exercises/delete-unused",
+    { method: "POST" }
+  );
+
+// Global admin-edit feed (every account, not just one) — backs the
+// dashboard's Audit Log card.
+export interface AdminAuditEntryDto {
+  id: string;
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+  createdAt: string;
+  admin: { id: string; handle: string | null; name: string | null; email: string };
+  target: { id: string; handle: string | null; name: string | null; email: string };
+}
+export const getAdminAuditFeed = () => request<AdminAuditEntryDto[]>("/admin/audit");
+
 // ---- 4-Day Powerlifting Split ----
 // Types mirror packages/shared/src/powerSplit/types.ts — not re-imported from
 // there because the server's toClientBlock() response shape (plain JSON,
