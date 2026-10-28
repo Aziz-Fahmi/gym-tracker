@@ -27,6 +27,7 @@ import {
   removePowerSplitWeek,
   getPowerSplitBlock,
 } from "../api";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 // Block-level home screen, reached by tapping a block anywhere in the app —
 // lists every week (1..N, deload last), lets you add/remove an extension
@@ -36,6 +37,7 @@ import {
 export default function PowerSplitWeeksPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const [block, setBlock] = useState<PsBlock | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -151,7 +153,10 @@ export default function PowerSplitWeeksPage() {
   const isClosed = !!block.closedAt;
 
   return (
-    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div
+      className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4 animate-gt-page`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
       <Nav />
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" to="/workout/power-split" />

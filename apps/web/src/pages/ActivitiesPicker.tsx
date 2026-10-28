@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { Camera, Plus, X, MagnifyingGlass, PencilSimple, PersonSimpleRun, Star, Trash } from "@phosphor-icons/react";
 import {
   ActivityDto,
@@ -207,6 +208,7 @@ function ActivityFormCard({
 
 export default function ActivitiesPicker() {
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const { t } = useT();
   const { confirm, dialog } = useConfirm();
   const [activities, setActivities] = useState<ActivityDto[]>([]);
@@ -299,7 +301,7 @@ export default function ActivitiesPicker() {
   }
 
   return (
-    <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="sticky top-0 z-20 flex items-center gap-3 px-4 pt-3 pb-2" style={{ background: "var(--color-bg)" }}>
         <BackButton variant="plain" />

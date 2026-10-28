@@ -12,6 +12,7 @@ import { dayKey } from "../components/RangeCalendar";
 import { DateRangeFilterCard } from "../components/DateRangeFilterCard";
 import { getWeeklyGoal, shouldShowGoalNudge, startOfWeek } from "../lib/weeklyGoal";
 import { consumeReturnScroll } from "../lib/returnScroll";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 const FEED_SCOPE_KEY = "gt-home-feed-scope";
@@ -23,6 +24,7 @@ const FEED_SCOPE_KEY = "gt-home-feed-scope";
 // settings gear — only Profile keeps the gear now).
 export default function Home() {
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const { t, tRaw } = useT();
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -135,7 +137,7 @@ export default function Home() {
   }).length;
 
   return (
-    <div className="min-h-screen pb-28 max-w-lg mx-auto" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div
         className="sticky top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[30px] pb-3 min-h-11"

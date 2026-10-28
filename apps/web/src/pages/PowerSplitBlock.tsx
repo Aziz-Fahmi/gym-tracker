@@ -36,6 +36,7 @@ import {
   undoPowerSplit,
 } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 const DISPLAY_COLLAPSED_KEY = "gym-tracker-power-split-dayview-display-collapsed";
@@ -49,6 +50,7 @@ interface EditTarget {
 export default function PowerSplitBlockPage() {
   const { id, weekNumber: weekNumberParam } = useParams<{ id: string; weekNumber: string }>();
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const location = useLocation();
   // Arriving here from the Sheet view's switcher (or from the week-complete
   // celebration moving on to the next week) skips the page's own entrance
@@ -214,7 +216,10 @@ export default function PowerSplitBlockPage() {
   const isClosed = !!block.closedAt;
 
   return (
-    <div className={`min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4${skipEntrance ? "" : " animate-gt-page"}`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div
+      className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4${skipEntrance ? "" : " animate-gt-page"}`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
       <Nav />
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" to={`/workout/power-split/${blockId}`} />

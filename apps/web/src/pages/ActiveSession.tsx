@@ -2690,9 +2690,14 @@ export default function ActiveSession() {
     : baseSortedEntries;
   // "Done" means every set on that exercise is checked off — same bar for
   // the whole workout, not per-exercise, so it reads as one clean "how far
-  // through this workout am I" signal.
-  const totalSetProgressCount = sortedEntries.reduce((sum, e) => sum + e.sets.length, 0);
-  const doneSetProgressCount = sortedEntries.reduce((sum, e) => sum + e.sets.filter((s) => s.isDone).length, 0);
+  // through this workout am I" signal. Freeform activities attached to this
+  // session (e.g. a Cycling log added alongside the lifting) count as one
+  // unit each too — a session with 20 sets and 1 activity previously showed
+  // "100%" the moment the sets were done even if that activity was still
+  // sitting unlogged, which read as finished when it wasn't.
+  const totalSetProgressCount = sortedEntries.reduce((sum, e) => sum + e.sets.length, 0) + session.activityLogs.length;
+  const doneSetProgressCount =
+    sortedEntries.reduce((sum, e) => sum + e.sets.filter((s) => s.isDone).length, 0) + session.activityLogs.filter((l) => l.status === "completed").length;
   const workoutProgress = totalSetProgressCount > 0 ? doneSetProgressCount / totalSetProgressCount : 0;
   const workoutFullyDone = totalSetProgressCount > 0 && doneSetProgressCount === totalSetProgressCount;
 
@@ -3225,12 +3230,12 @@ export default function ActiveSession() {
                     }}
                   />
                   {plannedMainLiftSets && (
-                    <span className="text-[9px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
+                    <span className="text-[13px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
                       %TM
                     </span>
                   )}
                   {plannedMainLiftSets && (
-                    <span className="text-[9px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
+                    <span className="text-[13px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
                       RPE
                     </span>
                   )}

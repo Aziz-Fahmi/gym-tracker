@@ -7,6 +7,7 @@ import { Nav } from "../components/Nav";
 import { EntityImage } from "../components/EntityImage";
 import { createCustomProgram, CustomRoutineDay, getExercises } from "../api";
 import { EXPLORE_EQUIPMENT_OPTIONS, EXPLORE_GOAL_OPTIONS, EXPLORE_LEVEL_OPTIONS, ExploreProgram, getExploreProgram } from "../data/explorePrograms";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 // Explore's exercise names are catalog text, not real Exercise rows — resolve
 // each one against the library (case-insensitive exact match first, then the
@@ -39,6 +40,7 @@ function parseTargetReps(reps: string): number {
 export default function ExploreProgramDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const program = id ? getExploreProgram(id) : undefined;
   const [resolved, setResolved] = useState<Map<string, Exercise>>(new Map());
   const [saving, setSaving] = useState(false);
@@ -114,7 +116,7 @@ export default function ExploreProgramDetail() {
   }
 
   return (
-    <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-5" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-5`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="sticky top-0 z-20 flex items-center gap-3 px-4 pt-3 pb-2" style={{ background: "var(--color-bg)" }}>
         <BackButton variant="plain" />

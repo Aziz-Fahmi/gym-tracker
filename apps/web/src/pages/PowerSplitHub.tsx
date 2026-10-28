@@ -12,6 +12,7 @@ import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/
 import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
 import { DAY_FOCUS, getPersistedDay, getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
 import { safeSetItem } from "../lib/safeStorage";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 const DAY_LABEL: Record<number, string> = { 1: "Day 1", 2: "Day 2", 3: "Day 3", 4: "Day 4" };
 
@@ -62,6 +63,7 @@ interface PrefillMaxes {
 export default function PowerSplitHub() {
   const navigate = useNavigate();
   const location = useLocation();
+  const hasFloatingBar = useActiveWorkoutBar();
   const prefill = (location.state as { prefillMaxes?: PrefillMaxes } | null)?.prefillMaxes ?? null;
   const prefillOverrides = (location.state as { prefillOverrides?: PsOverride[] } | null)?.prefillOverrides ?? null;
 
@@ -131,7 +133,10 @@ export default function PowerSplitHub() {
   const currentDay = openBlockDetail ? getPersistedDay(openBlockDetail.id) ?? 1 : null;
 
   return (
-    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div
+      className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-5 animate-gt-page`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
       <Nav />
       <div className="flex items-center gap-3 pt-3">
         <BackButton variant="plain" />

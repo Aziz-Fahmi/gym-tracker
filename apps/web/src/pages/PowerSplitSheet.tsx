@@ -26,6 +26,7 @@ import { Nav } from "../components/Nav";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
 import { deletePowerSplitBlock, getPowerSplitBlock, listSessions, PsBlock, PsDayId, PsExerciseBlock } from "../api";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 
@@ -109,6 +110,7 @@ export default function PowerSplitSheet() {
   const { id, weekNumber: weekNumberParam } = useParams<{ id: string; weekNumber: string }>();
   const location = useLocation();
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const weekNumber = weekNumberParam ? Number(weekNumberParam) : null;
   // Arriving here from Day view's switcher skips the page's own entrance
   // fade (it starts at opacity 0) — without this, every tap between Day
@@ -216,7 +218,10 @@ export default function PowerSplitSheet() {
   });
 
   return (
-    <div className={`min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-5${skipEntrance ? "" : " animate-gt-page"}`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div
+      className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-5${skipEntrance ? "" : " animate-gt-page"}`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
       <Nav />
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" to={`/workout/power-split/${id}`} />

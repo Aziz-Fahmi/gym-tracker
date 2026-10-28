@@ -24,6 +24,7 @@ import { MUSCLE_GROUPS, EQUIPMENT_OPTIONS } from "../lib/exerciseOptions";
 import { useExerciseFilters } from "../lib/useExerciseFilters";
 import { EquipmentFilterSheet } from "../components/EquipmentFilterSheet";
 import { saveReturnScroll, consumeReturnScroll, hasPendingReturnScroll } from "../lib/returnScroll";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 interface ExerciseForm {
@@ -201,6 +202,7 @@ function ExerciseFormCard({
 
 export default function ExerciseLibraryPage() {
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const { t, tRaw } = useT();
   const [searchParams] = useSearchParams();
   const { confirm, dialog } = useConfirm();
@@ -405,7 +407,7 @@ export default function ExerciseLibraryPage() {
   const activeList = activeMuscle ? allForMuscle(activeMuscle) : [];
 
   return (
-    <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-4 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4 animate-gt-page`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       {/* Title row + search/filter/favorites row now stick together as one
           unit — two separate `sticky top-0` siblings would both pin to the

@@ -4,6 +4,7 @@ import { Barbell, Check, Copy } from "@phosphor-icons/react";
 import { duplicateProgram, getProgram, ProgramDetail } from "../api";
 import { BackButton } from "../components/BackButton";
 import { EntityImage } from "../components/EntityImage";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 // Read-only "what's actually in this routine" view, opened by tapping a
 // routine in someone's public profile (PublicProfile.tsx) — previously
@@ -14,6 +15,7 @@ import { EntityImage } from "../components/EntityImage";
 export default function PublicRoutineDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const [program, setProgram] = useState<ProgramDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
@@ -40,7 +42,7 @@ export default function PublicRoutineDetail() {
   }
 
   return (
-    <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-5" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-5`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <div className="flex items-center gap-3 px-4 pt-3">
         <BackButton variant="plain" />
         <div className="text-[20px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>

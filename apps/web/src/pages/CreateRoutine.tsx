@@ -13,6 +13,7 @@ import { SwipeToDelete } from "../components/SwipeToDelete";
 import { getActivityIcon } from "../lib/activityIcons";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { ClearButton } from "../components/ClearButton";
 import { toDisplayWeight, toStoredWeight, useUserUnits, WeightUnit } from "../lib/units";
 import { sortWarmupFirst } from "../lib/sets";
@@ -297,6 +298,7 @@ function RoutineSetRow({
 
 export default function CreateRoutine() {
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const location = useLocation();
   const { confirm, dialog } = useConfirm();
   const { weightUnit } = useUserUnits();
@@ -754,7 +756,7 @@ export default function CreateRoutine() {
   }
 
   return (
-    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <div className="flex items-center gap-3 pt-3">
         <BackButton variant="plain" />
         <div className="relative flex items-center gap-1.5">

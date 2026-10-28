@@ -6,6 +6,7 @@ import { getActivities, getExercises } from "../api";
 import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
 import { usePremiumStatus } from "../lib/premium";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 // Shared target height for every nav card on this page (Start Workout, Plan
@@ -28,6 +29,7 @@ function formatLibraryCount(n: number): string {
 // handoff's `rt.workout` (Gym Tracker App.dc.html ~L88-109).
 export default function WorkoutHub() {
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const { t } = useT();
   const { isPremium } = usePremiumStatus();
   const [counts, setCounts] = useState({ activities: 0, library: 0 });
@@ -42,7 +44,7 @@ export default function WorkoutHub() {
   }, []);
 
   return (
-    <div className="min-h-screen pb-28 max-w-lg mx-auto" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="sticky top-0 z-20 flex items-center px-4 pt-[18px] pb-3 min-h-11 mb-2" style={{ background: "var(--color-bg)" }}>
         <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>

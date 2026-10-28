@@ -13,6 +13,7 @@ import { SwipeBlocks } from "../components/SwipeBlocks";
 import { getMuscleCoverExercise } from "../lib/muscleCover";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { useMuscleRecoveryInfo } from "../lib/useMuscleRecovery";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 interface PlanItem {
@@ -83,6 +84,7 @@ function seededShuffle<T>(arr: T[], seed: number): T[] {
 export default function WorkoutBuilderPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const hasFloatingBar = useActiveWorkoutBar();
   const { t, tRaw } = useT();
   const { info } = useMuscleRecoveryInfo();
   const [library, setLibrary] = useState<Exercise[]>([]);
@@ -496,7 +498,10 @@ export default function WorkoutBuilderPage() {
   }
 
   return (
-    <div className={`min-h-screen max-w-lg mx-auto flex flex-col gap-3.5 p-4 ${mode === "plan" ? "pb-28" : "pb-10"}`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div
+      className={`min-h-screen max-w-lg mx-auto flex flex-col gap-3.5 p-4 ${mode === "plan" ? (hasFloatingBar ? "pb-[184px]" : "pb-28") : "pb-10"}`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
       <div className="flex items-center gap-3">
         <button onClick={close} aria-label={t("builder.close")} className="w-11 h-11 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-surface)" }}>
           <ArrowLeft size={18} />

@@ -10,6 +10,7 @@ import { EmptyState } from "../components/FeedSection";
 import { EntityImage } from "../components/EntityImage";
 import { formatCompactWeight, toDisplayWeight, useUserUnits } from "../lib/units";
 import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 const WIDTH = 360;
@@ -53,6 +54,7 @@ function buildChartYTicks(lo: number, hi: number): number[] {
 export default function ExerciseDetail() {
   const { exerciseId } = useParams<{ exerciseId: string }>();
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const { weightUnit } = useUserUnits();
   const { language } = useT();
   const [exercise, setExercise] = useState<Exercise | null>(null);
@@ -178,7 +180,10 @@ export default function ExerciseDetail() {
   }
 
   return (
-    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4 animate-gt-page" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div
+      className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4 animate-gt-page`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
       <Nav />
       <BackButton variant="plain" />
 

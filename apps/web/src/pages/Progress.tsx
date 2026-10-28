@@ -23,6 +23,7 @@ import { WorkoutFrequencyChart } from "../components/WorkoutFrequencyChart";
 import { SwipeBlocks } from "../components/SwipeBlocks";
 import { useUserUnits } from "../lib/units";
 import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 // Persisted so that tapping into an exercise's detail page from Top Movers
@@ -61,6 +62,7 @@ interface PrTimelineRow {
 
 export default function Progress() {
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const { t } = useT();
   const { weightUnit } = useUserUnits();
   const [sessions, setSessions] = useState<SessionDto[]>([]);
@@ -187,7 +189,7 @@ export default function Progress() {
   }
 
   return (
-    <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       {/* The date filter sticks right under the title once a range is
           actually picked, so it stays reachable (and visibly active) while

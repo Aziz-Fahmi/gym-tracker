@@ -14,6 +14,7 @@ import { createSession, getExercises, getPowerSplitBlock, listPowerSplitBlocks, 
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
 import { getPersistedWeek } from "../lib/powerSplitDisplay";
 import { consumeReturnScroll } from "../lib/returnScroll";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 const DAY_LABELS: Record<PsDayId, string> = { 1: "Day 1", 2: "Day 2", 3: "Day 3", 4: "Day 4" };
@@ -34,6 +35,7 @@ function resolveCurrentWeek(block: PsBlock): PsWeek {
 
 export default function StartWorkout() {
   const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
   const { t } = useT();
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
@@ -155,7 +157,7 @@ export default function StartWorkout() {
   }
 
   return (
-    <div className="min-h-screen pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <Nav />
       <div className="sticky top-0 z-20 flex items-center gap-3 px-4 pt-3 pb-2" style={{ background: "var(--color-bg)" }}>
         <BackButton variant="plain" />
