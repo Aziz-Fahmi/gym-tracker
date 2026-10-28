@@ -1,8 +1,18 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowCounterClockwise, ArrowLeft, Check } from "@phosphor-icons/react";
 
 const MIN_BOX = 60;
+// A modern phone camera photo decodes at 12-48MP — handing that straight to
+// an <img> (then rotating/compositing it as the user drags) is what actually
+// caused the couple-second freeze right as this screen opened, on every
+// photo, not just big ones (an earlier attempt at this fix targeted the
+// box-shadow mask instead, which turned out not to be the real cost).
+// createImageBitmap's resize options let the browser decode scaled-down
+// directly from the source container (dimensions are cheap to read from a
+// JPEG/PNG header) instead of fully decoding at native resolution first —
+// the standard fix for "picking a photo is laggy" on mobile.
+const WORKING_MAX_DIM = 1600;
 
 type Corner = "nw" | "ne" | "sw" | "se";
 type Drag = { kind: "move"; startX: number; startY: number; startLeft: number; startTop: number } | { kind: "resize"; corner: Corner; anchorX: number; anchorY: number };
@@ -31,7 +41,38 @@ export function ImageCropper({
   const [imgSize, setImgSize] = useState<{ w: number; h: number } | null>(null);
   const [rotation, setRotation] = useState(0); // 0 | 90 | 180 | 270
   const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [workingSrc, setWorkingSrc] = useState<string | null>(null);
   const dragRef = useRef<Drag | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setWorkingSrc(null);
+    (async () => {
+      try {
+        const blob = await (await fetch(src)).blob();
+        const bitmap = await createImageBitmap(blob, { resizeWidth: WORKING_MAX_DIM, resizeQuality: "medium" });
+        if (cancelled) return;
+        const canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext("2d");
+        bitmap.close();
+        if (!ctx) {
+          setWorkingSrc(src);
+          return;
+        }
+        ctx.drawImage(bitmap, 0, 0);
+        setWorkingSrc(canvas.toDataURL("image/jpeg", 0.92));
+      } catch {
+        // createImageBitmap/fetch unsupported or failed — fall back to the
+        // original source rather than leaving the cropper stuck loading.
+        if (!cancelled) setWorkingSrc(src);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -208,10 +249,15 @@ export function ImageCropper({
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
           >
+            {!workingSrc && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <span className="w-8 h-8 rounded-full animate-spin" style={{ border: "3px solid var(--color-neutral-700)", borderTopColor: "var(--color-accent)" }} />
+              </div>
+            )}
             {/* eslint-disable-next-line jsx-a11y/alt-text */}
             <img
               ref={imgRef}
-              src={src}
+              src={workingSrc ?? undefined}
               onLoad={handleImgLoad}
               draggable={false}
               className="absolute pointer-events-none"
