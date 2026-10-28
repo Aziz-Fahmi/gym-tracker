@@ -431,6 +431,33 @@ export default function Profile() {
 
   const weekStart = startOfWeek(new Date());
 
+  // Most recent date with an actual photo/video, across both sessions and
+  // activity logs — same media criteria GallerySection itself uses. Lets the
+  // gallery default to the week that actually has something instead of
+  // always "this week", which showed a misleading "No matches" the moment
+  // this week happened to be empty even though older photos exist.
+  const mostRecentMediaDate = useMemo(() => {
+    let latest: Date | null = null;
+    for (const s of sessions) {
+      if (s.status === "completed" && s.mediaUrl) {
+        const d = new Date(s.date);
+        if (!latest || d > latest) latest = d;
+      }
+    }
+    for (const l of activityLogs) {
+      if (l.status === "completed" && l.media && l.media.length > 0) {
+        const d = new Date(l.date);
+        if (!latest || d > latest) latest = d;
+      }
+    }
+    return latest;
+  }, [sessions, activityLogs]);
+  const galleryDefaultWeekStart = mostRecentMediaDate && mostRecentMediaDate < weekStart ? startOfWeek(mostRecentMediaDate) : weekStart;
+  const galleryDefaultWeekEnd =
+    mostRecentMediaDate && mostRecentMediaDate < weekStart
+      ? new Date(galleryDefaultWeekStart.getFullYear(), galleryDefaultWeekStart.getMonth(), galleryDefaultWeekStart.getDate() + 6)
+      : new Date();
+
   // Default to just the current week — an explicit date-range pick from the
   // calendar above always wins over that default (the user went out of their
   // way to ask for a specific range, so narrowing it further to "this week"
@@ -671,17 +698,23 @@ export default function Profile() {
           unmountOnClose
           onOpen={galleryScroll.scrollIntoView}
         >
-          {/* Defaults to this week's photos only — opening the section used
-              to decode every photo/video you've ever logged in one go, which
-              was the other big chunk of the reported lag (on top of the
-              `sessions` memoization above). An explicit page-level date
-              filter (from the Calendar above) still wins over this default. */}
+          {/* Defaults to one week of photos, not this week specifically —
+              opening the section used to decode every photo/video you've
+              ever logged in one go, which was the other big chunk of the
+              reported lag (on top of the `sessions` memoization above). If
+              this week has nothing, the default falls back to the most
+              recent week that actually has a photo/video (mostRecentMediaDate
+              above) instead of showing a misleading "No matches" against an
+              empty current week; truly having zero media anywhere falls
+              through to rangeStart null, which renders the real "No photos
+              yet" empty state. An explicit page-level date filter (from the
+              Calendar above) still wins over all of this. */}
           <GallerySection
             sessions={sessions}
             query=""
             muscles={[]}
-            rangeStart={rangeStart ?? (galleryShowAll ? null : dayKey(weekStart))}
-            rangeEnd={rangeStart != null ? rangeEnd : galleryShowAll ? null : dayKey(new Date())}
+            rangeStart={rangeStart ?? (galleryShowAll ? null : mostRecentMediaDate ? dayKey(galleryDefaultWeekStart) : null)}
+            rangeEnd={rangeStart != null ? rangeEnd : galleryShowAll ? null : mostRecentMediaDate ? dayKey(galleryDefaultWeekEnd) : null}
           />
           {rangeStart == null && !galleryShowAll && (
             <button

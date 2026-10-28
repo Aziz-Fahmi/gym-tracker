@@ -324,8 +324,22 @@ export function FloatingWorkoutBar() {
     const ok = await confirm(`Are you sure you want to discard "${name}"? This can't be undone.`);
     if (!ok) return;
     try {
-      if (active.kind === "session") await deleteSession(active.session.id);
-      else await deleteActivityLog(active.log.id);
+      // Cancel every pending rest-end push for this session first — without
+      // this, discarding mid-rest still left the "rest's over" alert queued
+      // server-side for a workout that no longer exists, so it reached the
+      // phone anyway.
+      if (active.kind === "session") {
+        try {
+          const raw = sessionStorage.getItem(`gym-tracker-rest-timers-${active.session.id}`);
+          const timers: Record<string, unknown> = raw ? JSON.parse(raw) : {};
+          Object.keys(timers).forEach((ownerId) => cancelRestEndPush(ownerId));
+        } catch {
+          // best-effort — a missed cancel here isn't worth blocking the discard
+        }
+        await deleteSession(active.session.id);
+      } else {
+        await deleteActivityLog(active.log.id);
+      }
       setActive(null);
     } catch {
       // swallow — the bar will simply re-check and reappear on next navigation

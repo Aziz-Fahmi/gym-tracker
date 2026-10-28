@@ -2640,6 +2640,10 @@ export default function ActiveSession() {
     const ok = await confirm("Are you sure you want to discard this workout? This can't be undone.");
     if (!ok) return;
     try {
+      // Same cancellation finishing a workout already does (see commitFinish)
+      // — without it, a discard mid-rest still left that rest's push alert
+      // queued for a workout that's about to stop existing.
+      Object.keys(restTimers).forEach((ownerId) => cancelRestEndPush(ownerId));
       await deleteSession(id);
       clearWorkoutNotification();
       try {

@@ -226,18 +226,30 @@ export function ImageCropper({
             />
 
             {box && (
-              <div
-                onPointerDown={handleBoxPointerDown}
-                className="absolute cursor-move"
-                style={{
-                  left: box.left,
-                  top: box.top,
-                  width: box.width,
-                  height: box.height,
-                  boxShadow: "0 0 0 9999px rgba(0,0,0,.6)",
-                  border: "1.5px solid #fff",
-                }}
-              >
+              <>
+                {/* Four plain rectangles dim everything outside the box —
+                    the usual `box-shadow: 0 0 0 9999px` one-liner for this
+                    mask effect is cheap on desktop but noticeably expensive
+                    to rasterize on mobile GPUs (a shadow spread many times
+                    the viewport), which is what caused the couple-second
+                    freeze right as this screen opened, independent of photo
+                    size. Plain solid-color divs cost nothing to paint. */}
+                <div className="absolute pointer-events-none" style={{ left: 0, top: 0, right: 0, height: box.top, background: "rgba(0,0,0,.6)" }} />
+                <div className="absolute pointer-events-none" style={{ left: 0, bottom: 0, right: 0, top: box.top + box.height, background: "rgba(0,0,0,.6)" }} />
+                <div className="absolute pointer-events-none" style={{ left: 0, top: box.top, width: box.left, height: box.height, background: "rgba(0,0,0,.6)" }} />
+                <div className="absolute pointer-events-none" style={{ left: box.left + box.width, top: box.top, right: 0, height: box.height, background: "rgba(0,0,0,.6)" }} />
+
+                <div
+                  onPointerDown={handleBoxPointerDown}
+                  className="absolute cursor-move"
+                  style={{
+                    left: box.left,
+                    top: box.top,
+                    width: box.width,
+                    height: box.height,
+                    border: "1.5px solid #fff",
+                  }}
+                >
                 {/* Rule-of-thirds guide lines — a familiar cue from every
                     social-media crop tool that this region is adjustable. */}
                 <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none" style={{ opacity: 0.5 }}>
@@ -264,7 +276,8 @@ export function ImageCropper({
                     <div className="rounded-full" style={{ width: 14, height: 14, background: "#fff", boxShadow: "0 0 0 2px rgba(0,0,0,.4)" }} />
                   </div>
                 ))}
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>
