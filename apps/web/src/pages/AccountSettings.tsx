@@ -27,7 +27,7 @@ import {
 } from "../api";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
-import { compressImageFile } from "../lib/imageCompress";
+import { ImageCropper } from "../components/ImageCropper";
 import { clearCachedResponse } from "../lib/offline";
 import { formatDateEU } from "../lib/dateFormat";
 import { toDisplayWeight, toStoredWeight, useUserUnits } from "../lib/units";
@@ -87,6 +87,7 @@ export default function AccountSettings() {
   const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
   const [latestWeightKg, setLatestWeightKg] = useState<number | null>(null);
   const [weightInput, setWeightInput] = useState("");
   const [exercises, setExercises] = useState<Exercise[]>([]);
@@ -281,18 +282,25 @@ export default function AccountSettings() {
     setEditing(true);
   }
 
-  async function handlePictureChange(file: File | undefined) {
-    if (!file || !form) return;
-    try {
-      // Downscaled here, at upload time — an avatar only ever renders at a
-      // small size (96px here, smaller everywhere else it's used), but an
-      // unprocessed phone photo saved as-is made it the single slowest
-      // thing to load on the profile page, every time, forever.
-      const dataUrl = await compressImageFile(file, { maxDimension: 480, quality: 0.85 });
-      setForm({ ...form, pictureUrl: dataUrl });
-    } catch (e) {
-      setError((e as Error).message);
-    }
+  function handlePictureChange(file: File | undefined) {
+    if (!file) return;
+    // Crop first (same tool bodyweight/progress photos already use) so a
+    // phone photo's arbitrary rectangle gets trimmed to the square the
+    // circular avatar actually displays, instead of a center-crop the user
+    // never chose. ImageCropper's own canvas export (900x900) is already a
+    // sane avatar size — no separate compress pass needed on top of it.
+    setCropSrc(URL.createObjectURL(file));
+  }
+
+  function handleCropDone(dataUrl: string) {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    setCropSrc(null);
+    setForm((f) => (f ? { ...f, pictureUrl: dataUrl } : f));
+  }
+
+  function handleCropCancel() {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    setCropSrc(null);
   }
 
   async function handleSave() {
@@ -1069,6 +1077,7 @@ export default function AccountSettings() {
         </div>
       )}
 
+      {cropSrc && <ImageCropper src={cropSrc} aspect={1} onDone={handleCropDone} onCancel={handleCropCancel} />}
     </div>
   );
 }

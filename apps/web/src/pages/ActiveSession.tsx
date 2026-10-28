@@ -2811,13 +2811,16 @@ export default function ActiveSession() {
           is a completed workout being edited after the fact (name/date/sets),
           and every field already auto-saves on change, so this button mainly
           exists as a confident "you're done" affordance that's hard to miss. */}
-      {!readOnly && !isInProgress && (
-        <div className="fixed bottom-6 inset-x-9 z-40 max-w-lg mx-auto">
-          <button onClick={() => navigate(-1)} className="btn-primary w-full h-12 text-sm" style={{ boxShadow: "var(--shadow-md)" }}>
-            Save
-          </button>
-        </div>
-      )}
+      {!readOnly &&
+        !isInProgress &&
+        createPortal(
+          <div className="fixed bottom-6 inset-x-9 z-40 max-w-lg mx-auto">
+            <button onClick={() => navigate(-1)} className="btn-primary w-full h-12 text-sm" style={{ boxShadow: "var(--shadow-md)" }}>
+              Save
+            </button>
+          </div>,
+          document.body
+        )}
 
       {error && (
         <p className="text-sm px-4" style={{ color: "var(--danger)" }}>
@@ -3669,10 +3672,11 @@ export default function ActiveSession() {
         />
       )}
 
-      {showFinishReview && (
+      {showFinishReview &&
+        createPortal(
         <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }} onClick={() => setShowFinishReview(false)}>
           <div
-            className="w-full rounded-[28px] p-5 flex flex-col gap-4 animate-gt-modal max-h-[85vh] overflow-y-auto"
+            className="w-full max-w-lg mx-auto rounded-[28px] p-5 flex flex-col gap-4 animate-gt-modal max-h-[85vh] overflow-y-auto"
             style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -3825,13 +3829,16 @@ export default function ActiveSession() {
               Return to workout
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {showFinishSummary && session.status === "completed" && (
+      {showFinishSummary &&
+        session.status === "completed" &&
+        createPortal(
         <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }}>
           <div
-            className="w-full rounded-[28px] p-5 flex flex-col gap-[18px] animate-gt-modal"
+            className="w-full max-w-lg mx-auto rounded-[28px] p-5 flex flex-col gap-[18px] animate-gt-modal"
             style={{
               background: "var(--color-surface)",
               boxShadow: "var(--shadow-md)",
@@ -3951,7 +3958,8 @@ export default function ActiveSession() {
               Done
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {viewerIndex != null && mediaItems[viewerIndex] && (

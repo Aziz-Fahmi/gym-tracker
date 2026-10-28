@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowsClockwise, DotsSixVertical, HandPointing, Info, MagicWand, Plus, Shuffle, SlidersHorizontal, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
@@ -763,11 +764,14 @@ export default function WorkoutBuilderPage() {
           {/* Floating so the primary action is always reachable without
               scrolling back down a long plan list — same pattern as
               CreateRoutine's save button. */}
-          <div className="fixed left-4 right-4 bottom-4 z-30 max-w-lg mx-auto">
-            <button onClick={startWorkout} disabled={!plan.length || starting} className="btn-primary w-full h-[54px] text-base" style={{ boxShadow: "var(--shadow-md)" }}>
-              {starting ? t("builder.starting") : t("builder.startWorkout")}
-            </button>
-          </div>
+          {createPortal(
+            <div className="fixed left-4 right-4 bottom-4 z-30 max-w-lg mx-auto">
+              <button onClick={startWorkout} disabled={!plan.length || starting} className="btn-primary w-full h-[54px] text-base" style={{ boxShadow: "var(--shadow-md)" }}>
+                {starting ? t("builder.starting") : t("builder.startWorkout")}
+              </button>
+            </div>,
+            document.body
+          )}
         </div>
       )}
 

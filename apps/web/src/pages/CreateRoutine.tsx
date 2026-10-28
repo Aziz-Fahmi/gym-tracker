@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Minus, Plus, ArrowsClockwise, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
@@ -1013,11 +1014,14 @@ export default function CreateRoutine() {
         </div>
       )}
 
-      <div className="fixed left-4 right-4 bottom-4 z-30 max-w-lg mx-auto">
-        <button onClick={handleSave} disabled={saving} className="btn-primary w-full h-[52px] text-[15px] shadow-lg">
-          {saving ? "Saving…" : "Save split"}
-        </button>
-      </div>
+      {createPortal(
+        <div className="fixed left-4 right-4 bottom-4 z-30 max-w-lg mx-auto">
+          <button onClick={handleSave} disabled={saving} className="btn-primary w-full h-[52px] text-[15px] shadow-lg">
+            {saving ? "Saving…" : "Save split"}
+          </button>
+        </div>,
+        document.body
+      )}
       {dialog}
     </div>
   );

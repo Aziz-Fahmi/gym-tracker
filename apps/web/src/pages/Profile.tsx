@@ -93,6 +93,7 @@ const HIDEABLE_SECTIONS: { id: string; label: string; icon: Icon }[] = [
   { id: "personalRecords", label: "Personal records", icon: Trophy },
 ];
 const HIDDEN_SECTIONS_KEY = "profile.hiddenSections";
+const EDIT_HINT_SEEN_KEY = "profile.editHintSeen";
 
 // Persisted the same way Progress persists its own date range — so
 // switching to another tab and back (e.g. Home -> Profile) doesn't lose
@@ -173,6 +174,11 @@ export default function Profile() {
   const [bestLifts, setBestLifts] = useState<BestLift[]>([]);
   const [exerciseNameById, setExerciseNameById] = useState<Map<string, string>>(new Map());
   const [editingSections, setEditingSections] = useState(false);
+  // Purely visual first-run nudge for the icon-only edit button — a pulse
+  // glow instead of caption text, matching the no-plain-text design
+  // direction. Dismissed for good the first time the button is actually
+  // tapped, not just viewed, so it only ever shows once per device.
+  const [editHintSeen, setEditHintSeen] = useState(() => localStorage.getItem(EDIT_HINT_SEEN_KEY) === "1");
   const [hiddenSections, setHiddenSections] = useState<Set<string>>(() => {
     try {
       const raw = localStorage.getItem(HIDDEN_SECTIONS_KEY);
@@ -494,12 +500,19 @@ export default function Profile() {
           </div>
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() => setEditingSections((v) => !v)}
+              onClick={() => {
+                setEditingSections((v) => !v);
+                if (!editHintSeen) {
+                  setEditHintSeen(true);
+                  safeSetItem(EDIT_HINT_SEEN_KEY, "1");
+                }
+              }}
               aria-label={editingSections ? "Done editing" : "Edit profile sections"}
-              className="w-12 h-12 rounded-full flex items-center justify-center shrink-0"
+              className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${!editHintSeen && !editingSections ? "animate-gt-pulse-glow" : ""}`}
               style={{
                 background: editingSections ? "var(--neon)" : "var(--color-surface)",
                 color: editingSections ? "#0a0a0a" : "var(--color-text)",
+                boxShadow: !editHintSeen && !editingSections ? "0 0 0 1px var(--neon), 0 0 12px var(--neon)" : undefined,
               }}
             >
               {editingSections ? <Check size={19} weight="bold" /> : <PencilSimple size={19} weight="bold" />}
