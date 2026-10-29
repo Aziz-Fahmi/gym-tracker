@@ -67,14 +67,14 @@ describe("accessory golden values (weeks 1-4)", () => {
     ]);
   });
 
-  it("Day 4 close-grip bench carries the close-grip note, paused bench carries the pause note", () => {
+  it("Day 4 uses the real close-grip bench exercise (no redundant note), paused bench uses the real paused exercise and keeps the pause-duration note", () => {
     const week1 = weeks.find((w) => w.weekNumber === 1)!;
     const cgb = week1.days[4].find((e) => e.lineId === "d4_close_grip_bench")!;
-    expect(cgb.exerciseName).toBe("Barbell Bench Press");
-    expect(cgb.note).toBe("Close grip");
+    expect(cgb.exerciseName).toBe("Barbell Close-Grip Bench Press");
+    expect(cgb.note).toBeUndefined();
     const week2 = weeks.find((w) => w.weekNumber === 1)!;
     const pb = week2.days[2].find((e) => e.lineId === "d2_paused_bench")!;
-    expect(pb.exerciseName).toBe("Barbell Bench Press");
+    expect(pb.exerciseName).toBe("Barbell Paused Bench Press");
     expect(pb.note).toMatch(/pause/i);
   });
 

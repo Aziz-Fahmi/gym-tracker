@@ -6,18 +6,23 @@
 // "Dumbbell One Arm Row" does not exist in the library — confirmed with the
 // user and mapped to "Dumbbell One Arm Bent-Over Row".
 //
-// Paused bench and close-grip bench both log against the plain "Barbell
-// Bench Press" entry (no flat close-grip or paused variant exists in the
-// library) — user-confirmed: use the exercise as-is and carry the
-// distinguishing instruction as a `note` on the ExerciseBlock, never as a
-// renamed/invented exercise.
+// Close-grip bench now maps to the real "Barbell Close-Grip Bench Press"
+// library exercise (promoted from a custom/owned row to a shared one
+// 2026-10-29 specifically so this split works for every account, not just
+// its original creator). Paused bench maps to "Barbell Paused Bench Press",
+// added the same day — no distinct paused variant existed anywhere (not in
+// the library, not in the underlying gymvisual dataset), so it reuses the
+// plain Barbell Bench Press's gif/photo (visually identical lift; a still
+// image/gif can't convey a pause anyway). See
+// apps/server/scripts/add-paused-bench-press.ts and
+// apps/server/scripts/promote-close-grip-bench.ts for how these were added.
 export const EXERCISE_NAMES = {
   bench: "Barbell Bench Press",
   squat: "Barbell Full Squat",
   deadlift: "Barbell Deadlift",
   ohp: "Barbell Standing Wide Military Press", // plain "...Military Press" doesn't exist; wide-grip is the confirmed real match (see rank.ts)
-  pausedBench: "Barbell Bench Press",
-  closeGripBench: "Barbell Bench Press",
+  pausedBench: "Barbell Paused Bench Press",
+  closeGripBench: "Barbell Close-Grip Bench Press",
   inclineBench: "Barbell Incline Bench Press",
 
   // Day 1

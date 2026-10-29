@@ -57,7 +57,7 @@ describe("scenario: edit then add week — edit flows into the new week", () => 
     const edited = kgToHalf(70);
     const override: Override = {
       id: "o1",
-      exerciseName: "Barbell Bench Press",
+      exerciseName: "Barbell Paused Bench Press",
       lineId: "d2_paused_bench",
       setGroup: "all groups",
       fromWeek: 1,
@@ -88,7 +88,7 @@ describe("scenario: edit in week 3 'from here' — weeks 1-2 unchanged", () => {
     const currentWeek3 = pausedBenchWeight(base.weeks, 3);
     const override: Override = {
       id: "o2",
-      exerciseName: "Barbell Bench Press",
+      exerciseName: "Barbell Paused Bench Press",
       lineId: "d2_paused_bench",
       setGroup: "all groups",
       fromWeek: 3,
@@ -110,7 +110,7 @@ describe("scenario: locked week rejects changes", () => {
     const locked = base.weeks.map((w) => (w.weekNumber === 1 ? { ...w, locked: true } : w));
     const override: Override = {
       id: "o3",
-      exerciseName: "Barbell Bench Press",
+      exerciseName: "Barbell Paused Bench Press",
       lineId: "d2_paused_bench",
       setGroup: "all groups",
       fromWeek: 1,

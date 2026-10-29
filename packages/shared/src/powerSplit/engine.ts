@@ -433,7 +433,7 @@ export function generateBlock(inputs: Pick<BlockInputs, "plates" | "maxes" | "ov
         ...acc("legAcc", 3),
       ],
       4: [
-        dayExercise(EXERCISE_NAMES.closeGripBench, 4, "d4_close_grip_bench", "bench", true, closeGripWu, closeGripWk, "Close grip"),
+        dayExercise(EXERCISE_NAMES.closeGripBench, 4, "d4_close_grip_bench", "bench", true, closeGripWu, closeGripWk),
         ...acc("benchAcc", 4),
         dayExercise(EXERCISE_NAMES.deadlift, 4, "d4_deadlift_top", "deadlift", true, deadliftD4Wu, deadlift3s.wave[idx]),
         ...acc("legAcc", 4),
@@ -478,7 +478,7 @@ export function generateBlock(inputs: Pick<BlockInputs, "plates" | "maxes" | "ov
       ...accDeload("legAcc", 3),
     ],
     4: [
-      dayExercise(EXERCISE_NAMES.closeGripBench, 4, "d4_close_grip_bench", "bench", true, warmupGroups(closeGripDeload[0].weightHalf, plates), closeGripDeload, "Close grip"),
+      dayExercise(EXERCISE_NAMES.closeGripBench, 4, "d4_close_grip_bench", "bench", true, warmupGroups(closeGripDeload[0].weightHalf, plates), closeGripDeload),
       ...accDeload("benchAcc", 4),
       dayExercise(EXERCISE_NAMES.deadlift, 4, "d4_deadlift_top", "deadlift", true, warmupGroups(deadlift3s.deload[0].weightHalf, plates), deadlift3s.deload),
       ...accDeload("legAcc", 4),
