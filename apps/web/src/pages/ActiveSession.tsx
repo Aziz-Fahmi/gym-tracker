@@ -766,7 +766,7 @@ function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, 
 
 // Locked set-row column ratios and focused-card layout — hand-tuned
 // on-device and reported back, same numbers as components/SetRow.tsx.
-const SET_ROW_COL_FR = { weight: 1.6, reps: 1.1, tm: 0.8, rpe: 0.5 };
+const SET_ROW_COL_FR = { weight: 1.7, reps: 1, tm: 0.8, rpe: 0.5 };
 const LOCKED_CARD_LAYOUT = { iconSize: 70, titleFontSize: 20, timerFontSize: 15, buttonScale: 1.4, cardPaddingY: 14, cardRadius: 22 };
 
 export default function ActiveSession() {
@@ -1962,6 +1962,8 @@ export default function ActiveSession() {
   async function handleFinishSessionActivity(log: ActivityLogDto, distance: string, notes: string) {
     if (!id) return;
     markActivity();
+    hapticSetComplete();
+    playSetCompleteSound();
     const elapsed = Math.max(0, Math.floor((Date.now() - new Date(log.date).getTime()) / 1000));
     try {
       await updateActivityLog(log.id, {
@@ -1992,6 +1994,8 @@ export default function ActiveSession() {
   async function handleCompletePlannedActivity(activity: ActivityDto, sec: number, notes: string) {
     if (!id) return;
     markActivity();
+    hapticSetComplete();
+    playSetCompleteSound();
     try {
       const now = new Date().toISOString();
       await startActivityLog(activity.id, id, { status: "completed", durationSec: sec, finishedAt: now, date: now, notes: notes.trim() || null });

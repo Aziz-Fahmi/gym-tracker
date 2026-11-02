@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Barbell, CaretDown, CaretUp, CopySimple, Info, PencilSimple, Star, Trash } from "@phosphor-icons/react";
+import { getActivityIcon } from "../lib/activityIcons";
+import { formatHoursMinutes } from "./ActivityDurationPicker";
 import { createSession, deleteProgram, duplicateProgram, favoriteProgram, getProgram, getPrograms, ProgramDetail, unfavoriteProgram } from "../api";
 import { useConfirm } from "./ConfirmDialog";
 import { Collapse } from "./Collapse";
@@ -303,7 +305,17 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                   {(() => {
                     const day = programDetail.weeks.flatMap((w) => w.days).find((d) => d.id === selectedDayId);
                     const slots = day?.exerciseSlots ?? [];
-                    if (slots.length === 0) return null;
+                    const activities = day?.activities ?? [];
+                    // One combined, swipeable preview list — exercises first,
+                    // then activities (e.g. a cycling finisher) — instead of
+                    // activities being silently left out of the day preview
+                    // even though they're part of the planned day.
+                    type PreviewItem = { kind: "exercise"; slot: (typeof slots)[number] } | { kind: "activity"; dayActivity: (typeof activities)[number] };
+                    const items: PreviewItem[] = [
+                      ...slots.map((slot) => ({ kind: "exercise" as const, slot })),
+                      ...activities.map((dayActivity) => ({ kind: "activity" as const, dayActivity })),
+                    ];
+                    if (items.length === 0) return null;
                     return (
                       <div className="rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }} ref={previewRef}>
                         {/* Swiped in blocks of 3, same mechanic as Progress's
@@ -311,26 +323,43 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                             with 6-8 exercises used to dump the whole list on
                             screen at once instead of a quick glance. */}
                         <SwipeBlocks
-                          items={slots}
+                          items={items}
                           blockSize={3}
-                          renderItem={(slot) => (
-                            <div key={slot.id} className="flex items-center gap-2.5 px-2 py-1.5">
-                              <span className="w-8 h-8 rounded-lg overflow-hidden shrink-0" style={{ background: "var(--color-neutral-800)" }}>
-                                {slot.exercise && (
-                                  <EntityImage
-                                    name={slot.exercise.name}
-                                    imageUrl={slot.exercise.imageUrl}
-                                    thumbPath={slot.exercise.thumbPath}
-                                    demoImageUrl={slot.exercise.demoImageUrl}
-                                  />
-                                )}
-                              </span>
-                              <span className="flex-1 min-w-0 text-sm truncate">{slot.exercise?.name ?? "Exercise"}</span>
-                              <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
-                                {slot.sets.length} x {slot.sets[0]?.targetReps ?? "-"}
-                              </span>
-                            </div>
-                          )}
+                          renderItem={(item) =>
+                            item.kind === "exercise" ? (
+                              <div key={item.slot.id} className="flex items-center gap-2.5 px-2 py-1.5">
+                                <span className="w-8 h-8 rounded-lg overflow-hidden shrink-0" style={{ background: "var(--color-neutral-800)" }}>
+                                  {item.slot.exercise && (
+                                    <EntityImage
+                                      name={item.slot.exercise.name}
+                                      imageUrl={item.slot.exercise.imageUrl}
+                                      thumbPath={item.slot.exercise.thumbPath}
+                                      demoImageUrl={item.slot.exercise.demoImageUrl}
+                                    />
+                                  )}
+                                </span>
+                                <span className="flex-1 min-w-0 text-sm truncate">{item.slot.exercise?.name ?? "Exercise"}</span>
+                                <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                                  {item.slot.sets.length} x {item.slot.sets[0]?.targetReps ?? "-"}
+                                </span>
+                              </div>
+                            ) : (
+                              (() => {
+                                const ActivityIcon = getActivityIcon(item.dayActivity.activity);
+                                return (
+                                  <div key={item.dayActivity.id} className="flex items-center gap-2.5 px-2 py-1.5">
+                                    <span className="w-8 h-8 rounded-lg overflow-hidden shrink-0 flex items-center justify-center" style={{ background: "var(--color-accent-900)" }}>
+                                      <ActivityIcon size={16} color="var(--color-accent)" />
+                                    </span>
+                                    <span className="flex-1 min-w-0 text-sm truncate">{item.dayActivity.activity.name}</span>
+                                    <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+                                      {item.dayActivity.targetDurationSec ? formatHoursMinutes(Math.round(item.dayActivity.targetDurationSec / 60)) : "-"}
+                                    </span>
+                                  </div>
+                                );
+                              })()
+                            )
+                          }
                         />
                       </div>
                     );

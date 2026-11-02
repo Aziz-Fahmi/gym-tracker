@@ -11,7 +11,7 @@ import type { RirStatus } from "@gym-tracker/shared";
 // Locked set-row column ratios (weight:reps:%TM:RPE), hand-tuned on-device
 // and reported back — see commit history for the resize-then-lock tool this
 // replaced.
-const COL_FR = { weight: 1.6, reps: 1.1, tm: 0.8, rpe: 0.5 };
+const COL_FR = { weight: 1.7, reps: 1, tm: 0.8, rpe: 0.5 };
 
 // One set row — label/warmup chip, weight stepper, reps stepper, done check —
 // ported from the design handoff's set row (Gym Tracker App.dc.html
@@ -159,7 +159,7 @@ export function SetRow({
           aria-label="Set weight"
           className="flex-1 min-w-0 flex flex-col items-center"
         >
-          <span className="w-full min-w-0 text-center text-[16px] font-semibold truncate" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
+          <span className="w-full min-w-0 text-center text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
             {kg}
           </span>
           <span className="text-[9px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-600)" }}>
@@ -186,7 +186,7 @@ export function SetRow({
           aria-label="Set reps"
           className="flex-1 min-w-0 flex flex-col items-center"
         >
-          <span className="w-full min-w-0 text-center text-[16px] font-semibold truncate" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
+          <span className="w-full min-w-0 text-center text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
             {reps}
           </span>
           <span className="text-[9px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-600)" }}>
