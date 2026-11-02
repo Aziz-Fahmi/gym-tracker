@@ -30,7 +30,10 @@ export function milesToKm(miles: number): number {
 // and for interpreting what they type into a form.
 export function toDisplayWeight(kg: number, unit: WeightUnit): number {
   const value = unit === "lbs" ? kgToLbs(kg) : kg;
-  return Math.round(value * 10) / 10;
+  // 2 decimals, not 1 — a kg value sitting on a 1.25kg plate increment
+  // (51.25) used to round to 51.3, reading as "incrementing by ~1.3kg"
+  // instead of the actual clean 1.25kg plate step.
+  return Math.round(value * 100) / 100;
 }
 
 export function toStoredWeight(displayValue: number, unit: WeightUnit): number {

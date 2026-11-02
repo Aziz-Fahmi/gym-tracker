@@ -58,6 +58,7 @@ import { SetRow } from "../components/SetRow";
 import { SetType } from "../components/SetTypeSheet";
 import { SwipeToDelete } from "../components/SwipeToDelete";
 import { PRCelebration } from "../components/PRCelebration";
+import { XpGainCard, LevelUpBurst } from "../components/XpGain";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
 import { getWorkoutName } from "../lib/workoutActions";
@@ -600,13 +601,24 @@ function parsePowerSplitSessionName(session: Pick<SessionDto, "name" | "programD
 // week 1's hardcoded accessory weight unless an explicit Override exists.
 // This compares what got logged against what the block's day template says
 // to let the lifter opt each differing exercise into an Override at finish
-// time, instead of it silently reverting next week.
+// time, instead of it silently reverting next week. Originally
+// accessory-only ("main lifts are %TM-driven — out of scope"); extended
+// 2026-10-31 to cover main lifts too, since a lifter adjusting a barbell
+// top/backoff set away from its %TM target wants the same "carry this
+// forward?" choice.
 interface AccessoryWeightDiff {
   exerciseName: string;
   lineId: PsLineId | null;
   setGroupKey: "work" | "top" | "backoff" | "ramp1" | "ramp2" | "single";
+  // "reps" for bodyweight accessories that progress by rep/second count
+  // instead of load (Hanging Leg Hip Raise, Weighted Front Plank — their
+  // planned weight is always 0, so diffing weight could never catch
+  // anything logged differently). Added 2026-11-02.
+  metric: "weight" | "reps";
   plannedWeightHalf: number;
   loggedWeightKg: number;
+  plannedReps: number;
+  loggedReps: number;
   carryForward: boolean;
 }
 
@@ -616,9 +628,46 @@ function computeAccessoryWeightDiffs(session: SessionDto, block: PsBlock, dayId:
   const dayBlocks = week.days[dayId as keyof typeof week.days] ?? [];
   const diffs: AccessoryWeightDiff[] = [];
   for (const ex of dayBlocks) {
-    if (ex.isMainLift) continue; // main lifts are %TM-driven — out of scope per user feedback
     const entry = session.entries.find((e) => e.exercise.name === ex.exerciseName);
     if (!entry) continue;
+
+    if (ex.isMainLift) {
+      // A main lift day can carry several distinct %TM groups (e.g. a top
+      // set followed by lighter backoff sets, or warmups before either) —
+      // each needs its own diff so an edited top set doesn't get averaged/
+      // masked against a heavier or lighter backoff group. Groups map onto
+      // logged sets positionally against the FULL `entry.sets` array (same
+      // convention as mainLiftPlannedSets above, which flattens ALL groups
+      // including warmups — no FK from a SetLog back to its PsSetGroup).
+      // An earlier version of this sliced from a warmup-pre-filtered sets
+      // array while still advancing `pos` by warmup groups' set counts,
+      // double-removing warmups and misaligning every exercise that has any
+      // (paused bench, incline bench, close-grip bench, ...).
+      let pos = 0;
+      for (const g of ex.groups) {
+        const groupSets = entry.sets.slice(pos, pos + g.sets);
+        pos += g.sets;
+        if (g.isWarmup) continue;
+        const groupLoggedSets = groupSets.filter((s) => s.weight > 0);
+        if (groupLoggedSets.length === 0) continue;
+        const plannedKg = halfToKg(g.weightHalf);
+        const loggedKg = Math.max(...groupLoggedSets.map((s) => s.weight));
+        if (Math.abs(loggedKg - plannedKg) < 0.5) continue;
+        diffs.push({
+          exerciseName: ex.exerciseName,
+          lineId: ex.lineId,
+          setGroupKey: g.key,
+          metric: "weight",
+          plannedWeightHalf: g.weightHalf,
+          loggedWeightKg: loggedKg,
+          plannedReps: g.reps,
+          loggedReps: Math.max(...groupLoggedSets.map((s) => s.reps)),
+          carryForward: true,
+        });
+      }
+      continue;
+    }
+
     // Accessories don't use a "work" key at all (every group is tagged
     // "single", with a warmup group — roughly half the real weight —
     // sometimes prepended) unlike main lifts, so the comparison baseline has
@@ -631,19 +680,49 @@ function computeAccessoryWeightDiffs(session: SessionDto, block: PsBlock, dayId:
       null
     );
     if (!workGroup) continue;
+
+    // Bodyweight accessories (Hanging Leg Hip Raise, Weighted Front Plank)
+    // carry no load at all — every group's weightHalf is 0, so there's
+    // nothing for the weight comparison below to ever catch. Their
+    // week-to-week progression is a rep (or second, reusing the same
+    // SetLog.reps field every timed set in the app already reuses for
+    // duration) count instead — diff on that.
+    if (workGroup.weightHalf === 0) {
+      const loggedNonWarmupSets = entry.sets.filter((s) => !s.isWarmup);
+      if (loggedNonWarmupSets.length === 0) continue;
+      const plannedReps = workGroup.reps;
+      const loggedReps = Math.max(...loggedNonWarmupSets.map((s) => s.reps));
+      if (Math.abs(loggedReps - plannedReps) < 1) continue;
+      diffs.push({
+        exerciseName: ex.exerciseName,
+        lineId: ex.lineId,
+        setGroupKey: workGroup.key,
+        metric: "reps",
+        plannedWeightHalf: 0,
+        loggedWeightKg: 0,
+        plannedReps,
+        loggedReps,
+        carryForward: true,
+      });
+      continue;
+    }
+
+    const loggedNonWarmup = entry.sets.filter((s) => !s.isWarmup && s.weight > 0);
     const plannedKg = halfToKg(workGroup.weightHalf);
     // Compares against the heaviest non-warmup logged set — the single
     // number a lifter means by "I did this heavier/lighter today."
-    const loggedSets = entry.sets.filter((s) => !s.isWarmup && s.weight > 0);
-    if (loggedSets.length === 0) continue;
-    const loggedKg = Math.max(...loggedSets.map((s) => s.weight));
+    if (loggedNonWarmup.length === 0) continue;
+    const loggedKg = Math.max(...loggedNonWarmup.map((s) => s.weight));
     if (Math.abs(loggedKg - plannedKg) < 0.5) continue;
     diffs.push({
       exerciseName: ex.exerciseName,
       lineId: ex.lineId,
       setGroupKey: workGroup.key,
+      metric: "weight",
       plannedWeightHalf: workGroup.weightHalf,
       loggedWeightKg: loggedKg,
+      plannedReps: workGroup.reps,
+      loggedReps: Math.max(...loggedNonWarmup.map((s) => s.reps)),
       carryForward: true,
     });
   }
@@ -961,6 +1040,9 @@ export default function ActiveSession() {
   const [linkPickerForEntryId, setLinkPickerForEntryId] = useState<string | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const [showFinishSummary, setShowFinishSummary] = useState(false);
+  // Shown on top of the finish summary, once, only on an actual tier
+  // change — a routine finish just gets the inline XP card.
+  const [showLevelUpBurst, setShowLevelUpBurst] = useState(false);
   // Shown first, as soon as "Finish" is tapped — the unfinished-set count
   // and the day-change diff, with a way back to the workout, before
   // anything is actually committed.
@@ -990,8 +1072,9 @@ export default function ActiveSession() {
       })
       .catch(() => {});
   }, [session?.id]);
-  // Power Split accessory weight carry-forward — only computed/shown for
-  // block-day sessions; null means "not applicable or still loading".
+  // Power Split weight carry-forward (accessories AND main lifts) — only
+  // computed/shown for block-day sessions; null means "not applicable or
+  // still loading".
   const [psAccessoryDiffs, setPsAccessoryDiffs] = useState<AccessoryWeightDiff[] | null>(null);
   useEffect(() => {
     if (!showFinishReview || !session || !psLiveBlock || psLiveDayId == null || psLiveWeekNumber == null) return;
@@ -2521,10 +2604,10 @@ export default function ActiveSession() {
       }
       setPendingFreeformActivities([]);
 
-      // Power Split: carry forward any accessory weight the lifter opted
-      // into, and log the chosen cycling/walking finisher — both only ever
-      // apply to a block-day session, both independent of the day-plan-diff
-      // machinery above (which is custom-routine-only).
+      // Power Split: carry forward any accessory/main-lift weight the
+      // lifter opted into, and log the chosen cycling/walking finisher —
+      // both only ever apply to a block-day session, both independent of
+      // the day-plan-diff machinery above (which is custom-routine-only).
       if (psAccessoryDiffs && psLiveBlock && psLiveWeekNumber != null) {
         for (const diff of psAccessoryDiffs) {
           if (!diff.carryForward) continue;
@@ -2535,7 +2618,9 @@ export default function ActiveSession() {
               setGroup: diff.setGroupKey,
               fromWeek: psLiveWeekNumber + 1,
               currentWeightHalf: diff.plannedWeightHalf,
-              editedWeightHalf: kgToHalf(diff.loggedWeightKg),
+              editedWeightHalf: diff.metric === "weight" ? kgToHalf(diff.loggedWeightKg) : diff.plannedWeightHalf,
+              currentReps: diff.metric === "reps" ? diff.plannedReps : undefined,
+              editedReps: diff.metric === "reps" ? diff.loggedReps : undefined,
               scope: "week-and-following",
             });
           } catch (e) {
@@ -2554,6 +2639,7 @@ export default function ActiveSession() {
       localStorage.removeItem(`gym-tracker-focus-${id}`);
       clearWorkoutNotification();
       setShowFinishSummary(true);
+      if (updated.xpGain?.tierChanged) setShowLevelUpBurst(true);
       // `updated` (not the pre-finish `session` closure) carries the
       // activity logs just created above — applying day changes off the
       // stale session would silently drop them from the saved plan.
@@ -3424,6 +3510,7 @@ export default function ActiveSession() {
                         set={s}
                         weightUnit={weightUnit}
                         equipment={entry.exercise.equipment}
+                        weightIncrementKg={workoutSettings.weightIncrementKg}
                         onToggleDone={() => handleToggleSetDone(entry.id, s)}
                         onSelectType={(type) => handleSelectSetType(s.id, type)}
                         onFieldChange={(data) => handleSetFieldChange(s.id, data)}
@@ -3713,9 +3800,9 @@ export default function ActiveSession() {
             {psAccessoryDiffs && psAccessoryDiffs.length > 0 && (
               <div className="rounded-2xl p-3 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium">Accessory weight changed</span>
+                  <span className="text-sm font-medium">Changed from plan</span>
                   <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                    Carry it forward so next week's same day starts from what you actually lifted.
+                    Carry it forward so next week's same day starts from what you actually did.
                   </span>
                   <span className="text-xs font-medium" style={{ color: "var(--color-accent)" }}>
                     Tap any row to check or uncheck it. Only checked changes apply.
@@ -3744,7 +3831,9 @@ export default function ActiveSession() {
                         <div className="flex flex-col gap-0.5 flex-1 min-w-0">
                           <span className="text-xs font-semibold truncate">{diff.exerciseName}</span>
                           <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
-                            {halfToKg(diff.plannedWeightHalf)}kg planned → {diff.loggedWeightKg}kg logged
+                            {diff.metric === "reps"
+                              ? `${diff.plannedReps} planned → ${diff.loggedReps} logged`
+                              : `${halfToKg(diff.plannedWeightHalf)}kg planned → ${diff.loggedWeightKg}kg logged`}
                           </span>
                         </div>
                         <span
@@ -3919,6 +4008,8 @@ export default function ActiveSession() {
               </div>
             </div>
 
+            {session.xpGain && <XpGainCard xpGain={session.xpGain} />}
+
             {(() => {
               const cyclingLog = session.activityLogs.find((l) => l.activity.name === "Cycling" && l.status === "completed");
               if (!cyclingLog) return null;
@@ -3971,6 +4062,10 @@ export default function ActiveSession() {
         document.body
       )}
 
+      {showLevelUpBurst && session?.xpGain?.tierChanged && (
+        <LevelUpBurst xpGain={session.xpGain} onDone={() => setShowLevelUpBurst(false)} />
+      )}
+
       {viewerIndex != null && mediaItems[viewerIndex] && (
         <MediaViewer items={mediaItems} initialIndex={viewerIndex} onClose={() => setViewerIndex(null)} />
       )}
@@ -3998,9 +4093,13 @@ export default function ActiveSession() {
                     controls out of alignment below — those controls sit in a
                     second row that only ever holds single-line content, so
                     items-center there always lines them up with the
-                    countdown digits regardless of how long the name is. */}
+                    countdown digits regardless of how long the name is.
+                    Tapping it jumps to the exercise currently resting (same
+                    focus+scroll as tapping a collapsed row) instead of
+                    opening the duration editor — that's still reachable via
+                    the countdown digits below, so no functionality is lost. */}
                 <button
-                  onClick={() => setEditingRestDurationFor(barOwnerId)}
+                  onClick={() => barOwnerId && setFocusedEntryId(barOwnerId)}
                   className="text-[11px] flex items-center justify-center gap-1 text-center"
                   style={{ color: "var(--color-neutral-500)" }}
                 >

@@ -122,6 +122,12 @@ export interface Override {
   setGroup: SetGroupKey | "all groups";
   fromWeek: number;
   deltaHalf: number;
+  // Reps (or seconds, for timed bodyweight accessories — same SetLog.reps
+  // field every other timed set in the app reuses) delta, for exercises
+  // whose week-to-week progression is a rep/duration count instead of a
+  // load — Hanging Leg Hip Raise, Weighted Front Plank. Optional/omitted
+  // for every weight-based line, which has always used deltaHalf alone.
+  repsDelta?: number;
   scope: "week" | "week-and-following" | "whole-block";
   includeDeload?: boolean;
   createdAt: string;

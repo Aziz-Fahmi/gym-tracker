@@ -23,6 +23,7 @@ import {
   SPLIT_ROLE_STYLE,
   usePersistedToggle,
 } from "../lib/powerSplitDisplay";
+import { PowerSplitReference } from "../components/PowerSplitReference";
 import {
   editPowerSplitSet,
   getExercises,
@@ -40,6 +41,7 @@ import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
 const DISPLAY_COLLAPSED_KEY = "gym-tracker-power-split-dayview-display-collapsed";
+const REFERENCE_COLLAPSED_KEY = "gym-tracker-power-split-dayview-reference-collapsed";
 
 interface EditTarget {
   weekNumber: number;
@@ -71,6 +73,7 @@ export default function PowerSplitBlockPage() {
   // stays set in the other. Only whether the card itself is expanded is
   // page-local — it defaults collapsed here too, same reasoning as Sheet.
   const [displayCollapsed, setDisplayCollapsed] = usePersistedToggle(DISPLAY_COLLAPSED_KEY, true);
+  const [referenceCollapsed, setReferenceCollapsed] = usePersistedToggle(REFERENCE_COLLAPSED_KEY, true);
   const [hideWarmups, setHideWarmups] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideWarmups, false);
   const [hideAccessories, setHideAccessories] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideAccessories, false);
   const [hideBodybuilding, setHideBodybuilding] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideBodybuilding, false);
@@ -313,6 +316,16 @@ export default function PowerSplitBlockPage() {
         </p>
       )}
 
+      {week && (
+        <PowerSplitReference
+          maxes={block.maxes}
+          weightUnit="kg"
+          days={week.days}
+          collapsed={referenceCollapsed}
+          onToggleCollapsed={() => setReferenceCollapsed((c) => !c)}
+        />
+      )}
+
       <div className="flex justify-center gap-1.5">
         {([1, 2, 3, 4] as PsDayId[]).map((d) => {
           const on = d === dayId;
@@ -448,7 +461,9 @@ function ExerciseCard({
         {groups.map((g) => {
           const editable = !locked && !g.isWarmup && g.targetPercent != null;
           const status = g.estimatedRir != null ? rirStatus(g.estimatedRir) : null;
-          const repsLabel = `${g.sets}x${g.reps}${g.repRangeMax ? `-${g.repRangeMax}` : ""}${g.isAmrap ? "+" : ""}`;
+          const repsLabel = g.isWarmup
+            ? `W × ${g.reps}${g.repRangeMax ? `-${g.repRangeMax}` : ""}`
+            : `${g.sets}x${g.reps}${g.repRangeMax ? `-${g.repRangeMax}` : ""}${g.isAmrap ? "+" : ""}`;
           const rpePrescribed = g.prescribedRir != null ? round1(10 - g.prescribedRir) : null;
           const rpeEstimated = g.estimatedRir != null ? round1(10 - g.estimatedRir) : null;
           return (
@@ -458,7 +473,7 @@ function ExerciseCard({
               className="flex items-center gap-2 rounded-xl px-2.5 py-2"
               style={{ background: g.isWarmup ? "transparent" : "var(--color-surface)", cursor: editable ? "pointer" : "default" }}
             >
-              <span className="text-xs w-14 shrink-0 whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
+              <span className="text-xs w-14 shrink-0 whitespace-nowrap" style={{ color: g.isWarmup ? "var(--color-accent)" : "var(--color-neutral-500)" }}>
                 {repsLabel}
               </span>
               <span className="flex-1 text-sm font-semibold whitespace-nowrap flex items-center gap-1.5">

@@ -10,7 +10,7 @@ import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
 import { RoutineCards } from "../components/RoutineCards";
 import { SwipeBlocks } from "../components/SwipeBlocks";
-import { createSession, getExercises, getPowerSplitBlock, listPowerSplitBlocks, listSessions, PsBlock, PsDayId, PsWeek } from "../api";
+import { createSession, getExercises, getPowerSplitBlock, getUser, listPowerSplitBlocks, listSessions, PsBlock, PsDayId, PsWeek } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
 import { getPersistedWeek } from "../lib/powerSplitDisplay";
 import { consumeReturnScroll } from "../lib/returnScroll";
@@ -51,11 +51,18 @@ export default function StartWorkout() {
   const [startingDay, setStartingDay] = useState<PsDayId | null>(null);
   const [selectedSplitDay, setSelectedSplitDay] = useState<PsDayId | null>(null);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const sessionsCardRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   function scrollSoon(ref: React.RefObject<HTMLDivElement>) {
     setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
   }
+
+  useEffect(() => {
+    getUser()
+      .then((u) => setIsAdmin(u.isAdmin))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     listPowerSplitBlocks()
@@ -182,16 +189,27 @@ export default function StartWorkout() {
           >
             <ListChecks size={15} /> {t("workout.createRoutine")}
           </button>
-          {/* Locked on hold pending a rework (2026-10-23) — page still works
-              end to end, but the entry point needs another pass before it's
-              exposed again. Remove `disabled`/this comment once that's done. */}
-          <button
-            disabled
-            className="h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5 opacity-50 cursor-not-allowed"
-            style={{ border: "1px solid var(--color-neutral-800)", color: "var(--color-neutral-500)" }}
-          >
-            <Lock size={15} /> {t("explore.title")}
-          </button>
+          {/* Locked on hold pending a rework (2026-10-23) for everyone but
+              admin (2026-10-30) — page still works end to end, but the
+              entry point needs another pass before it's exposed to regular
+              users. */}
+          {isAdmin ? (
+            <button
+              onClick={() => navigate("/workout/explore")}
+              className="h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5"
+              style={{ border: "1px solid var(--color-neutral-700)", color: "var(--color-text)" }}
+            >
+              <Stack size={15} /> {t("explore.title")}
+            </button>
+          ) : (
+            <button
+              disabled
+              className="h-12 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5 opacity-50 cursor-not-allowed"
+              style={{ border: "1px solid var(--color-neutral-800)", color: "var(--color-neutral-500)" }}
+            >
+              <Lock size={15} /> {t("explore.title")}
+            </button>
+          )}
         </div>
       </div>
 

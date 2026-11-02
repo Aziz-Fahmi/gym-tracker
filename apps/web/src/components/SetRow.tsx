@@ -21,6 +21,7 @@ export function SetRow({
   set,
   weightUnit,
   equipment,
+  weightIncrementKg = 1.25,
   onToggleDone,
   onSelectType,
   onFieldChange,
@@ -35,6 +36,9 @@ export function SetRow({
   // doesn't match how a dumbbell set actually moves, so the +/- buttons use a
   // flat 1kg step for this equipment type instead.
   equipment?: string | null;
+  // Barbell/plate-loaded step, in kg — the caller's WorkoutSettings value
+  // (gym-specific smallest plate), defaulting to the old hardcoded 1.25kg.
+  weightIncrementKg?: number;
   onToggleDone: () => void;
   onSelectType: (type: SetType) => void;
   onFieldChange: (data: Partial<Pick<SetLogDto, "weight" | "reps">>) => void;
@@ -60,7 +64,7 @@ export function SetRow({
   useEffect(() => setReps(String(set.reps)), [set.reps]);
 
   const isDumbbell = equipment?.toLowerCase() === "dumbbell";
-  const weightStep = weightUnit === "kg" ? (isDumbbell ? 1 : 1.25) : 5;
+  const weightStep = weightUnit === "kg" ? (isDumbbell ? 1 : weightIncrementKg) : 5;
   // Resistance-loaded equipment realistically tops out well under 50 reps a
   // set — capping the wheel at 30 keeps it from scrolling forever past any
   // plausible value. Bodyweight/band/other/unset go the other way: high-rep
@@ -257,7 +261,7 @@ export function SetRow({
 
   return (
     <>
-      {readOnly ? row : <SwipeToDelete onDelete={onDelete}>{row}</SwipeToDelete>}
+      {readOnly ? row : <SwipeToDelete onDelete={onDelete} compact>{row}</SwipeToDelete>}
 
       {wheelField === "weight" && (
         <NumberWheelPicker

@@ -2,12 +2,20 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 const REST_PRESETS = [60, 90, 120, 180, 240];
+// Common barbell plate increments (kg, per side pair) across different gyms
+// — some only stock 2.5kg jumps, others go down to fractional micro-plates.
+const WEIGHT_INCREMENT_PRESETS = [0.5, 1, 1.25, 2, 2.5, 5];
 
 export interface WorkoutSettings {
   defaultRestSeconds: number;
   autoStartRest: boolean;
   showOverloadHints: boolean;
   allowSupersets: boolean;
+  // Barbell/plate-loaded +/- step in SetRow, in kg — the smallest jump this
+  // gym's plates actually allow. Dumbbell sets keep their own flat 1kg step
+  // regardless (see SetRow's isDumbbell branch), since that's a different
+  // equipment category with its own fixed increments.
+  weightIncrementKg: number;
 }
 
 export const DEFAULT_WORKOUT_SETTINGS: WorkoutSettings = {
@@ -15,6 +23,7 @@ export const DEFAULT_WORKOUT_SETTINGS: WorkoutSettings = {
   autoStartRest: true,
   showOverloadHints: true,
   allowSupersets: true,
+  weightIncrementKg: 1.25,
 };
 
 function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
@@ -138,6 +147,29 @@ export function WorkoutSettingsSheet({
           </div>
           <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
             Applies to every exercise in this workout that hasn't had its own rest time set yet.
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-medium">Weight increment</span>
+          <div className="flex gap-1.5">
+            {WEIGHT_INCREMENT_PRESETS.map((s) => (
+              <button
+                key={s}
+                onClick={() => update({ weightIncrementKg: s })}
+                className="flex-1 h-10 rounded-xl text-sm font-semibold transition-colors"
+                style={{
+                  border: `1.5px solid ${draft.weightIncrementKg === s ? "var(--neon)" : "var(--color-neutral-800)"}`,
+                  background: draft.weightIncrementKg === s ? "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" : "var(--color-neutral-900)",
+                  color: draft.weightIncrementKg === s ? "var(--color-accent)" : "var(--color-text)",
+                }}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+            The +/- step for barbell/plate-loaded weights, in kg — match it to the smallest plate your gym actually has.
           </span>
         </div>
 

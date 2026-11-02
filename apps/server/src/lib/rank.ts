@@ -18,6 +18,54 @@ export async function awardXp(userId: string, amount: number) {
   await prisma.user.update({ where: { id: userId }, data: { xp: { increment: amount } } });
 }
 
+// One line item in the "how you earned it" breakdown shown on the
+// finish-workout/finish-activity XP animation — `kind` picks the icon/color
+// on the client, `label` and `amount` are rendered as-is.
+export interface XpGainBreakdownItem {
+  label: string;
+  amount: number;
+  kind: "workout" | "activity" | "pr";
+}
+
+export interface XpGainResult {
+  breakdown: XpGainBreakdownItem[];
+  totalGained: number;
+  levelBefore: number;
+  levelAfter: number;
+  leveledUp: boolean;
+  // Only true when the level change also crossed into a new BADGE tier
+  // (e.g. Novice -> Grinder) — level-ups within the same tier are common
+  // (every ~1-2 workouts at higher levels) and only get the inline bar
+  // animation; a tier change is the rarer, bigger moment that earns the
+  // full-screen celebration burst.
+  tierChanged: boolean;
+  xpIntoLevel: number;
+  xpForNextLevel: number;
+  badge: LevelBadge;
+}
+
+// Builds the finish-screen XP payload from a reconstructed "XP at the start
+// of this session" and the user's current (post-award) XP — see call sites
+// in sessions.ts/activityLogs.ts for how that start value is derived without
+// a dedicated DB column.
+export function buildXpGainResult(xpAtStart: number, xpAfterAll: number, breakdown: XpGainBreakdownItem[]): XpGainResult {
+  const totalGained = breakdown.reduce((sum, b) => sum + b.amount, 0);
+  const before = levelForXp(Math.max(0, xpAtStart));
+  const after = levelForXp(xpAfterAll);
+  const badge = badgeForLevel(after.level);
+  return {
+    breakdown,
+    totalGained,
+    levelBefore: before.level,
+    levelAfter: after.level,
+    leveledUp: after.level > before.level,
+    tierChanged: badge.name !== badgeForLevel(before.level).name,
+    xpIntoLevel: after.xpIntoLevel,
+    xpForNextLevel: after.xpForNextLevel,
+    badge,
+  };
+}
+
 // Triangular-number level curve: leveling from N to N+1 costs
 // 25 * (N + 1) XP — 50, 75, 100, 125, ... — each level a little further than
 // the last without a hardcoded table or a runaway exponential over a whole

@@ -11,8 +11,12 @@ const MIN_BOX = 60;
 // createImageBitmap's resize options let the browser decode scaled-down
 // directly from the source container (dimensions are cheap to read from a
 // JPEG/PNG header) instead of fully decoding at native resolution first —
-// the standard fix for "picking a photo is laggy" on mobile.
-const WORKING_MAX_DIM = 1600;
+// the standard fix for "picking a photo is laggy" on mobile. Lowered from
+// 1600 to 1000 (2026-10-30, still laggy on very high-res photos at 1600) —
+// still comfortably above the 900px final export for a full-frame crop;
+// only a crop tightened down to a small sub-region of the photo loses a
+// little sharpness, an acceptable trade for a cropper that opens instantly.
+const WORKING_MAX_DIM = 1000;
 
 type Corner = "nw" | "ne" | "sw" | "se";
 type Drag = { kind: "move"; startX: number; startY: number; startLeft: number; startTop: number } | { kind: "resize"; corner: Corner; anchorX: number; anchorY: number };
@@ -46,6 +50,7 @@ export function ImageCropper({
 
   useEffect(() => {
     let cancelled = false;
+    let createdUrl: string | null = null;
     setWorkingSrc(null);
     (async () => {
       try {
@@ -62,7 +67,24 @@ export function ImageCropper({
           return;
         }
         ctx.drawImage(bitmap, 0, 0);
-        setWorkingSrc(canvas.toDataURL("image/jpeg", 0.92));
+        // `toBlob` + an object URL instead of `toDataURL` — base64-encoding a
+        // megapixel canvas (then having the browser re-decode that base64
+        // string back into an image for the <img> tag) is itself a slow,
+        // synchronous, main-thread-blocking step on mobile, on top of the
+        // decode/resize above. A blob URL skips both the encode-to-text and
+        // the redundant redecode.
+        canvas.toBlob(
+          (b) => {
+            if (cancelled || !b) {
+              if (!cancelled) setWorkingSrc(src);
+              return;
+            }
+            createdUrl = URL.createObjectURL(b);
+            setWorkingSrc(createdUrl);
+          },
+          "image/jpeg",
+          0.92
+        );
       } catch {
         // createImageBitmap/fetch unsupported or failed — fall back to the
         // original source rather than leaving the cropper stuck loading.
@@ -71,6 +93,7 @@ export function ImageCropper({
     })();
     return () => {
       cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   }, [src]);
 

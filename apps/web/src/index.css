@@ -161,6 +161,18 @@ input::-webkit-inner-spin-button {
   outline: none;
 }
 
+/* Manual-entry number fields in the roulette-style pickers (NumberWheelPicker,
+   RestDurationPicker, ActivityDurationPicker) — these draw their own thin
+   underline inline instead of a boxed border, so the element-level
+   `input:focus-visible` outline above (which otherwise wins on specificity
+   over a plain `.outline-none` utility class) needs suppressing here too. */
+.gt-manual-number {
+  -moz-appearance: textfield;
+}
+.gt-manual-number:focus-visible {
+  outline: none;
+}
+
 /* Scroll-snap ruler pickers (WeightPicker, RestDurationPicker,
    ActivityDurationPicker) scroll horizontally but shouldn't show a visible
    scrollbar track under the ruler. */
@@ -360,6 +372,29 @@ input::-webkit-inner-spin-button {
 }
 .animate-gt-blob {
   animation: gtBlobFloat 14s ease-in-out infinite alternate;
+}
+
+/* The post-finish "+N XP" counter and its level-progress fill — see
+   XpGain.tsx. The bar fill is a plain width transition (not a keyframe) so
+   the "from" width can be set per-instance in JS and still animate. */
+@keyframes gtXpPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5) translateY(6px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08) translateY(0);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.animate-gt-xp-pop {
+  animation: gtXpPop 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.gt-xp-bar-fill {
+  transition: width 1.1s cubic-bezier(0.16, 0.8, 0.2, 1) 0.3s;
 }
 
 @media (prefers-reduced-motion: reduce) {

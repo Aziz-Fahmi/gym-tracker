@@ -38,7 +38,7 @@ export interface AccessorySpec {
   cap?: { atValue: number; thenStepKg: number }; // for bodyweightReps/bodyweightSeconds: value cap, then switch to +kg
 }
 
-const { cableTricepsPushdown, cableOverheadTricepsExtension, leverLegExtension, hangingLegHipRaise, weightedFrontPlank, weightedRussianTwist } = EXERCISE_NAMES;
+const { cableTricepsPushdown, cableOverheadTricepsExtension, leverLegExtension, hangingLegHipRaise, weightedFrontPlank, cableKneelingCrunch } = EXERCISE_NAMES;
 const { dumbbellBenchPress, weightedPullUp, cableSeatedRow, dumbbellInclineBicepsCurl, dumbbellHammerCurl, dumbbellOneArmReverseWristCurl } = EXERCISE_NAMES;
 const { weightedTricepDips, dumbbellSeatedShoulderPress, dumbbellLateralRaise, leverSeatedReverseFly, leverSeatedCalfRaise } = EXERCISE_NAMES;
 const { leverChestPress, dumbbellOneArmRow, dumbbellRomanianDeadlift, leverLyingLegCurl, leverSeatedLegCurl } = EXERCISE_NAMES;
@@ -61,8 +61,8 @@ export const ACCESSORIES: AccessorySpec[] = [
     dayId: 1,
     group: "legAcc",
     stepKind: "bodyweightReps",
-    reps: [8],
-    repsPerWeek: [[8], [9], [10], [11]],
+    reps: [8, 8, 8],
+    repsPerWeek: [[8, 8, 8], [9, 9, 9], [10, 10, 10], [11, 11, 11]],
     weekLoadsKg: [null, null, null, null],
     cap: { atValue: 15, thenStepKg: 1 },
   },
@@ -71,12 +71,12 @@ export const ACCESSORIES: AccessorySpec[] = [
     dayId: 1,
     group: "legAcc",
     stepKind: "bodyweightSeconds",
-    reps: [60],
-    repsPerWeek: [[60], [60], [75], [90]],
+    reps: [60, 60, 60],
+    repsPerWeek: [[60, 60, 60], [60, 60, 60], [75, 75, 75], [90, 90, 90]],
     weekLoadsKg: [null, null, null, null],
     cap: { atValue: 90, thenStepKg: 2.5 },
   },
-  { exerciseName: weightedRussianTwist, dayId: 1, group: "legAcc", stepKind: "dumbbell", reps: [10, 10], weekLoadsKg: [[10, 10], [12, 12], [14, 14], [16, 16]] },
+  { exerciseName: cableKneelingCrunch, dayId: 1, group: "legAcc", stepKind: "cableMachine", reps: [10, 10], weekLoadsKg: [[10, 10], [12, 12], [14, 14], [16, 16]] },
 
   // ---- Day 2 ---- (bench accessory, then deadlift accessories)
   { exerciseName: dumbbellBenchPress, dayId: 2, group: "benchAcc", stepKind: "dumbbell", reps: [10, 10, 8], weekLoadsKg: [[30, 30, 34], [32, 32, 36], [34, 34, 38], [36, 36, 40]] },

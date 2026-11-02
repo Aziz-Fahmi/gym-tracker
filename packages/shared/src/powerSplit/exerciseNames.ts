@@ -31,7 +31,7 @@ export const EXERCISE_NAMES = {
   leverLegExtension: "Lever Leg Extension",
   hangingLegHipRaise: "Hanging Leg Hip Raise",
   weightedFrontPlank: "Weighted Front Plank",
-  weightedRussianTwist: "Weighted Russian Twist (Legs Up)",
+  cableKneelingCrunch: "Cable Kneeling Crunch", // replaced Weighted Russian Twist (Legs Up) 2026-10-31
 
   // Day 2
   dumbbellBenchPress: "Dumbbell Bench Press",

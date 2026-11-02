@@ -4,6 +4,15 @@
 // every time this runs; never touches the production database itself
 // (dump is read-only against prod).
 //
+// PushSubscription rows are deliberately excluded from the copy — those are
+// real browser/phone push endpoints. Carrying them into dev means dev's
+// server (rest-timer-end alerts, etc.) fires real pushes to your actual
+// devices, indistinguishable from a production notification even though
+// nothing is open there. Dev ends up with an empty PushSubscription table
+// (table/schema still restored, just no rows), which is correct — any
+// device that wants dev push notifications needs to re-subscribe against
+// the dev origin itself, a real (and separate) subscription.
+//
 // Run via: npm run devinstance:refresh-db
 
 const { execFileSync } = require("child_process");
@@ -58,7 +67,11 @@ function main() {
   console.log(`Dumping production database "${PROD.db}"...`);
   run(
     PG_DUMP,
-    ["-h", PROD.host, "-p", PROD.port, "-U", PROD.user, "-d", PROD.db, "-Fc", "--no-owner", "--no-privileges", "-f", dumpPath],
+    [
+      "-h", PROD.host, "-p", PROD.port, "-U", PROD.user, "-d", PROD.db, "-Fc", "--no-owner", "--no-privileges",
+      "--exclude-table-data=public.\"PushSubscription\"",
+      "-f", dumpPath,
+    ],
     PROD.password,
     `pg_dump ${PROD.db} -> ${dumpPath}`
   );

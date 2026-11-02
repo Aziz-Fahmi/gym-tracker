@@ -186,6 +186,40 @@ export interface ActivityMediaItem {
   type: "image" | "video";
 }
 
+// One line in the "how you earned it" breakdown on the post-finish XP
+// animation. `kind` picks the icon/color; mirrors apps/server/src/lib/rank.ts.
+export interface XpGainBreakdownItem {
+  label: string;
+  amount: number;
+  kind: "workout" | "activity" | "pr";
+}
+
+export interface LevelBadge {
+  name: string;
+  minLevel: number;
+  color: string;
+  gradientFrom: string;
+  gradientTo: string;
+  icon: string;
+}
+
+// Only present on a PATCH that actually transitions a session/activity log
+// into "completed" — null on every other PATCH (editing notes, etc.).
+export interface XpGainResult {
+  breakdown: XpGainBreakdownItem[];
+  totalGained: number;
+  levelBefore: number;
+  levelAfter: number;
+  leveledUp: boolean;
+  // Only true on an actual badge-tier change (e.g. Novice -> Grinder) —
+  // see rank.ts's identical comment. Drives the bigger celebration burst;
+  // an ordinary level-up within the same tier only gets the inline bar.
+  tierChanged: boolean;
+  xpIntoLevel: number;
+  xpForNextLevel: number;
+  badge: LevelBadge;
+}
+
 export interface ActivityLogDto {
   id: string;
   userId: string;
@@ -210,6 +244,8 @@ export interface ActivityLogDto {
   commentCount?: number;
   likedByMe?: boolean;
   previewComment?: { id: string; text: string; user: CommentAuthor } | null;
+  // Only present on a PATCH that transitions this log into "completed".
+  xpGain?: XpGainResult | null;
 }
 
 export const getActivities = (search?: string) =>
@@ -517,6 +553,8 @@ export interface SessionDto {
   commentCount?: number;
   likedByMe?: boolean;
   previewComment?: { id: string; text: string; user: CommentAuthor } | null;
+  // Only present on a PATCH that transitions this session into "completed".
+  xpGain?: XpGainResult | null;
 }
 
 export interface SessionMediaItem {
@@ -1465,6 +1503,7 @@ export interface PsOverride {
   setGroup: PsSetGroupKey | "all groups";
   fromWeek: number;
   deltaHalf: number;
+  repsDelta?: number;
   scope: "week" | "week-and-following" | "whole-block";
   includeDeload?: boolean;
   createdAt: string;
@@ -1533,6 +1572,10 @@ export const editPowerSplitSet = (
     fromWeek: number;
     currentWeightHalf: number;
     editedWeightHalf: number;
+    // Reps/seconds edit for bodyweight accessories — see powerSplit.ts route
+    // comment. Omit both for a plain weight edit.
+    currentReps?: number;
+    editedReps?: number;
     scope: "week" | "week-and-following" | "whole-block";
     includeDeload?: boolean;
   }

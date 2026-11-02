@@ -213,6 +213,12 @@ powerSplitRouter.post(
       fromWeek: number;
       currentWeightHalf: number;
       editedWeightHalf: number;
+      // Reps/seconds edit for bodyweight accessories (Hanging Leg Hip Raise,
+      // Weighted Front Plank) — these progress by rep/duration count, not
+      // load, so weight stays untouched (current === edited) and this is
+      // what actually carries the delta forward.
+      currentReps?: number;
+      editedReps?: number;
       scope: "week" | "week-and-following" | "whole-block";
       includeDeload?: boolean;
     };
@@ -246,6 +252,7 @@ powerSplitRouter.post(
       setGroup: body.setGroup as Override["setGroup"],
       fromWeek: body.fromWeek,
       deltaHalf: computeOverrideDelta(body.editedWeightHalf, body.currentWeightHalf),
+      repsDelta: body.currentReps != null && body.editedReps != null ? body.editedReps - body.currentReps : undefined,
       scope: body.scope,
       includeDeload: body.includeDeload,
       createdAt: new Date().toISOString(),

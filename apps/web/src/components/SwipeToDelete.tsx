@@ -1,6 +1,13 @@
 import { useRef, useState } from "react";
+import { Trash } from "@phosphor-icons/react";
 
 const REVEAL_WIDTH = 76;
+// Live-workout set rows (SetRow) want the revealed delete control to read as
+// a single square button sized to match the row's own "mark done" button
+// (44px, rounded-2xl) instead of a tall rectangle spanning the full row
+// height — a smaller reveal + a centered square button instead of one that
+// stretches to fill it.
+const COMPACT_REVEAL_WIDTH = 64;
 // Below this much horizontal movement, a touch/click is treated as a tap
 // (fires onClick) rather than a swipe — lets tap-to-edit and swipe-to-delete
 // share the same row without fighting each other.
@@ -13,6 +20,7 @@ export function SwipeToDelete({
   onDelete,
   onClick,
   rounded = true,
+  compact = false,
   children,
 }: {
   onDelete: () => void;
@@ -24,8 +32,11 @@ export function SwipeToDelete({
   // separate rounded cards, instead of the one rounded card it's meant to
   // read as; only the list's own outer corners should be visibly rounded.
   rounded?: boolean;
+  // SetRow's live-workout rows only — see COMPACT_REVEAL_WIDTH above.
+  compact?: boolean;
   children: React.ReactNode;
 }) {
+  const revealWidth = compact ? COMPACT_REVEAL_WIDTH : REVEAL_WIDTH;
   const [offset, setOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const startXRef = useRef(0);
@@ -43,14 +54,14 @@ export function SwipeToDelete({
     if (!isDragging) return;
     const delta = e.clientX - startXRef.current;
     if (Math.abs(delta) > DRAG_THRESHOLD) movedRef.current = true;
-    setOffset(Math.min(0, Math.max(-REVEAL_WIDTH, startOffsetRef.current + delta)));
+    setOffset(Math.min(0, Math.max(-revealWidth, startOffsetRef.current + delta)));
   }
 
   function handlePointerUp() {
     if (!isDragging) return;
     setIsDragging(false);
     if (movedRef.current) {
-      setOffset((o) => (o < -REVEAL_WIDTH / 2 ? -REVEAL_WIDTH : 0));
+      setOffset((o) => (o < -revealWidth / 2 ? -revealWidth : 0));
       return;
     }
     // A plain tap: if the delete button was already revealed, close it
@@ -64,17 +75,31 @@ export function SwipeToDelete({
 
   return (
     <div className={`relative overflow-hidden ${rounded ? "rounded-2xl" : ""}`}>
-      <div className="absolute inset-y-0 right-0 flex" style={{ width: REVEAL_WIDTH }}>
-        <button
-          onClick={() => {
-            onDelete();
-            setOffset(0);
-          }}
-          className="flex-1 text-xs font-medium text-white"
-          style={{ background: "var(--danger)" }}
-        >
-          Delete
-        </button>
+      <div className={`absolute inset-y-0 right-0 flex items-center ${compact ? "justify-center" : ""}`} style={{ width: revealWidth }}>
+        {compact ? (
+          <button
+            onClick={() => {
+              onDelete();
+              setOffset(0);
+            }}
+            aria-label="Delete set"
+            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ background: "var(--danger)" }}
+          >
+            <Trash size={18} weight="bold" color="#fff" />
+          </button>
+        ) : (
+          <button
+            onClick={() => {
+              onDelete();
+              setOffset(0);
+            }}
+            className="flex-1 h-full text-xs font-medium text-white"
+            style={{ background: "var(--danger)" }}
+          >
+            Delete
+          </button>
+        )}
       </div>
       <div
         data-swipe-exempt

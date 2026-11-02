@@ -5,7 +5,7 @@ import { Owned } from "../lib/ownership";
 import { canView } from "../lib/visibility";
 import { persistDataUrl } from "../lib/mediaStorage";
 import { batchSocialCounts } from "../lib/social";
-import { awardXp, XP } from "../lib/rank";
+import { awardXp, buildXpGainResult, XP, XpGainBreakdownItem, XpGainResult } from "../lib/rank";
 
 export const sessionsRouter = Router();
 
@@ -342,12 +342,46 @@ sessionsRouter.patch(
     // that happens to resend status: "completed" (e.g. editing duration
     // afterward) — otherwise finishing XP would be awarded repeatedly for
     // one workout.
+    let xpGain: XpGainResult | null = null;
     if (status === "completed" && owned.status !== "completed") {
+      const beforeUser = await prisma.user.findUnique({ where: { id: user.id }, select: { xp: true } });
+      const xpBeforeFinishBonus = beforeUser!.xp;
       await awardXp(user.id, XP.finishWorkout);
+
+      // PR badges and activity completions earned earlier in *this same*
+      // session were already awarded XP at their own call sites (per-set,
+      // per-activity-finish) — they're already baked into xpBeforeFinishBonus.
+      // Subtracting them back out reconstructs "XP at session start" for the
+      // level-bar animation, without a dedicated snapshot column.
+      const prBadgeCount = session.entries
+        .flatMap((e) => e.sets)
+        .reduce((sum, s) => sum + (s.prBadges ? (JSON.parse(s.prBadges) as number[]).length : 0), 0);
+      const activityCount = session.activityLogs.filter((l) => l.status === "completed").length;
+
+      const breakdown: XpGainBreakdownItem[] = [{ label: "Workout finished", amount: XP.finishWorkout, kind: "workout" }];
+      if (prBadgeCount > 0) {
+        breakdown.push({
+          label: `${prBadgeCount} new PR${prBadgeCount > 1 ? "s" : ""}`,
+          amount: prBadgeCount * XP.prBadge,
+          kind: "pr",
+        });
+      }
+      if (activityCount > 0) {
+        breakdown.push({
+          label: `${activityCount} activit${activityCount > 1 ? "ies" : "y"} logged`,
+          amount: activityCount * XP.finishActivity,
+          kind: "activity",
+        });
+      }
+
+      const xpAfterAll = xpBeforeFinishBonus + XP.finishWorkout;
+      const totalGained = breakdown.reduce((sum, b) => sum + b.amount, 0);
+      const xpAtStart = xpAfterAll - totalGained;
+      xpGain = buildXpGainResult(xpAtStart, xpAfterAll, breakdown);
     }
 
     const [withLabel] = await attachProgramDayLabels([session]);
-    res.json({ ...withLabel, media: session.media ? JSON.parse(session.media) : null });
+    res.json({ ...withLabel, media: session.media ? JSON.parse(session.media) : null, xpGain });
   })
 );
 

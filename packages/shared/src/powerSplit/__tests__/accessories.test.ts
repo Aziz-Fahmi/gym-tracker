@@ -36,7 +36,7 @@ describe("accessory golden values (weeks 1-4)", () => {
     ]);
   });
 
-  it("Day 1 session order: bench, incline bench, pushdown, overhead ext, squat, leg ext, hip raise, plank, russian twist", () => {
+  it("Day 1 session order: bench, incline bench, pushdown, overhead ext, squat, leg ext, hip raise, plank, kneeling crunch", () => {
     const week1 = weeks.find((w) => w.weekNumber === 1)!;
     const names = week1.days[1].map((e) => e.exerciseName);
     expect(names).toEqual([
@@ -48,7 +48,7 @@ describe("accessory golden values (weeks 1-4)", () => {
       "Lever Leg Extension",
       "Hanging Leg Hip Raise",
       "Weighted Front Plank",
-      "Weighted Russian Twist (Legs Up)",
+      "Cable Kneeling Crunch",
     ]);
   });
 

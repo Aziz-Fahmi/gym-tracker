@@ -5,7 +5,7 @@ import { Owned } from "../lib/ownership";
 import { canView } from "../lib/visibility";
 import { persistDataUrl } from "../lib/mediaStorage";
 import { batchSocialCounts } from "../lib/social";
-import { awardXp, XP } from "../lib/rank";
+import { awardXp, buildXpGainResult, XP, XpGainResult } from "../lib/rank";
 
 export const activityLogsRouter = Router();
 
@@ -171,11 +171,17 @@ activityLogsRouter.patch(
     // Only on the actual in_progress → completed transition — same guard as
     // sessions.ts's own finish-XP award, so re-patching an already-completed
     // log (e.g. editing its notes) never double-awards.
+    let xpGain: XpGainResult | null = null;
     if (status === "completed" && owned.status !== "completed") {
+      const beforeUser = await prisma.user.findUnique({ where: { id: user.id }, select: { xp: true } });
+      const xpBeforeFinishBonus = beforeUser!.xp;
       await awardXp(user.id, XP.finishActivity);
+      xpGain = buildXpGainResult(xpBeforeFinishBonus, xpBeforeFinishBonus + XP.finishActivity, [
+        { label: "Activity finished", amount: XP.finishActivity, kind: "activity" },
+      ]);
     }
 
-    res.json(toDto(log));
+    res.json({ ...toDto(log), xpGain });
   })
 );
 

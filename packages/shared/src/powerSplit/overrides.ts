@@ -27,13 +27,23 @@ export function applyOverrides(weeks: Week[], overrides: Override[], maxHalfForL
         const groups = ex.groups.map((g) => {
           const deltas = applicable.filter((o) => o.setGroup === "all groups" || o.setGroup === g.key);
           if (deltas.length === 0) return g;
-          const totalDelta = deltas.reduce((sum, o) => sum + o.deltaHalf, 0);
-          const newWeight = g.weightHalf + totalDelta;
+          const totalWeightDelta = deltas.reduce((sum, o) => sum + o.deltaHalf, 0);
+          const totalRepsDelta = deltas.reduce((sum, o) => sum + (o.repsDelta ?? 0), 0);
+          const newWeight = g.weightHalf + totalWeightDelta;
+          const newReps = Math.max(1, g.reps + totalRepsDelta);
+          // A bodyweight accessory's override never touches weightHalf (it's
+          // already 0 and stays 0) — only note the dimension that actually
+          // changed, so the calc chain doesn't read "base 0 + 0 = 0 kg" next
+          // to a real rep-count edit.
+          const weightNote =
+            totalWeightDelta !== 0 ? `base ${formatKg(g.weightHalf)} ${totalWeightDelta >= 0 ? "+" : "-"} ${formatKg(Math.abs(totalWeightDelta))} = ${formatKg(newWeight)} kg` : null;
+          const repsNote = totalRepsDelta !== 0 ? `base ${g.reps} ${totalRepsDelta >= 0 ? "+" : "-"} ${Math.abs(totalRepsDelta)} = ${newReps} reps` : null;
           return {
             ...g,
             weightHalf: newWeight,
+            reps: newReps,
             overrideApplied: true,
-            calcChain: `${g.calcChain.split(" (edited")[0]} (edited: base ${formatKg(g.weightHalf)} ${totalDelta >= 0 ? "+" : "-"} ${formatKg(Math.abs(totalDelta))} = ${formatKg(newWeight)} kg)`,
+            calcChain: `${g.calcChain.split(" (edited")[0]} (edited: ${[weightNote, repsNote].filter(Boolean).join(", ")})`,
           };
         });
         const maxHalf = maxHalfForLift(ex.liftId);

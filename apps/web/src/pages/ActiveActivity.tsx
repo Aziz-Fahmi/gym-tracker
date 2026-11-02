@@ -19,6 +19,7 @@ import {
 } from "../lib/workoutNotification";
 import { useT } from "../i18n/I18nContext";
 import { compressImageFile } from "../lib/imageCompress";
+import { XpGainCard, LevelUpBurst } from "../components/XpGain";
 
 export default function ActiveActivity() {
   const { id } = useParams<{ id: string }>();
@@ -41,6 +42,11 @@ export default function ActiveActivity() {
   const [pendingMedia, setPendingMedia] = useState<ActivityMediaItem[] | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  // No completion screen existed here before — a workout gets a "complete!"
+  // modal, so a standalone activity finish should feel just as acknowledged,
+  // just lighter (one card, no hierarchy/media gallery to show).
+  const [finishedLog, setFinishedLog] = useState<ActivityLogDto | null>(null);
+  const [showLevelUpBurst, setShowLevelUpBurst] = useState(false);
   const [savingDetails, setSavingDetails] = useState(false);
   const [savingMedia, setSavingMedia] = useState(false);
   const [editingDate, setEditingDate] = useState(false);
@@ -55,6 +61,14 @@ export default function ActiveActivity() {
       .then((u) => setSelfId(u.id))
       .catch(() => {});
   }, []);
+  useEffect(() => {
+    if (!finishedLog) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [finishedLog]);
   useEffect(() => {
     if (!log) return;
     setLikeCount(log.likeCount ?? 0);
@@ -133,7 +147,14 @@ export default function ActiveActivity() {
       // nothing to do here once it's finished, so it should land you back
       // on Profile the same way finishing a workout lands you on its
       // summary, instead of leaving you stranded on a now-static screen.
-      navigate("/profile");
+      // The XP card (and, on a tier change, the bigger burst) gets shown
+      // first via the modal below; navigation happens once it's dismissed.
+      if (updated.xpGain) {
+        setFinishedLog(updated);
+        if (updated.xpGain.tierChanged) setShowLevelUpBurst(true);
+      } else {
+        navigate("/profile");
+      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -541,6 +562,35 @@ export default function ActiveActivity() {
 
       {lightboxIndex != null && mediaItems[lightboxIndex] && (
         <MediaViewer items={mediaItems} initialIndex={lightboxIndex} onClose={() => setLightboxIndex(null)} />
+      )}
+      {finishedLog?.xpGain &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }}>
+            <div
+              className="w-full max-w-sm mx-auto rounded-[28px] p-5 flex flex-col gap-4 animate-gt-modal"
+              style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
+            >
+              <div className="flex flex-col items-center gap-2 py-1">
+                <span className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "var(--color-accent-900)" }}>
+                  <Check size={26} weight="bold" color="var(--color-accent)" />
+                </span>
+                <span className="text-[11px] tracking-[0.12em] uppercase" style={{ color: "var(--color-accent)" }}>
+                  Activity complete!
+                </span>
+                <span className="text-lg font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                  {getActivityName(finishedLog)}
+                </span>
+              </div>
+              <XpGainCard xpGain={finishedLog.xpGain} />
+              <button onClick={() => navigate("/profile")} className="btn-primary w-full h-11 text-sm">
+                Done
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+      {showLevelUpBurst && finishedLog?.xpGain?.tierChanged && (
+        <LevelUpBurst xpGain={finishedLog.xpGain} onDone={() => setShowLevelUpBurst(false)} />
       )}
       {dialog}
     </div>
