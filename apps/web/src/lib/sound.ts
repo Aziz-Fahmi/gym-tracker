@@ -18,6 +18,26 @@ function getContext(): AudioContext | null {
   return sharedCtx;
 }
 
+// `resume()` is async — it doesn't finish before this same gesture's other
+// synchronous work (e.g. the PATCH request a finish-activity tap kicks off)
+// has already moved on. That's invisible for a quick tap-and-wait like
+// marking a set done, but a tap that was the *very first* audio-touching
+// interaction in the tab (e.g. finishing the first activity in a workout
+// before ever marking a set done) can end up scheduling its tones on a
+// context that's still mid-resume, which some mobile WebViews drop instead
+// of queuing. Eagerly unlocking on the first touch anywhere on the page
+// removes that race entirely — by the time any "finish" button is actually
+// reachable, the context already had its one required gesture.
+if (typeof window !== "undefined") {
+  const unlock = () => {
+    getContext();
+    window.removeEventListener("pointerdown", unlock);
+    window.removeEventListener("touchstart", unlock);
+  };
+  window.addEventListener("pointerdown", unlock, { once: true });
+  window.addEventListener("touchstart", unlock, { once: true });
+}
+
 function tone(ctx: AudioContext, freq: number, startAt: number, durationSec: number, peakGain: number) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();

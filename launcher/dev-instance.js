@@ -32,19 +32,56 @@ function isPortOpen(port) {
   });
 }
 
+// netstat's PID column can come back as "0" (unresolvable) for a socket
+// this process doesn't have the rights to inspect — seen in this exact
+// environment, and it silently drops that PID from the taskkill loop below
+// with no error, leaving the old process running untouched while the
+// caller thinks the kill succeeded. If the port's still open after the
+// taskkill attempt, fall back to PowerShell's process table, which has
+// resolved real PIDs here even when netstat couldn't (same fix as
+// control-server.js's killPort — see its longer comment for the full story).
 function killPort(port) {
   return new Promise((resolve) => {
     exec(`netstat -ano | findstr :${port}`, (err, stdout) => {
-      if (!stdout) return resolve();
+      // Not filtered to "LISTENING" — a server mid-shutdown can show its
+      // own listening socket as FIN_WAIT_1 instead (seen in this exact
+      // environment: the old process was still alive, its socket just
+      // wasn't in LISTENING state anymore), and a LISTENING-only filter
+      // then finds no PID to kill at all. Match on the LOCAL address column
+      // actually being this port, in any state, instead — that's still
+      // specific to "a process bound to this port," just not restricted to
+      // a single phase of its socket lifecycle.
       const pids = new Set(
-        stdout
+        (stdout || "")
           .split("\n")
-          .filter((line) => line.includes("LISTENING"))
-          .map((line) => line.trim().split(/\s+/).pop())
-          .filter((pid) => pid && pid !== "0")
+          .map((line) => line.trim().split(/\s+/))
+          .filter((cols) => cols[0] === "TCP" && cols[1]?.endsWith(`:${port}`))
+          .map((cols) => cols[cols.length - 1])
+          .filter((pid) => pid && pid !== "0" && /^\d+$/.test(pid))
       );
-      if (pids.size === 0) return resolve();
-      Promise.all([...pids].map((pid) => new Promise((r) => exec(`taskkill /PID ${pid} /T /F`, r)))).then(() => resolve());
+      const killByPid = pids.size
+        ? Promise.all([...pids].map((pid) => new Promise((r) => exec(`taskkill /PID ${pid} /T /F`, r))))
+        : Promise.resolve();
+      killByPid.then(async () => {
+        // A killed process doesn't always release its socket in the exact
+        // same tick taskkill's own command exits — checking immediately
+        // produced false "still occupied" reports for a kill that had, in
+        // fact, already succeeded. A brief settling delay avoids that.
+        await new Promise((r) => setTimeout(r, 300));
+        if (await isPortOpen(port)) {
+          await new Promise((r) =>
+            exec(
+              `powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }"`,
+              r
+            )
+          );
+          await new Promise((r) => setTimeout(r, 300));
+          if (await isPortOpen(port)) {
+            console.error(`killPort(${port}): port still occupied after both taskkill and PowerShell fallback.`);
+          }
+        }
+        resolve();
+      });
     });
   });
 }

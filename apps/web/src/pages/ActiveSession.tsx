@@ -1943,6 +1943,8 @@ export default function ActiveSession() {
   async function handleCompleteFreeformActivity(key: string, activity: ActivityDto, sec: number, notes: string) {
     if (!id) return;
     markActivity();
+    hapticSetComplete();
+    playSetCompleteSound();
     try {
       const now = new Date().toISOString();
       await startActivityLog(activity.id, id, {

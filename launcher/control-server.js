@@ -71,17 +71,62 @@ function isPortOpen(port) {
 // Kills whatever is actually listening on a port, rather than tracking PIDs
 // ourselves — robust across this control server itself restarting (e.g. a
 // laptop reboot) without losing track of what it started earlier.
+//
+// Two bugs bit an actual deploy before this was rewritten: (1) this used to
+// be fire-and-forget (no returned Promise), so a caller doing
+// `killPort(x); await somethingElse()` had no way to actually wait for the
+// kill — it just raced on; (2) netstat's own PID column sometimes comes
+// back as "0" (unresolvable, seen in this exact environment) instead of the
+// real owning PID, which silently excluded it from the taskkill loop below
+// with no error — the build would succeed and the "deploy" would report
+// success while the old process just kept running untouched. Now this
+// actually awaits the taskkill attempt, then double-checks the port is
+// free; if it's still occupied (either cause above), it falls back to
+// PowerShell's process table, which has resolved real PIDs here even when
+// netstat couldn't.
 function killPort(port) {
-  exec(`netstat -ano | findstr :${port}`, (err, stdout) => {
-    if (!stdout) return;
-    const pids = new Set(
-      stdout
-        .split("\n")
-        .filter((line) => line.includes("LISTENING"))
-        .map((line) => line.trim().split(/\s+/).pop())
-        .filter((pid) => pid && pid !== "0")
-    );
-    for (const pid of pids) exec(`taskkill /PID ${pid} /T /F`);
+  return new Promise((resolve) => {
+    exec(`netstat -ano | findstr :${port}`, (err, stdout) => {
+      // Not filtered to "LISTENING" — a server mid-shutdown can show its
+      // own listening socket as FIN_WAIT_1 instead (seen in this exact
+      // environment: the old process was still alive, its socket just
+      // wasn't in LISTENING state anymore), and a LISTENING-only filter
+      // then finds no PID to kill at all. Match on the LOCAL address column
+      // actually being this port, in any state, instead — that's still
+      // specific to "a process bound to this port," just not restricted to
+      // a single phase of its socket lifecycle.
+      const pids = new Set(
+        (stdout || "")
+          .split("\n")
+          .map((line) => line.trim().split(/\s+/))
+          .filter((cols) => cols[0] === "TCP" && cols[1]?.endsWith(`:${port}`))
+          .map((cols) => cols[cols.length - 1])
+          .filter((pid) => pid && pid !== "0" && /^\d+$/.test(pid))
+      );
+      const killByPid = pids.size
+        ? Promise.all([...pids].map((pid) => new Promise((r) => exec(`taskkill /PID ${pid} /T /F`, r))))
+        : Promise.resolve();
+      killByPid.then(async () => {
+        // A killed process doesn't always release its socket in the exact
+        // same tick taskkill's own command exits — checking immediately
+        // produced false "still occupied" reports for a kill that had, in
+        // fact, already succeeded. A brief settling delay avoids that.
+        await new Promise((r) => setTimeout(r, 300));
+        if (await isPortOpen(port)) {
+          await new Promise((r) =>
+            exec(
+              `powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }"`,
+              r
+            )
+          );
+          await new Promise((r) => setTimeout(r, 300));
+          if (await isPortOpen(port)) {
+            console.error(`killPort(${port}): port still occupied after both taskkill and PowerShell fallback.`);
+          }
+        }
+        resolve();
+      });
+    });
   });
 }
 
@@ -128,8 +173,7 @@ function startServersNoBuild() {
 }
 
 function stopServers() {
-  killPort(4000);
-  killPort(5173);
+  return Promise.all([killPort(4000), killPort(5173)]);
 }
 
 function buildAll() {
@@ -151,18 +195,22 @@ function pruneDistAssets() {
 }
 
 // killPort's taskkill runs async (shelled out via exec), so starting again
-// immediately can race the old process still holding the port — poll until
-// both ports are actually free (rather than a fixed guess-and-hope delay)
-// before starting fresh. Capped so a genuinely stuck process can't hang this
-// forever; vite's strictPort (vite.config.ts) then fails loudly instead of
-// silently moving to a different port if something's still holding 5173.
+// killPort already waits for its own kill attempts (including the
+// PowerShell fallback) before resolving, so this is now a last-resort
+// backstop rather than the only thing standing between "stop" and "start" —
+// kept in case something outside killPort's control (a lingering TIME_WAIT,
+// a third process that grabbed the port in between) needs a moment more.
+// Capped so a genuinely stuck process can't hang this forever; vite's
+// strictPort (vite.config.ts) then fails loudly instead of silently moving
+// to a different port if something's still holding 5173.
 async function waitForPortsFree() {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     const [backendUp, frontendUp] = await Promise.all([isPortOpen(4000), isPortOpen(5173)]);
-    if (!backendUp && !frontendUp) break;
+    if (!backendUp && !frontendUp) return;
     await new Promise((r) => setTimeout(r, 300));
   }
+  console.error("deployServers: port(s) still occupied after waiting — starting anyway, but the swap may silently fail.");
 }
 
 // The actual fix for "the app stops working for users during an update":
@@ -175,7 +223,7 @@ async function waitForPortsFree() {
 async function deployServers() {
   await buildAll();
   pruneDistAssets();
-  stopServers();
+  await stopServers();
   await waitForPortsFree();
   startServersNoBuild();
 }
