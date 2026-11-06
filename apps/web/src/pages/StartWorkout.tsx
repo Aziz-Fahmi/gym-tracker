@@ -9,6 +9,7 @@ import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
 import { RoutineCards } from "../components/RoutineCards";
+import { SegmentBar } from "../components/SegmentBar";
 import { SwipeBlocks } from "../components/SwipeBlocks";
 import { createSession, getExercises, getPowerSplitBlock, getUser, listPowerSplitBlocks, listSessions, PsBlock, PsDayId, PsWeek } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
@@ -238,26 +239,27 @@ export default function StartWorkout() {
               <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center" style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)" }}>
                 <Stack size={17} weight="bold" />
               </span>
-              <span className="flex-1 min-w-0 flex flex-col gap-1">
-                <span className="text-[16px] font-semibold">Block {splitBlock.blockNumber}</span>
+              <div
+                className="flex-1 min-w-0 flex flex-col rounded-xl px-3 py-1.5 overflow-hidden"
+                style={{ background: "color-mix(in oklab, var(--neon) 10%, var(--color-neutral-900))" }}
+              >
+                <span className="truncate text-[15px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+                  Block {splitBlock.blockNumber}
+                  {currentWeekInfo && ` · Week ${currentWeekInfo.number} of ${currentWeekInfo.total}`}
+                </span>
                 {currentWeekInfo && (
-                  <span className="flex items-center gap-1 pl-2.5 text-xs font-medium" style={{ color: "var(--color-neutral-400)" }}>
-                    <ArrowElbowDownRight size={11} color="var(--color-neutral-600)" className="shrink-0" />
-                    Week {currentWeekInfo.number} ({currentWeekInfo.pos} of {currentWeekInfo.total})
+                  <span className="mt-1.5">
+                    <SegmentBar total={currentWeekInfo.total} filled={currentWeekInfo.pos} dimCurrent />
                   </span>
                 )}
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: "var(--color-neutral-800)" }}>
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{ width: `${(completedDays.size / 4) * 100}%`, background: "var(--neon)" }}
-                    />
-                  </div>
-                  <span className="text-[11px] shrink-0" style={{ color: "var(--color-neutral-500)" }}>
-                    {completedDays.size}/4 this week
-                  </span>
-                </div>
-              </span>
+                <span className="flex items-center gap-1 pl-2 truncate text-[11px] font-medium mt-1.5" style={{ color: "var(--color-accent-200)" }}>
+                  <ArrowElbowDownRight size={9} className="shrink-0" />
+                  Day {nextSplitDay} of 4
+                </span>
+                <span className="mt-1.5 ml-2" style={{ width: "calc(100% - 0.5rem)" }}>
+                  <SegmentBar total={4} filled={completedDays.size} />
+                </span>
+              </div>
               <CaretRight size={14} color="var(--color-neutral-600)" />
             </button>
             <div className="px-3.5 pb-3">

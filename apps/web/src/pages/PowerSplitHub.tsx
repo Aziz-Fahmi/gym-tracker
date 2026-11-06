@@ -7,6 +7,7 @@ import { ChartInfoButton } from "../components/ChartInfo";
 import { EntityImage } from "../components/EntityImage";
 import { KgInput } from "../components/KgInput";
 import { Nav } from "../components/Nav";
+import { SegmentBar } from "../components/SegmentBar";
 import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettings } from "@gym-tracker/shared";
 import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
 import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
@@ -176,20 +177,7 @@ export default function PowerSplitHub() {
                 </button>
               </div>
 
-              {currentWeekInfo && (
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: currentWeekInfo.total }, (_, i) => i + 1).map((n) => (
-                    <span
-                      key={n}
-                      className="flex-1 h-1.5 rounded-full"
-                      style={{
-                        background: n <= currentWeekInfo.pos ? "var(--neon)" : "var(--color-neutral-800)",
-                        opacity: n === currentWeekInfo.pos ? 0.55 : 1,
-                      }}
-                    />
-                  ))}
-                </div>
-              )}
+              {currentWeekInfo && <SegmentBar total={currentWeekInfo.total} filled={currentWeekInfo.pos} dimCurrent />}
 
               {currentDay != null && (
                 <div className="flex items-center justify-between rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>

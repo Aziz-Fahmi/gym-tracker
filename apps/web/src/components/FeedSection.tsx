@@ -4,6 +4,7 @@ import { ArrowElbowDownRight, Barbell, CaretLeft, CaretRight, Check, Stack, Book
 import { getActivityIcon } from "../lib/activityIcons";
 import { ActivityLogDto, CommentAuthor, CommentDto, FeedAuthor, getFeed, getUser, listPowerSplitBlocks, PostTarget, SessionDto, SessionMediaItem } from "../api";
 import { MediaViewer } from "./MediaViewer";
+import { SegmentBar } from "./SegmentBar";
 import { CommentsSheet, SocialBar } from "./SocialActions";
 import { dayKey } from "./RangeCalendar";
 import { getActivityName, getWorkoutName, parsePowerSplitSessionName, saveSessionAsRoutine, workoutHierarchyLines } from "../lib/workoutActions";
@@ -203,8 +204,8 @@ function FeedCardShell({
   when,
   title,
   titleHierarchy,
-  titleProgress,
-  titleDayProgress,
+  weekSegments,
+  daySegments,
   titleIcon,
   chips,
   prHighlights,
@@ -244,12 +245,12 @@ function FeedCardShell({
   // Fraction (0-1) of a Power Split block's weeks completed through this
   // session's week — drawn as a thin bar under the pill so block progress
   // reads at a glance instead of needing "Week 3 of 5" spelled out twice.
-  // Only meaningful alongside titleHierarchy; ignored otherwise.
-  titleProgress?: number | null;
-  // Fraction (0-1) of the current week's days completed through this
-  // session's day — a second, dimmer bar nested under the "Day X of 4"
-  // line, mirroring how a day nests inside a week.
-  titleDayProgress?: number | null;
+  // Same segmented-bar style as the Power Split plan builder's own week
+  // progress (PowerSplitHub) — only meaningful alongside titleHierarchy.
+  weekSegments?: { total: number; filled: number } | null;
+  // Same style as the plan builder's day progress (PowerSplitWeeks), nested
+  // under the "Day X of 4" line.
+  daySegments?: { total: number; filled: number } | null;
   // An activity log's own icon (Running, Cycling, ...) shown to the left of
   // its title — a lift session has no single equivalent icon, so this stays
   // optional rather than every card getting one.
@@ -359,27 +360,18 @@ function FeedCardShell({
             <span className="truncate text-[15px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
               {titleHierarchy[0]}
             </span>
-            {titleProgress != null && (
-              <span className="mt-1 h-[3px] w-full rounded-full overflow-hidden" style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)" }}>
-                <span
-                  className="block h-full rounded-full transition-[width]"
-                  style={{ width: `${Math.round(Math.min(1, Math.max(0, titleProgress)) * 100)}%`, background: "var(--color-accent)" }}
-                />
+            {weekSegments && (
+              <span className="mt-1.5">
+                <SegmentBar total={weekSegments.total} filled={weekSegments.filled} dimCurrent />
               </span>
             )}
-            <span className="flex items-center gap-1 pl-2 truncate text-[11px] font-medium mt-1" style={{ color: "var(--color-accent-200)" }}>
+            <span className="flex items-center gap-1 pl-2 truncate text-[11px] font-medium mt-1.5" style={{ color: "var(--color-accent-200)" }}>
               <ArrowElbowDownRight size={9} className="shrink-0" />
               {titleHierarchy[1]}
             </span>
-            {titleDayProgress != null && (
-              <span
-                className="mt-1 ml-2 h-[2px] rounded-full overflow-hidden"
-                style={{ width: "calc(100% - 0.5rem)", background: "color-mix(in oklab, var(--color-accent-200) 20%, transparent)" }}
-              >
-                <span
-                  className="block h-full rounded-full transition-[width]"
-                  style={{ width: `${Math.round(Math.min(1, Math.max(0, titleDayProgress)) * 100)}%`, background: "var(--color-accent-200)" }}
-                />
+            {daySegments && (
+              <span className="mt-1.5 ml-2" style={{ width: "calc(100% - 0.5rem)" }}>
+                <SegmentBar total={daySegments.total} filled={daySegments.filled} dimCurrent />
               </span>
             )}
           </div>
@@ -619,8 +611,8 @@ export function WorkoutFeedRow({
     psParsed && psWeeksTotal
       ? ([`Block ${psParsed.blockNumber} · Week ${psParsed.weekNumber} of ${psWeeksTotal}`, `Day ${psParsed.dayId} of 4`] as [string, string])
       : workoutHierarchyLines(session);
-  const titleProgress = psParsed && psWeeksTotal ? (psParsed.weekNumber - 1) / psWeeksTotal : null;
-  const titleDayProgress = psParsed && psWeeksTotal ? psParsed.dayId / 4 : null;
+  const weekSegments = psParsed && psWeeksTotal ? { total: psWeeksTotal, filled: psParsed.weekNumber } : null;
+  const daySegments = psParsed && psWeeksTotal ? { total: 4, filled: psParsed.dayId } : null;
   const [likeCount, setLikeCount] = useState(session.likeCount ?? 0);
   const [commentCount, setCommentCount] = useState(session.commentCount ?? 0);
   const [likedByMe, setLikedByMe] = useState(session.likedByMe ?? false);
@@ -667,8 +659,8 @@ export function WorkoutFeedRow({
       ).toLocaleTimeString(LOCALE[language], { hour: "numeric", minute: "2-digit" })}`}
       title={getWorkoutName(session)}
       titleHierarchy={titleHierarchy}
-      titleProgress={titleProgress}
-      titleDayProgress={titleDayProgress}
+      weekSegments={weekSegments}
+      daySegments={daySegments}
       chips={[
         { icon: <Timer size={14} color="var(--color-accent)" />, value: hm(durationMin) },
         { icon: <Barbell size={14} color="var(--color-accent)" />, value: `${formatCompactWeight(volume)} ${weightUnit}` },
