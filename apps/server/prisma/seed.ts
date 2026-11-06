@@ -153,6 +153,12 @@ async function main() {
     ["Boxing", "HandFist"],
     ["Horseback Riding", "Horse"],
     ["Rock Climbing", "Mountains"],
+    ["Treadmill", "PersonSimpleRun"],
+    ["Stationary Bike", "PersonSimpleBike"],
+    ["Rowing Machine", "Boat"],
+    ["Elliptical", "PersonSimpleRun"],
+    ["Stair Climber", "Stairs"],
+    ["Assault Bike", "PersonSimpleBike"],
   ];
   for (const [name, icon] of ACTIVITIES) {
     await prisma.activity.upsert({

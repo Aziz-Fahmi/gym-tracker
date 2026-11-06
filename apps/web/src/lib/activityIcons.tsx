@@ -40,6 +40,8 @@ import {
   BeachBall,
   Waves,
   Parachute,
+  Boat,
+  Stairs,
   type Icon,
 } from "@phosphor-icons/react";
 
@@ -88,6 +90,8 @@ export const ACTIVITY_ICON_LIBRARY: Record<string, Icon> = {
   BeachBall,
   Waves,
   Parachute,
+  Boat,
+  Stairs,
 };
 
 export const ACTIVITY_ICON_KEYS = Object.keys(ACTIVITY_ICON_LIBRARY);
@@ -115,6 +119,12 @@ const DEFAULT_ICON_BY_NAME: Record<string, Icon> = {
   Boxing: HandFist,
   "Horseback Riding": Horse,
   "Rock Climbing": Mountains,
+  Treadmill: PersonSimpleRun,
+  "Stationary Bike": PersonSimpleBike,
+  "Rowing Machine": Boat,
+  Elliptical: PersonSimpleRun,
+  "Stair Climber": Stairs,
+  "Assault Bike": PersonSimpleBike,
 };
 
 export function getActivityIcon(activity: { name: string; icon?: string | null }) {

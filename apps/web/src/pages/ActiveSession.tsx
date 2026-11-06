@@ -42,7 +42,15 @@ import {
   startActivityLog,
   updateActivityLog,
 } from "../api";
-import { applySessionChangesToDay, DayChanges, dayHasAnyChanges, getDayChanges, parseDayBlockWeek, parseSplitAndDay } from "../lib/workoutActions";
+import {
+  applySessionChangesToDay,
+  DayChanges,
+  dayHasAnyChanges,
+  getDayChanges,
+  isPowerSplitBlockWorkout,
+  parsePowerSplitSessionName,
+  workoutHierarchyLines,
+} from "../lib/workoutActions";
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
 import { getActivityIcon } from "../lib/activityIcons";
@@ -122,6 +130,7 @@ export function SessionActivityCard({
   onSaveDetails,
   onUpdateDuration,
   onDiscard,
+  onReplace,
 }: {
   log: ActivityLogDto;
   distanceUnit: DistanceUnit;
@@ -130,6 +139,11 @@ export function SessionActivityCard({
   onSaveDetails: (log: ActivityLogDto, distance: string, notes: string) => void | Promise<void>;
   onUpdateDuration: (log: ActivityLogDto, sec: number | null) => void;
   onDiscard: (log: ActivityLogDto) => void | Promise<void>;
+  // Only passed from the live-workout list (not ActiveActivity's standalone
+  // single-activity page, where "replace" has nothing to swap it against) —
+  // its presence is what switches the header to the 3-dot Replace/Remove
+  // menu instead of the plain inline discard button.
+  onReplace?: (log: ActivityLogDto) => void;
 }) {
   const [distance, setDistance] = useState("");
   const [notes, setNotes] = useState(log.notes ?? "");
@@ -200,6 +214,14 @@ export function SessionActivityCard({
         <div className="flex items-center gap-2.5">
           <Icon size={18} color="var(--color-accent)" />
           <span className="flex-1 text-[15px] font-semibold">{log.activity.name}</span>
+          {!readOnly && onReplace && (
+            <DropdownMenu
+              items={[
+                { label: "Replace activity", icon: <ArrowsClockwise size={16} />, onSelect: () => onReplace(log) },
+                { label: "Remove activity", icon: <Trash size={16} />, danger: true, onSelect: handleDiscardClick },
+              ]}
+            />
+          )}
         </div>
         <textarea
           placeholder="Notes"
@@ -236,7 +258,7 @@ export function SessionActivityCard({
         <div
           className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
           style={{
-            gridTemplateColumns: readOnly ? "minmax(0,1fr) 44px" : "minmax(0,1fr) 44px 44px",
+            gridTemplateColumns: readOnly || onReplace ? "minmax(0,1fr) 44px" : "minmax(0,1fr) 44px 44px",
             background: "color-mix(in srgb, var(--neon) 10%, transparent)",
           }}
         >
@@ -259,7 +281,7 @@ export function SessionActivityCard({
           >
             <Check size={18} weight="bold" />
           </span>
-          {!readOnly && (
+          {!readOnly && !onReplace && (
             <button
               onClick={handleDiscardClick}
               disabled={discarding}
@@ -290,6 +312,14 @@ export function SessionActivityCard({
       <div className="flex items-center gap-2.5">
         <Icon size={18} color="var(--color-accent)" />
         <span className="flex-1 text-[15px] font-semibold">{log.activity.name}</span>
+        {!readOnly && onReplace && (
+          <DropdownMenu
+            items={[
+              { label: "Replace activity", icon: <ArrowsClockwise size={16} />, onSelect: () => onReplace(log) },
+              { label: "Remove activity", icon: <Trash size={16} />, danger: true, onSelect: handleDiscardClick },
+            ]}
+          />
+        )}
       </div>
       <div className="flex items-baseline gap-2.5">
         <span className="text-[26px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
@@ -348,15 +378,17 @@ export function SessionActivityCard({
           >
             <Check size={18} weight="bold" />
           </button>
-          <button
-            onClick={handleDiscardClick}
-            disabled={discarding}
-            aria-label="Discard activity"
-            className="w-11 h-11 rounded-2xl flex items-center justify-center opacity-70 active:opacity-100 active:scale-90 transition-all shrink-0 disabled:opacity-40"
-            style={{ border: "1px solid var(--color-neutral-800)" }}
-          >
-            <X size={16} color="var(--danger)" />
-          </button>
+          {!onReplace && (
+            <button
+              onClick={handleDiscardClick}
+              disabled={discarding}
+              aria-label="Discard activity"
+              className="w-11 h-11 rounded-2xl flex items-center justify-center opacity-70 active:opacity-100 active:scale-90 transition-all shrink-0 disabled:opacity-40"
+              style={{ border: "1px solid var(--color-neutral-800)" }}
+            >
+              <X size={16} color="var(--danger)" />
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -374,12 +406,14 @@ function PendingActivityCard({
   initialMinutes = 0,
   onComplete,
   onDismiss,
+  onReplace,
   onDraftChange,
 }: {
   activity: ActivityDto;
   initialMinutes?: number;
   onComplete: (sec: number, notes: string) => void;
   onDismiss: () => void;
+  onReplace: () => void;
   // Mirrors the in-progress duration/notes up to the parent so a card left
   // untouched (picked, never tapped "Complete") can still be auto-finished
   // with whatever was entered when the workout itself is finished — without
@@ -397,6 +431,12 @@ function PendingActivityCard({
       <div className="flex items-center gap-2.5">
         <Icon size={18} color="var(--color-accent)" />
         <span className="flex-1 text-[15px] font-semibold">{activity.name}</span>
+        <DropdownMenu
+          items={[
+            { label: "Replace activity", icon: <ArrowsClockwise size={16} />, onSelect: onReplace },
+            { label: "Remove activity", icon: <Trash size={16} />, danger: true, onSelect: onDismiss },
+          ]}
+        />
       </div>
       <textarea
         placeholder="Notes"
@@ -411,7 +451,7 @@ function PendingActivityCard({
         className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
         style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
       />
-      <div className="grid items-center gap-1 p-1.5 rounded-2xl" style={{ gridTemplateColumns: "minmax(0,1fr) 44px 44px" }}>
+      <div className="grid items-center gap-1 p-1.5 rounded-2xl" style={{ gridTemplateColumns: "minmax(0,1fr) 44px" }}>
         <button
           onClick={() => setPickerOpen(true)}
           className="h-12 rounded-xl flex items-center justify-center text-[16px] font-semibold"
@@ -430,14 +470,6 @@ function PendingActivityCard({
           style={{ background: "var(--neon)", color: "#0a0a0a" }}
         >
           <Check size={18} weight="bold" />
-        </button>
-        <button
-          onClick={onDismiss}
-          aria-label="Remove activity"
-          className="w-11 h-11 rounded-2xl flex items-center justify-center opacity-70 active:opacity-100 active:scale-90 transition-all shrink-0"
-          style={{ border: "1px solid var(--color-neutral-800)" }}
-        >
-          <X size={16} color="var(--danger)" />
         </button>
       </div>
       {pickerOpen && (
@@ -555,45 +587,11 @@ function MediaThumbStrip({
   );
 }
 
-// Two-line "split on top, workout underneath" breakdown for any workout
-// title surface in this file — the header pill, the rename popup, and the
-// finish-summary card all used to just show one flat (sometimes run-on)
-// string. Block+Week collapse onto one top line here (there's no room for
-// three stacked lines in a single-line header), Day goes on the line below
-// with the connector arrow; custom routines get [splitName, dayName]
-// straight from parseSplitAndDay. Returns null for anything unparseable
-// (freeform workouts, a user-typed custom name) so callers fall back to the
-// plain flat name.
-function workoutHierarchyLines(session: Pick<SessionDto, "name" | "programDayLabel">): [string, string] | null {
-  const name = getWorkoutName(session);
-  const dayBlockWeek = parseDayBlockWeek(name);
-  if (dayBlockWeek) {
-    const [dayLabel, blockLabel, weekLabel] = dayBlockWeek;
-    return [`${blockLabel} · ${weekLabel}`, dayLabel];
-  }
-  return parseSplitAndDay(session);
-}
-
 // Power Split block days are auto-named by the block/week/day they belong to
 // ("Day 2 — Block 3, Week 1") — the name carries real structural meaning
 // (which day of which week of which block), so letting it be freely
 // overwritten would desync it from that structure. Custom-routine and
 // freeform sessions have no such constraint.
-function isPowerSplitBlockWorkout(session: Pick<SessionDto, "name" | "programDayLabel">): boolean {
-  return parseDayBlockWeek(getWorkoutName(session)) != null;
-}
-
-const POWER_SPLIT_NAME_RE = /^Day (\d+) — Block #?(\d+), Week (\d+)$/;
-
-// Numeric counterpart of `parseDayBlockWeek` — that one returns display
-// strings ("Day 2", "Block 3"), this one returns the actual ids needed to
-// go fetch the PowerSplitBlock this session belongs to (there's no FK from
-// WorkoutSession back to it — the name is the only link).
-function parsePowerSplitSessionName(session: Pick<SessionDto, "name" | "programDayLabel">): { dayId: number; blockNumber: number; weekNumber: number } | null {
-  const match = POWER_SPLIT_NAME_RE.exec(getWorkoutName(session));
-  if (!match) return null;
-  return { dayId: Number(match[1]), blockNumber: Number(match[2]), weekNumber: Number(match[3]) };
-}
 
 // Accessory/bodybuilding sets in a Power Split day aren't %TM-based (unlike
 // the main lift), so there's no mechanism carrying a weight you actually
@@ -741,9 +739,15 @@ interface PlannedSetInfo {
 
 // A PsSetGroup's `sets` count can be >1 (several consecutive literal sets
 // sharing one target/RPE) and there's no FK from a SetLog back to a
-// PsSetGroup, so matching is positional: flatten the day's main-lift groups
-// into one entry per literal set, then index by the set's position in the
-// session's own `sets` array (same order they were created in).
+// PsSetGroup, so matching is positional — but only among WORKING sets.
+// Warmup groups are dropped entirely: warmups are never %TM/RPE-prescribed,
+// so a warmup set logged in the app should never show those columns, and
+// including them here would also shift every working set's index by however
+// many warmups preceded it. The caller indexes into this by the set's own
+// working-set number (1, 2, 3…, from `withSetLabels`), not its raw position
+// in the session's `sets` array — that position shifts whenever a new set
+// (warmup or working) is inserted ahead of others, which used to misalign
+// every planned lookup behind the insertion point.
 function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, exerciseName: string): PlannedSetInfo[] | null {
   const week = block.weeks.find((w) => w.weekNumber === weekNumber);
   if (!week) return null;
@@ -752,6 +756,7 @@ function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, 
   if (!ex) return null;
   const flat: PlannedSetInfo[] = [];
   for (const g of ex.groups) {
+    if (g.isWarmup) continue;
     const rpe = g.prescribedRir != null ? round1(10 - g.prescribedRir) : null;
     const info: PlannedSetInfo = {
       percent: g.actualPercent,
@@ -762,6 +767,18 @@ function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, 
     for (let i = 0; i < g.sets; i++) flat.push(info);
   }
   return flat;
+}
+
+// A logged set the user manually added beyond this exercise's prescribed
+// count (e.g. an extra top-set rep) has no plan entry of its own — repeat
+// the last prescribed working set's %TM/RPE rather than showing nothing,
+// since it's almost always meant as "one more at the same target."
+function plannedForSet(planned: PlannedSetInfo[] | null, set: SetLogDto & { label: string }): PlannedSetInfo | null {
+  if (!planned || planned.length === 0 || set.isWarmup) return null;
+  const workingNumber = Number(set.label);
+  if (!Number.isFinite(workingNumber) || workingNumber < 1) return null;
+  const idx = Math.min(workingNumber - 1, planned.length - 1);
+  return planned[idx];
 }
 
 // Locked set-row column ratios and focused-card layout — hand-tuned
@@ -849,12 +866,29 @@ export default function ActiveSession() {
   }, [session?.id]);
 
   // Restores scroll position after returning from "View in library" on an
-  // exercise row — a real route change, so this page unmounts/remounts.
+  // exercise row, or "Replace activity" — both a real route change, so this
+  // page unmounts/remounts.
   useEffect(() => {
     if (scrollRestoredRef.current || !session) return;
     scrollRestoredRef.current = true;
     const y = consumeReturnScroll();
-    if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+    if (!y) return;
+    const scrollToTarget = () => window.scrollTo(0, y);
+    // A single rAF isn't always enough — session.entries renders synchronously,
+    // but per-exercise async data (previous records, images) can still grow
+    // the page's real height after that first paint. Restoring immediately
+    // against a still-short page clamps the scroll to whatever max it allows
+    // at that instant (often near the top on a long workout with an
+    // in-progress exercise further up), and nothing re-applies it once the
+    // rest of the content streams in and the page actually grows tall enough.
+    // Re-trying a couple more times over the next moment catches that.
+    requestAnimationFrame(() => requestAnimationFrame(scrollToTarget));
+    const t1 = window.setTimeout(scrollToTarget, 150);
+    const t2 = window.setTimeout(scrollToTarget, 400);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
   }, [session]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [editingDate, setEditingDate] = useState(false);
@@ -943,26 +977,74 @@ export default function ActiveSession() {
     { key: string; activity: ActivityDto; minutes: number; notes: string }[]
   >([]);
   const pendingActivityRef = useRef<HTMLDivElement>(null);
-  // Every Power Split block-day workout gets a 10-minute cycling finisher
-  // seeded as a pending activity card right after the last exercise — same
-  // as picking it via "+ Add Activity" — so it's visible and editable
-  // throughout the workout instead of being silently logged only at Finish.
+  // Every Power Split block-day workout gets a finisher activity seeded as a
+  // pending activity card right after the last exercise — same as picking it
+  // via "+ Add Activity" — so it's visible and editable throughout the
+  // workout instead of being silently logged only at Finish. Defaults to
+  // "Cycling, 10 min" until the lifter swaps it for something else and opts
+  // (via the finish-review prompt) to keep that as the new default, saved in
+  // `workoutSettings.psFinisherActivity`.
   const psCyclingSeededRef = useRef(false);
+  // What got seeded this session — compared against what's actually left in
+  // `pendingFreeformActivities`/logged by finish time to detect a swap, and
+  // checked by `handleDismissFreeformActivity`/`handleReplaceSessionActivity`
+  // so dismissing or replacing THIS specific card (not some unrelated
+  // freeform activity) can mark it resolved below. `key` is only ever set
+  // within the mount that actually created the pending card — after a
+  // remount there's no live pending entry for it to match against anyway.
+  const psSeededFinisherRef = useRef<{ key?: string; id: string; name: string; icon: string | null } | null>(null);
+  // Both persisted past a remount (sessionStorage, not state/refs) — "Replace"
+  // navigates away to the activity picker and back, which fully unmounts
+  // this page and loses everything in-memory (`pendingFreeformActivities`,
+  // the refs above). Without these:
+  //  - the seed effect below has no way to tell "the lifter deliberately got
+  //    rid of this" from "fresh page load, nothing's happened yet" and would
+  //    just re-seed the default finisher alongside whatever was just picked
+  //    as its replacement — two cards instead of one.
+  //  - the finish-review swap-detection effect would have no record of what
+  //    the ORIGINAL seeded activity even was once `psSeededFinisherRef` reset
+  //    to null on remount, so it could never recognize a swap happened at
+  //    all — the "keep this as your finisher?" prompt just silently never
+  //    appeared.
+  const psFinisherResolvedStorageKey = id ? `gym-tracker-ps-finisher-resolved-${id}` : null;
+  const psFinisherSeedStorageKey = id ? `gym-tracker-ps-finisher-seed-${id}` : null;
   useEffect(() => {
     if (!session || readOnly) return;
     if (psCyclingSeededRef.current) return;
     if (!isPowerSplitBlockWorkout(session)) return;
+    // Restore what was originally seeded, even on a mount that won't reseed
+    // the card itself (resolved) — the finish-review diff still needs it.
+    if (!psSeededFinisherRef.current && psFinisherSeedStorageKey) {
+      try {
+        const raw = sessionStorage.getItem(psFinisherSeedStorageKey);
+        if (raw) psSeededFinisherRef.current = JSON.parse(raw);
+      } catch {
+        // non-critical — worst case the finish-review swap prompt just won't fire
+      }
+    }
+    if (psFinisherResolvedStorageKey && localStorage.getItem(psFinisherResolvedStorageKey) === "1") {
+      psCyclingSeededRef.current = true;
+      return;
+    }
+    const preferred = workoutSettings.psFinisherActivity;
+    const fallbackName = preferred?.name ?? "Cycling";
     // Reopening an already-finished/in-progress session that already has
     // this logged for real shouldn't add a second, duplicate pending one.
-    if (session.activityLogs.some((l) => l.activity.name === "Cycling")) return;
+    if (session.activityLogs.some((l) => l.activity.name === fallbackName)) return;
     psCyclingSeededRef.current = true;
-    getActivities("Cycling")
+    getActivities(fallbackName)
       .then((matches) => {
-        const activity = matches.find((a) => a.name === "Cycling") ?? matches[0];
+        const activity = matches.find((a) => a.name === fallbackName) ?? matches[0];
         if (!activity) return;
-        setPendingFreeformActivities((prev) =>
-          prev.some((p) => p.activity.id === activity.id) ? prev : [...prev, { key: crypto.randomUUID(), activity, minutes: 10, notes: "" }]
-        );
+        const key = crypto.randomUUID();
+        const seed = { key, id: activity.id, name: activity.name, icon: activity.icon };
+        psSeededFinisherRef.current = seed;
+        try {
+          if (psFinisherSeedStorageKey) sessionStorage.setItem(psFinisherSeedStorageKey, JSON.stringify({ id: seed.id, name: seed.name, icon: seed.icon }));
+        } catch {
+          // non-critical — worst case the finish-review swap prompt just won't fire after a remount
+        }
+        setPendingFreeformActivities((prev) => (prev.some((p) => p.activity.id === activity.id) ? prev : [...prev, { key, activity, minutes: preferred?.minutes ?? 10, notes: "" }]));
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1079,6 +1161,37 @@ export default function ActiveSession() {
   useEffect(() => {
     if (!showFinishReview || !session || !psLiveBlock || psLiveDayId == null || psLiveWeekNumber == null) return;
     setPsAccessoryDiffs(computeAccessoryWeightDiffs(session, psLiveBlock, psLiveDayId, psLiveWeekNumber));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showFinishReview]);
+  // Power Split finisher swap — if the seeded finisher activity (Cycling, or
+  // whatever's already saved as the preferred one) got swapped for a
+  // different single activity this session, offer to remember that choice
+  // for future Power Split workouts. Only fires when exactly one freeform
+  // activity (pending or logged) remains and it isn't the seeded one —
+  // anything more ambiguous (the seeded one is still there, or several
+  // activities were logged) is left alone rather than guessed at.
+  const [psFinisherSwap, setPsFinisherSwap] = useState<{
+    from: { id: string; name: string; icon: string | null };
+    to: { id: string; name: string; icon: string | null; minutes: number };
+    keep: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!showFinishReview || !session) return;
+    const seeded = psSeededFinisherRef.current;
+    if (!seeded || !isPowerSplitBlockWorkout(session)) {
+      setPsFinisherSwap(null);
+      return;
+    }
+    const touched = [
+      ...session.activityLogs.map((l) => ({ id: l.activityId, name: l.activity.name, icon: l.activity.icon, minutes: Math.round((l.durationSec ?? 0) / 60) })),
+      ...pendingFreeformActivities.map((p) => ({ id: p.activity.id, name: p.activity.name, icon: p.activity.icon, minutes: p.minutes })),
+    ];
+    if (touched.some((a) => a.id === seeded.id) || touched.length !== 1) {
+      setPsFinisherSwap(null);
+      return;
+    }
+    const to = touched[0];
+    setPsFinisherSwap({ from: seeded, to, keep: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showFinishReview]);
   // Full-screen overlays — lock background scroll while open, same as every
@@ -1936,8 +2049,65 @@ export default function ActiveSession() {
     setPendingFreeformActivities((prev) => [...prev, { key: crypto.randomUUID(), activity, minutes: 0, notes: "" }]);
   }
 
+  // See `psFinisherResolvedStorageKey`'s comment above — persists past a
+  // remount so the seed effect never brings the default finisher back after
+  // it's been deliberately dismissed or replaced.
+  function markPsFinisherResolved() {
+    if (!psFinisherResolvedStorageKey) return;
+    try {
+      localStorage.setItem(psFinisherResolvedStorageKey, "1");
+    } catch {
+      // non-critical — worst case the default finisher reappears after a reload
+    }
+  }
+
   function handleDismissFreeformActivity(key: string) {
+    if (key === psSeededFinisherRef.current?.key) markPsFinisherResolved();
     setPendingFreeformActivities((prev) => prev.filter((p) => p.key !== key));
+  }
+
+  // "Replace activity" for all three activity-card flavors — removes the old
+  // one (no confirm for a still-pending/planned pick, since nothing's been
+  // logged yet; a confirm for an already-logged one, since it may carry
+  // notes/duration worth not losing by accident) then sends the lifter to
+  // the same picker "+ Add Activity" uses, so the replacement becomes a
+  // fresh pending card to fill in rather than trying to silently carry the
+  // old one's duration/notes across — those rarely make sense for a
+  // different activity anyway (e.g. Cycling's distance field vs Jump Rope's).
+  function handleReplaceFreeformActivity(key: string, excludeId: string) {
+    handleDismissFreeformActivity(key);
+    saveReturnScroll();
+    navigate("/activities/pick", { state: { returnTo: `/session/${id}`, excludeIds: [excludeId] } });
+  }
+
+  function handleReplacePlannedActivity(activityId: string) {
+    handleDismissPlannedActivity(activityId);
+    saveReturnScroll();
+    navigate("/activities/pick", { state: { returnTo: `/session/${id}`, excludeIds: [activityId] } });
+  }
+
+  async function handleReplaceSessionActivity(log: ActivityLogDto) {
+    if (!id) return;
+    const ok = await confirm(`Replace ${log.activity.name}? It'll be removed and you'll pick a new activity.`, "Replace");
+    if (!ok) return;
+    if (log.activityId === psSeededFinisherRef.current?.id) markPsFinisherResolved();
+    const isPlannedActivity = resolvedDay?.activities.some((a) => a.activity.id === log.activityId) ?? false;
+    try {
+      if (isPlannedActivity) {
+        const next = removedActivityIds.includes(log.activityId) ? removedActivityIds : [...removedActivityIds, log.activityId];
+        safeSetItem(removedActivitiesStorageKey, JSON.stringify(next));
+        setRemovedActivityIds(next);
+      }
+      try {
+        await deleteActivityLog(log.id);
+      } catch (e) {
+        if (!/not found/i.test((e as Error).message)) throw e;
+      }
+      saveReturnScroll();
+      navigate("/activities/pick", { state: { returnTo: `/session/${id}`, excludeIds: [log.activityId] } });
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   async function handleCompleteFreeformActivity(key: string, activity: ActivityDto, sec: number, notes: string) {
@@ -2026,6 +2196,7 @@ export default function ActiveSession() {
     if (!id) return;
     const ok = await confirm(`Are you sure you want to discard this ${log.activity.name} entry?`);
     if (!ok) return;
+    if (log.activityId === psSeededFinisherRef.current?.id) markPsFinisherResolved();
     const isPlannedActivity = resolvedDay?.activities.some((a) => a.activity.id === log.activityId) ?? false;
     try {
       if (isPlannedActivity) {
@@ -2635,6 +2806,12 @@ export default function ActiveSession() {
             setError((e as Error).message);
           }
         }
+      }
+      if (psFinisherSwap?.keep) {
+        setWorkoutSettings((prev) => ({
+          ...prev,
+          psFinisherActivity: { id: psFinisherSwap.to.id, name: psFinisherSwap.to.name, icon: psFinisherSwap.to.icon, minutes: psFinisherSwap.to.minutes || 10 },
+        }));
       }
 
       const updated = await patchSession(id, { status: "completed" });
@@ -3451,12 +3628,19 @@ export default function ActiveSession() {
                             )}
                           </div>
                           {/* Play / Stop / Replay — one 48x48 slot outside the
-                              time box whose icon cycles through all three
-                              states instead of the old "tap the time text"
-                              re-time gesture or a Stop pill squeezed inside
-                              the dark box. Empty once the set is done — the
-                              far-right box becomes the edit action then. */}
-                          {!readOnly && isInProgress && !s.isDone ? (
+                              time box, immediately left of the Complete
+                              button, whose icon cycles through all three
+                              states. Play until the set is actually timed and
+                              marked done — a set seeded with a planned target
+                              duration (SetLog.reps prefilled from the plan,
+                              not yet actually run) still shows Play, not
+                              Replay, since `reps > 0` alone can't tell "has a
+                              real recorded time" from "has a target." Replay
+                              only appears once the set is done, letting a
+                              mistimed set be re-run without un-completing it
+                              first — stopSetTimer only ever patches `reps`,
+                              never `isDone`. */}
+                          {!readOnly && isInProgress ? (
                             isTiming ? (
                               <button
                                 onClick={() => stopSetTimer(s.id)}
@@ -3466,10 +3650,10 @@ export default function ActiveSession() {
                               >
                                 <Stop size={18} weight="fill" />
                               </button>
-                            ) : s.reps > 0 ? (
+                            ) : s.isDone ? (
                               <button
                                 onClick={() => startSetTimer(s.id, entry.id)}
-                                aria-label="Restart timer"
+                                aria-label="Retime set"
                                 className="w-12 h-12 rounded-2xl flex items-center justify-center"
                                 style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
                               >
@@ -3510,7 +3694,7 @@ export default function ActiveSession() {
                         </div>
                       );
                     })
-                  : labeledSets.map((s, i) => (
+                  : labeledSets.map((s) => (
                       <SetRow
                         key={s.id}
                         set={s}
@@ -3522,7 +3706,7 @@ export default function ActiveSession() {
                         onFieldChange={(data) => handleSetFieldChange(s.id, data)}
                         onDelete={() => handleDeleteSet(s.id)}
                         readOnly={readOnly}
-                        planned={plannedMainLiftSets?.[i] ?? null}
+                        planned={plannedForSet(plannedMainLiftSets, s)}
                       />
                     ))}
               </div>
@@ -3598,6 +3782,7 @@ export default function ActiveSession() {
             onSaveDetails={handleSaveSessionActivityDetails}
             onUpdateDuration={handleUpdateSessionActivityDuration}
             onDiscard={handleDiscardSessionActivity}
+            onReplace={!readOnly ? handleReplaceSessionActivity : undefined}
           />
         ))}
 
@@ -3610,6 +3795,7 @@ export default function ActiveSession() {
                 initialMinutes={minutes}
                 onComplete={(sec, notes) => handleCompleteFreeformActivity(key, activity, sec, notes)}
                 onDismiss={() => handleDismissFreeformActivity(key)}
+                onReplace={() => handleReplaceFreeformActivity(key, activity.id)}
                 onDraftChange={(minutes, notes) =>
                   setPendingFreeformActivities((prev) => prev.map((p) => (p.key === key ? { ...p, minutes, notes } : p)))
                 }
@@ -3631,6 +3817,7 @@ export default function ActiveSession() {
                 activity={a.activity}
                 onComplete={(sec, notes) => handleCompletePlannedActivity(a.activity, sec, notes)}
                 onDismiss={() => handleDismissPlannedActivity(a.activity.id)}
+                onReplace={() => handleReplacePlannedActivity(a.activity.id)}
               />
             ))}
       </div>
@@ -3856,6 +4043,45 @@ export default function ActiveSession() {
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {psFinisherSwap && (
+              <div className="rounded-2xl p-3 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium">Finisher changed</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    You did {psFinisherSwap.to.name} instead of {psFinisherSwap.from.name}. Keep it as your Power Split finisher going forward?
+                  </span>
+                </div>
+                <button
+                  onClick={() => setPsFinisherSwap((prev) => (prev ? { ...prev, keep: !prev.keep } : prev))}
+                  className="flex items-center gap-2.5 rounded-xl p-2.5 text-left"
+                  style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
+                >
+                  <div className="w-9 h-9 rounded-full overflow-hidden shrink-0 flex items-center justify-center" style={{ background: "var(--color-neutral-800)" }}>
+                    {(() => {
+                      const Icon = getActivityIcon(psFinisherSwap.to);
+                      return <Icon size={18} color="var(--color-accent)" />;
+                    })()}
+                  </div>
+                  <div className="flex flex-col gap-0.5 flex-1 min-w-0">
+                    <span className="text-xs font-semibold truncate">{psFinisherSwap.to.name}</span>
+                    <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                      {psFinisherSwap.from.name} → {psFinisherSwap.to.name}
+                    </span>
+                  </div>
+                  <span
+                    className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center transition-shadow duration-150"
+                    style={{
+                      background: psFinisherSwap.keep ? "var(--neon)" : "var(--color-neutral-800)",
+                      color: "#0a0a0a",
+                      boxShadow: psFinisherSwap.keep ? "0 0 0 3px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 10px var(--neon)" : "none",
+                    }}
+                  >
+                    {psFinisherSwap.keep && <Check size={13} weight="bold" />}
+                  </span>
+                </button>
               </div>
             )}
 

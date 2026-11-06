@@ -16,6 +16,11 @@ export interface WorkoutSettings {
   // regardless (see SetRow's isDumbbell branch), since that's a different
   // equipment category with its own fixed increments.
   weightIncrementKg: number;
+  // The activity Power Split's auto-seeded finisher card picks by default —
+  // "Cycling, 10 min" until the lifter swaps it for something else and opts
+  // to keep that choice (prompted in the finish-review screen). Not exposed
+  // as a toggle in this sheet — it's set via that prompt, not edited here.
+  psFinisherActivity: { id: string; name: string; icon: string | null; minutes: number } | null;
 }
 
 export const DEFAULT_WORKOUT_SETTINGS: WorkoutSettings = {
@@ -24,6 +29,7 @@ export const DEFAULT_WORKOUT_SETTINGS: WorkoutSettings = {
   showOverloadHints: true,
   allowSupersets: true,
   weightIncrementKg: 1.25,
+  psFinisherActivity: null,
 };
 
 function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {

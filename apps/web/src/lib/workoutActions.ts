@@ -235,3 +235,44 @@ export function getDayChanges(
 export function dayHasAnyChanges(changes: DayChanges): boolean {
   return changes.exercises.length > 0 || changes.activities.length > 0;
 }
+
+// Two-line "split on top, workout underneath" breakdown for any workout
+// title surface — the live-workout header pill, the rename popup, the
+// finish-summary card, and the Home feed card all show this instead of a
+// flat (sometimes run-on, em-dash-joined) string. Block+Week collapse onto
+// one top line here (there's no room for three stacked lines in a
+// single-line header), Day goes on the line below with the connector arrow;
+// custom routines get [splitName, dayName] straight from parseSplitAndDay.
+// Returns null for anything unparseable (freeform workouts, a user-typed
+// custom name) so callers fall back to the plain flat name.
+export function workoutHierarchyLines(session: Pick<SessionDto, "name" | "programDayLabel">): [string, string] | null {
+  const name = getWorkoutName(session);
+  const dayBlockWeek = parseDayBlockWeek(name);
+  if (dayBlockWeek) {
+    const [dayLabel, blockLabel, weekLabel] = dayBlockWeek;
+    return [`${blockLabel} · ${weekLabel}`, dayLabel];
+  }
+  return parseSplitAndDay(session);
+}
+
+// A Power Split session's name is tied to its generated block/week/day
+// structure (which day of which week of which block), so a session either
+// matches that structure exactly or it isn't one — custom-routine and
+// freeform sessions have no such constraint.
+export function isPowerSplitBlockWorkout(session: Pick<SessionDto, "name" | "programDayLabel">): boolean {
+  return parseDayBlockWeek(getWorkoutName(session)) != null;
+}
+
+const POWER_SPLIT_NAME_RE = /^Day (\d+) — Block #?(\d+), Week (\d+)$/;
+
+// Numeric counterpart of `parseDayBlockWeek` — that one returns display
+// strings ("Day 2", "Block 3"), this one returns the actual ids needed to
+// go fetch the PowerSplitBlock this session belongs to (there's no FK from
+// WorkoutSession back to it — the name is the only link).
+export function parsePowerSplitSessionName(
+  session: Pick<SessionDto, "name" | "programDayLabel">
+): { dayId: number; blockNumber: number; weekNumber: number } | null {
+  const match = POWER_SPLIT_NAME_RE.exec(getWorkoutName(session));
+  if (!match) return null;
+  return { dayId: Number(match[1]), blockNumber: Number(match[2]), weekNumber: Number(match[3]) };
+}

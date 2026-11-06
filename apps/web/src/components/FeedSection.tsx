@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, CaretLeft, CaretRight, Check, Stack, Bookmark, Timer, Path, Trophy } from "@phosphor-icons/react";
+import { ArrowElbowDownRight, Barbell, CaretLeft, CaretRight, Check, Stack, Bookmark, Timer, Path, Trophy } from "@phosphor-icons/react";
 import { getActivityIcon } from "../lib/activityIcons";
-import { ActivityLogDto, CommentAuthor, CommentDto, FeedAuthor, getFeed, getUser, PostTarget, SessionDto, SessionMediaItem } from "../api";
+import { ActivityLogDto, CommentAuthor, CommentDto, FeedAuthor, getFeed, getUser, listPowerSplitBlocks, PostTarget, SessionDto, SessionMediaItem } from "../api";
 import { MediaViewer } from "./MediaViewer";
 import { CommentsSheet, SocialBar } from "./SocialActions";
 import { dayKey } from "./RangeCalendar";
-import { getActivityName, getWorkoutName, saveSessionAsRoutine } from "../lib/workoutActions";
+import { getActivityName, getWorkoutName, parsePowerSplitSessionName, saveSessionAsRoutine, workoutHierarchyLines } from "../lib/workoutActions";
 import { saveReturnScroll } from "../lib/returnScroll";
 import { formatCompactWeight, toDisplayDistance, toDisplayWeight, useUserUnits, WeightUnit, DistanceUnit } from "../lib/units";
 import { LOCALE, useT } from "../i18n/I18nContext";
@@ -46,6 +46,12 @@ export function FeedSection({
   const [sessions, setSessions] = useState<FeedSession[]>([]);
   const [activityLogs, setActivityLogs] = useState<FeedActivityLog[]>([]);
   const [selfId, setSelfId] = useState<string | null>(null);
+  // Power Split block weeks-total by blockNumber, for the "Week X of Y"
+  // progress shown on the viewer's own Power Split sessions in the feed.
+  // `listPowerSplitBlocks` only ever returns the signed-in user's own
+  // blocks, so this is naturally scoped to self — WorkoutFeedRow only
+  // consults it for sessions where `isSelf` is true.
+  const [psBlockWeeksTotal, setPsBlockWeeksTotal] = useState<Map<number, number>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ items: SessionMediaItem[]; index: number } | null>(null);
   function openMedia(items: SessionMediaItem[], index: number) {
@@ -62,6 +68,9 @@ export function FeedSection({
         setActivityLogs(feed.activityLogs);
       })
       .catch((e) => setError(e.message));
+    listPowerSplitBlocks()
+      .then((blocks) => setPsBlockWeeksTotal(new Map(blocks.map((b) => [b.blockNumber, 4 + b.extensionWeeksTaken]))))
+      .catch(() => {});
   }, []);
 
   const q = query.trim().toLowerCase();
@@ -114,7 +123,14 @@ export function FeedSection({
       ) : (
         items.map((item) =>
           item.kind === "session" ? (
-            <WorkoutFeedRow key={`s-${item.data.id}`} session={item.data} selfId={selfId} weightUnit={weightUnit} onOpenMedia={openMedia} />
+            <WorkoutFeedRow
+              key={`s-${item.data.id}`}
+              session={item.data}
+              selfId={selfId}
+              weightUnit={weightUnit}
+              onOpenMedia={openMedia}
+              psBlockWeeksTotal={psBlockWeeksTotal}
+            />
           ) : (
             <ActivityFeedRow
               key={`a-${item.data.id}`}
@@ -186,6 +202,9 @@ function FeedCardShell({
   onOpenProfile,
   when,
   title,
+  titleHierarchy,
+  titleProgress,
+  titleDayProgress,
   titleIcon,
   chips,
   prHighlights,
@@ -215,6 +234,22 @@ function FeedCardShell({
   onOpenProfile?: () => void;
   when: string;
   title: string;
+  // A Power Split block or custom-routine day gets the same "Block · Week"
+  // on top / "↳ Day" below treatment as the live-workout header pill —
+  // `workoutHierarchyLines` in lib/workoutActions.ts, same accent-tinted
+  // pill — instead of the flat (and previously em-dash-joined) `title`
+  // string. Null/undefined falls back to plain `title` text (activity logs,
+  // freeform workouts, a user-typed custom name).
+  titleHierarchy?: [string, string] | null;
+  // Fraction (0-1) of a Power Split block's weeks completed through this
+  // session's week — drawn as a thin bar under the pill so block progress
+  // reads at a glance instead of needing "Week 3 of 5" spelled out twice.
+  // Only meaningful alongside titleHierarchy; ignored otherwise.
+  titleProgress?: number | null;
+  // Fraction (0-1) of the current week's days completed through this
+  // session's day — a second, dimmer bar nested under the "Day X of 4"
+  // line, mirroring how a day nests inside a week.
+  titleDayProgress?: number | null;
   // An activity log's own icon (Running, Cycling, ...) shown to the left of
   // its title — a lift session has no single equivalent icon, so this stays
   // optional rather than every card getting one.
@@ -316,9 +351,43 @@ function FeedCardShell({
             {titleIcon}
           </span>
         )}
-        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-          <span className="text-[17px] font-semibold leading-snug line-clamp-2">{title}</span>
-        </div>
+        {titleHierarchy ? (
+          <div
+            className="flex-1 min-w-0 flex flex-col rounded-xl px-3 py-1.5 overflow-hidden"
+            style={{ background: "color-mix(in oklab, var(--neon) 10%, var(--color-neutral-900))" }}
+          >
+            <span className="truncate text-[15px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
+              {titleHierarchy[0]}
+            </span>
+            {titleProgress != null && (
+              <span className="mt-1 h-[3px] w-full rounded-full overflow-hidden" style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)" }}>
+                <span
+                  className="block h-full rounded-full transition-[width]"
+                  style={{ width: `${Math.round(Math.min(1, Math.max(0, titleProgress)) * 100)}%`, background: "var(--color-accent)" }}
+                />
+              </span>
+            )}
+            <span className="flex items-center gap-1 pl-2 truncate text-[11px] font-medium mt-1" style={{ color: "var(--color-accent-200)" }}>
+              <ArrowElbowDownRight size={9} className="shrink-0" />
+              {titleHierarchy[1]}
+            </span>
+            {titleDayProgress != null && (
+              <span
+                className="mt-1 ml-2 h-[2px] rounded-full overflow-hidden"
+                style={{ width: "calc(100% - 0.5rem)", background: "color-mix(in oklab, var(--color-accent-200) 20%, transparent)" }}
+              >
+                <span
+                  className="block h-full rounded-full transition-[width]"
+                  style={{ width: `${Math.round(Math.min(1, Math.max(0, titleDayProgress)) * 100)}%`, background: "var(--color-accent-200)" }}
+                />
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+            <span className="text-[17px] font-semibold leading-snug line-clamp-2">{title}</span>
+          </div>
+        )}
         <CaretRight size={14} color="var(--color-neutral-600)" />
       </div>
       {prHighlights && prHighlights.length > 0 && (
@@ -528,16 +597,30 @@ export function WorkoutFeedRow({
   selfId,
   weightUnit,
   onOpenMedia,
+  psBlockWeeksTotal,
 }: {
   session: FeedSession;
   selfId: string | null;
   weightUnit: WeightUnit;
   onOpenMedia: (items: SessionMediaItem[], index: number) => void;
+  // Block-number -> total-weeks lookup for the viewer's own Power Split
+  // blocks (see FeedSection's fetch) — omitted entirely on PublicProfile's
+  // read-only usage, where `selfId` is always null anyway so `isSelf` below
+  // is always false and this is never consulted.
+  psBlockWeeksTotal?: Map<number, number>;
 }) {
   const navigate = useNavigate();
   const { t, language } = useT();
   const [copied, setCopied] = useState(false);
   const isSelf = session.author == null || session.author.id === selfId;
+  const psParsed = isSelf ? parsePowerSplitSessionName(session) : null;
+  const psWeeksTotal = psParsed ? psBlockWeeksTotal?.get(psParsed.blockNumber) : undefined;
+  const titleHierarchy =
+    psParsed && psWeeksTotal
+      ? ([`Block ${psParsed.blockNumber} · Week ${psParsed.weekNumber} of ${psWeeksTotal}`, `Day ${psParsed.dayId} of 4`] as [string, string])
+      : workoutHierarchyLines(session);
+  const titleProgress = psParsed && psWeeksTotal ? (psParsed.weekNumber - 1) / psWeeksTotal : null;
+  const titleDayProgress = psParsed && psWeeksTotal ? psParsed.dayId / 4 : null;
   const [likeCount, setLikeCount] = useState(session.likeCount ?? 0);
   const [commentCount, setCommentCount] = useState(session.commentCount ?? 0);
   const [likedByMe, setLikedByMe] = useState(session.likedByMe ?? false);
@@ -583,6 +666,9 @@ export function WorkoutFeedRow({
         session.date
       ).toLocaleTimeString(LOCALE[language], { hour: "numeric", minute: "2-digit" })}`}
       title={getWorkoutName(session)}
+      titleHierarchy={titleHierarchy}
+      titleProgress={titleProgress}
+      titleDayProgress={titleDayProgress}
       chips={[
         { icon: <Timer size={14} color="var(--color-accent)" />, value: hm(durationMin) },
         { icon: <Barbell size={14} color="var(--color-accent)" />, value: `${formatCompactWeight(volume)} ${weightUnit}` },
