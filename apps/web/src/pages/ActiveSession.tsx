@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type { Exercise, ProgramType, RirStatus } from "@gym-tracker/shared";
 import { halfToKg, kgToHalf, rirStatus } from "@gym-tracker/shared";
 import { round1 } from "../lib/powerSplitDisplay";
-import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Stop, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
   ActivityLogDto,
@@ -126,6 +126,10 @@ export function SessionActivityCard({
   log,
   distanceUnit,
   readOnly,
+  // Defaults true — every call site inside a live workout is always the
+  // owner's own session; only ActiveActivity's standalone page (reachable
+  // read-only from someone else's feed/profile post) ever passes false.
+  isOwner = true,
   onFinish,
   onSaveDetails,
   onUpdateDuration,
@@ -135,6 +139,7 @@ export function SessionActivityCard({
   log: ActivityLogDto;
   distanceUnit: DistanceUnit;
   readOnly: boolean;
+  isOwner?: boolean;
   onFinish: (log: ActivityLogDto, distance: string, notes: string) => void;
   onSaveDetails: (log: ActivityLogDto, distance: string, notes: string) => void | Promise<void>;
   onUpdateDuration: (log: ActivityLogDto, sec: number | null) => void;
@@ -223,6 +228,7 @@ export function SessionActivityCard({
             />
           )}
         </div>
+        {(!readOnly || isOwner) && (
         <textarea
           placeholder="Notes"
           value={notes}
@@ -234,6 +240,7 @@ export function SessionActivityCard({
           className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
           style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
         />
+        )}
         {showDistance && (
           <input
             type="number"
@@ -971,6 +978,12 @@ export default function ActiveSession() {
   const [lastBestSets, setLastBestSets] = useState<Record<string, { weight: number; reps: number } | null>>({});
   const [timingSetId, setTimingSetId] = useState<string | null>(null);
   const timingStartedAtRef = useRef<number | null>(null);
+  // Elapsed time banked from segments before the current pause/resume one —
+  // `timingStartedAtRef` alone only measures the segment running right now,
+  // so pausing and resuming would otherwise lose everything timed before
+  // the pause.
+  const timingAccumulatedMsRef = useRef<number>(0);
+  const [timingPaused, setTimingPaused] = useState(false);
   const [editingTimeSetId, setEditingTimeSetId] = useState<string | null>(null);
   const [timerNow, setTimerNow] = useState(Date.now());
   const [pendingFreeformActivities, setPendingFreeformActivities] = useState<
@@ -1973,10 +1986,10 @@ export default function ActiveSession() {
   }, [session?.entries]);
 
   useEffect(() => {
-    if (!timingSetId) return;
+    if (!timingSetId || timingPaused) return;
     const interval = window.setInterval(() => setTimerNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
-  }, [timingSetId]);
+  }, [timingSetId, timingPaused]);
 
   // "Still training?" reminder — only while actually in progress; stops
   // outright (interval cleared) the moment the workout ends, and resets
@@ -2002,6 +2015,8 @@ export default function ActiveSession() {
   function startSetTimer(setId: string, entryId?: string) {
     setTimingSetId(setId);
     timingStartedAtRef.current = Date.now();
+    timingAccumulatedMsRef.current = 0;
+    setTimingPaused(false);
     setTimerNow(Date.now());
     // Starting the next timed set means any rest you were still "in" is
     // over in practice — leaving the countdown running behind it just left
@@ -2009,19 +2024,21 @@ export default function ActiveSession() {
     if (entryId) skipRest(entryId);
   }
 
-  async function stopSetTimer(setId: string) {
+  // Pause/resume only ever touch the clock, never the server — the elapsed
+  // time is only actually saved once the set is marked done (see
+  // handleToggleSetDone's isCurrentlyTiming branch below), same as it
+  // always was for a timed set that was never paused.
+  function pauseSetTimer() {
     const startedAt = timingStartedAtRef.current;
-    setTimingSetId(null);
+    if (startedAt != null) timingAccumulatedMsRef.current += Date.now() - startedAt;
     timingStartedAtRef.current = null;
-    if (startedAt == null) return;
-    markActivity();
-    const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-    try {
-      await patchSet(setId, { reps: seconds });
-      if (id) await load(id);
-    } catch (e) {
-      setError((e as Error).message);
-    }
+    setTimingPaused(true);
+  }
+
+  function resumeSetTimer() {
+    timingStartedAtRef.current = Date.now();
+    setTimerNow(Date.now());
+    setTimingPaused(false);
   }
 
   // Direct numeric edit of a timed set's recorded duration — the path used
@@ -2368,9 +2385,12 @@ export default function ActiveSession() {
     let optimisticReps = s.reps;
     if (isCurrentlyTiming) {
       const startedAt = timingStartedAtRef.current;
+      const elapsedMs = timingAccumulatedMsRef.current + (startedAt != null ? Date.now() - startedAt : 0);
       setTimingSetId(null);
       timingStartedAtRef.current = null;
-      optimisticReps = startedAt != null ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : s.reps;
+      timingAccumulatedMsRef.current = 0;
+      setTimingPaused(false);
+      optimisticReps = Math.max(1, Math.round(elapsedMs / 1000));
     }
 
     // Supersetted exercises with matching set counts are done back-to-back
@@ -2967,8 +2987,22 @@ export default function ActiveSession() {
   const totalSetProgressCount = sortedEntries.reduce((sum, e) => sum + e.sets.length, 0) + session.activityLogs.length;
   const doneSetProgressCount =
     sortedEntries.reduce((sum, e) => sum + e.sets.filter((s) => s.isDone).length, 0) + session.activityLogs.filter((l) => l.status === "completed").length;
+  // Notes are private — readOnly covers both "re-viewing your own past
+  // workout" and "viewing someone else's via the feed/their profile"
+  // (both use ?readonly=1), so it alone can't gate note visibility. Only
+  // the session's own owner should ever see notes once a session is
+  // read-only; a non-owner viewer gets the rest of the card but not this.
+  const isOwner = session.userId === selfId;
   const workoutProgress = totalSetProgressCount > 0 ? doneSetProgressCount / totalSetProgressCount : 0;
-  const workoutFullyDone = totalSetProgressCount > 0 && doneSetProgressCount === totalSetProgressCount;
+  // A planned activity (from the routine/program day) that's never been
+  // started has no activityLogs row at all, so it's invisible to the
+  // totalSetProgressCount/doneSetProgressCount tally above — same blind
+  // spot a freeform-but-unstarted activity has. Both must be empty, not
+  // just freeform, before the workout actually reads as "fully done".
+  const hasUntouchedActivity =
+    pendingFreeformActivities.length > 0 ||
+    (resolvedDay?.activities.some((a) => !session.activityLogs.some((l) => l.activityId === a.activity.id) && !removedActivityIds.includes(a.activity.id)) ?? false);
+  const workoutFullyDone = totalSetProgressCount > 0 && doneSetProgressCount === totalSetProgressCount && !hasUntouchedActivity;
 
   return (
     <div
@@ -3022,13 +3056,13 @@ export default function ActiveSession() {
           {isInProgress && !readOnly ? (
             <button
               onClick={() => setShowFinishReview(true)}
-              className={`btn-primary h-9 px-4 shrink-0 ${workoutFullyDone && pendingFreeformActivities.length === 0 ? "animate-gt-pulse-glow" : ""}`}
+              className={`btn-primary h-9 px-4 shrink-0 ${workoutFullyDone ? "animate-gt-pulse-glow" : ""}`}
               // The glow is a box-shadow ring that extends ~8px past the
               // button's own edge — close enough to the title pill (gap-1.5
               // = 6px) for the two to visually touch/overlap while glowing.
               // Only pad it out when the glow is actually on, so normal-state
               // spacing stays unchanged.
-              style={{ borderRadius: 12, marginLeft: workoutFullyDone && pendingFreeformActivities.length === 0 ? 8 : 0 }}
+              style={{ borderRadius: 12, marginLeft: workoutFullyDone ? 8 : 0 }}
             >
               Finish
             </button>
@@ -3465,7 +3499,7 @@ export default function ActiveSession() {
                 </div>
               </div>
 
-              {(!readOnly || entry.notes) && (
+              {(!readOnly || (isOwner && entry.notes)) && (
                 // When this exercise has planned %TM/RPE columns, the header
                 // labels for those live on this same row instead of a
                 // separate row above the sets — the notes box starts flush
@@ -3570,13 +3604,29 @@ export default function ActiveSession() {
                 {entry.exercise.isTimed
                   ? labeledSets.map((s) => {
                       const isTiming = timingSetId === s.id;
-                      const liveSeconds = isTiming ? Math.max(0, Math.floor((timerNow - (timingStartedAtRef.current ?? timerNow)) / 1000)) : 0;
+                      const isTimingPaused = isTiming && timingPaused;
+                      const liveSeconds = isTiming
+                        ? Math.max(0, Math.floor((timingAccumulatedMsRef.current + (isTimingPaused ? 0 : timerNow - (timingStartedAtRef.current ?? timerNow))) / 1000))
+                        : 0;
+                      // A set being re-timed keeps `isDone` true the whole
+                      // time (see the Replay comment below — pause/resume
+                      // only ever touch the clock, never `isDone`), but it
+                      // should read as actively running again, not still
+                      // "done", while the clock is live.
+                      const showDone = s.isDone && !isTiming;
+                      // Nothing to complete yet until the clock has run at
+                      // least once — the Complete button only appears once
+                      // there's a Play/Pause cycle in flight or a prior run
+                      // recorded, so the very first state is just one Play
+                      // button instead of an always-present-but-pointless
+                      // checkmark next to it.
+                      const canComplete = isTiming || s.isDone;
                       const timedRow = (
                         <div
                           className="grid items-center gap-2 p-2 rounded-2xl transition-colors duration-300"
                           style={{
                             gridTemplateColumns: "40px minmax(0,1fr) 48px 48px",
-                            background: s.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
+                            background: showDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
                           }}
                         >
                           <span className="text-[17px] font-bold text-center">{s.label}</span>
@@ -3627,29 +3677,38 @@ export default function ActiveSession() {
                               </>
                             )}
                           </div>
-                          {/* Play / Stop / Replay — one 48x48 slot outside the
-                              time box, immediately left of the Complete
-                              button, whose icon cycles through all three
-                              states. Play until the set is actually timed and
-                              marked done — a set seeded with a planned target
-                              duration (SetLog.reps prefilled from the plan,
-                              not yet actually run) still shows Play, not
-                              Replay, since `reps > 0` alone can't tell "has a
-                              real recorded time" from "has a target." Replay
-                              only appears once the set is done, letting a
-                              mistimed set be re-run without un-completing it
-                              first — stopSetTimer only ever patches `reps`,
-                              never `isDone`. */}
+                          {/* Left slot: Play (not started) -> Pause/Resume
+                              (actively timing) -> Replay (done). Only once
+                              timing has actually started does the Complete
+                              slot on the right appear at all — see
+                              `canComplete` above — so the very first state a
+                              set is in is just this one Play button, not two
+                              buttons where one does nothing yet. Replay keeps
+                              `isDone` true the whole time it re-runs (pause
+                              and resume never touch it either), letting a
+                              mistimed set be re-timed without un-completing
+                              it first. */}
                           {!readOnly && isInProgress ? (
                             isTiming ? (
-                              <button
-                                onClick={() => stopSetTimer(s.id)}
-                                aria-label="Stop timer"
-                                className="w-12 h-12 rounded-2xl flex items-center justify-center"
-                                style={{ background: "var(--danger)", color: "#f4f4f0" }}
-                              >
-                                <Stop size={18} weight="fill" />
-                              </button>
+                              isTimingPaused ? (
+                                <button
+                                  onClick={resumeSetTimer}
+                                  aria-label="Resume timer"
+                                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                                  style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
+                                >
+                                  <Play size={18} weight="fill" />
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={pauseSetTimer}
+                                  aria-label="Pause timer"
+                                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                                  style={{ border: "1px solid var(--color-accent)", color: "var(--color-accent)" }}
+                                >
+                                  <Pause size={18} weight="fill" />
+                                </button>
+                              )
                             ) : s.isDone ? (
                               <button
                                 onClick={() => startSetTimer(s.id, entry.id)}
@@ -3672,20 +3731,24 @@ export default function ActiveSession() {
                           ) : (
                             <span />
                           )}
+                          {!readOnly && !canComplete ? (
+                            <span />
+                          ) : (
                           <button
-                            key={s.isDone ? "done" : "undone"}
+                            key={showDone ? "done" : "undone"}
                             onClick={() => handleToggleSetDone(entry.id, s)}
                             disabled={readOnly}
                             aria-label="Mark set done"
-                            className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-transform active:scale-90 ${s.isDone ? "animate-gt-pop" : ""}`}
+                            className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-transform active:scale-90 ${showDone ? "animate-gt-pop" : ""}`}
                             style={{
-                              border: s.isDone ? "none" : "1px solid var(--color-neutral-700)",
-                              background: s.isDone ? "var(--neon)" : "transparent",
-                              color: s.isDone ? "#0a0a0a" : "var(--color-neutral-600)",
+                              border: showDone ? "none" : "1px solid var(--color-neutral-700)",
+                              background: showDone ? "var(--neon)" : "transparent",
+                              color: showDone ? "#0a0a0a" : "var(--color-neutral-600)",
                             }}
                           >
                             <Check size={20} weight="bold" />
                           </button>
+                          )}
                         </div>
                       );
                       return (
@@ -3778,6 +3841,7 @@ export default function ActiveSession() {
             log={log}
             distanceUnit={distanceUnit}
             readOnly={readOnly}
+            isOwner={isOwner}
             onFinish={handleFinishSessionActivity}
             onSaveDetails={handleSaveSessionActivityDetails}
             onUpdateDuration={handleUpdateSessionActivityDuration}

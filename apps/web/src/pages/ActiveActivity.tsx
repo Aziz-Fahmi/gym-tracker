@@ -443,6 +443,7 @@ export default function ActiveActivity() {
             log={log}
             distanceUnit={distanceUnit}
             readOnly={readOnly}
+            isOwner={log.userId === selfId}
             onFinish={() => {}}
             onSaveDetails={handleSaveDetailsFor}
             onUpdateDuration={handleUpdateDuration}
