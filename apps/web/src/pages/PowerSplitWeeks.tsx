@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CalendarCheck, CaretRight, CheckCircle, Lock, Minus, Moon, Plus, Trash, Trophy, X } from "@phosphor-icons/react";
+import { CalendarCheck, CaretRight, CheckCircle, HeartStraight, Lock, Minus, Moon, Plus, Trash, Trophy, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, e1rmFromTopSet, EXERCISE_NAMES, formatKg, guaranteeHigherStart, halfToKg, kgToHalf, suggestedMaxForLift } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
@@ -182,6 +182,18 @@ export default function PowerSplitWeeksPage() {
           This block is closed. Read-only.
         </div>
       )}
+
+      <button
+        onClick={() => navigate(`/workout/power-split/${blockId}/health`)}
+        className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left"
+        style={{ background: "var(--color-neutral-900)" }}
+      >
+        <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
+          <HeartStraight size={14} weight="fill" />
+        </span>
+        <span className="flex-1 text-xs font-semibold">Block Health</span>
+        <CaretRight size={13} color="var(--color-neutral-600)" />
+      </button>
 
       {error && (
         <p className="text-sm" style={{ color: "var(--danger)" }}>

@@ -117,7 +117,7 @@ activityLogsRouter.post(
 activityLogsRouter.patch(
   "/:id",
   asyncHandler(async (req, res) => {
-    const { distance, durationSec, notes, status, media, targetDurationSec, date, finishedAt, name } = req.body as {
+    const { distance, durationSec, notes, status, media, targetDurationSec, date, finishedAt, name, activityId } = req.body as {
       distance?: number | null;
       durationSec?: number | null;
       notes?: string | null;
@@ -127,6 +127,7 @@ activityLogsRouter.patch(
       date?: string;
       finishedAt?: string;
       name?: string | null;
+      activityId?: string;
     };
 
     const user = req.user!;
@@ -152,6 +153,14 @@ activityLogsRouter.patch(
           : null
         : undefined;
 
+    // Switching which Activity this log is logged against (e.g. "Running" ->
+    // "Trail Running") rather than just overriding the display name — only
+    // allow swapping onto a real activity in the library, never a dangling id.
+    if (activityId !== undefined) {
+      const target = await prisma.activity.findUnique({ where: { id: activityId }, select: { id: true } });
+      if (!target) return res.status(400).json({ error: "Activity not found" });
+    }
+
     const log = await prisma.activityLog.update({
       where: { id: req.params.id },
       data: {
@@ -160,6 +169,7 @@ activityLogsRouter.patch(
         notes,
         status,
         name,
+        activityId,
         targetDurationSec,
         date: date ? new Date(date) : undefined,
         finishedAt: finishedAtUpdate,

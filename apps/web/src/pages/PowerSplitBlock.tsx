@@ -403,7 +403,7 @@ export default function PowerSplitBlockPage() {
         <CelebrationOverlay
           icon={<Flag size={28} weight="fill" color="#0a0a0a" />}
           title={`Week ${weekCelebration.weekNumber} complete!`}
-          subtitle={weekCelebration.nextWeekNumber != null ? `All 4 days logged — on to week ${weekCelebration.nextWeekNumber}.` : "All 4 days logged — close the block when you're ready."}
+          subtitle={weekCelebration.nextWeekNumber != null ? `All 4 days logged. On to week ${weekCelebration.nextWeekNumber}.` : "All 4 days logged. Close the block when you're ready."}
           onDone={() => {
             const next = weekCelebration.nextWeekNumber;
             setWeekCelebration(null);

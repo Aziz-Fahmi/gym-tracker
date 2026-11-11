@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Camera, CaretRight, Check, PencilSimple, X } from "@phosphor-icons/react";
-import { ActivityLogDto, ActivityMediaItem, deleteActivityLog, getActivityLog, getUser, updateActivityLog } from "../api";
+import { ActivityDto, ActivityLogDto, ActivityMediaItem, deleteActivityLog, getActivityLog, getUser, updateActivityLog } from "../api";
 import { useConfirm } from "../components/ConfirmDialog";
 import { MediaViewer } from "../components/MediaViewer";
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
@@ -24,6 +24,7 @@ import { XpGainCard, LevelUpBurst } from "../components/XpGain";
 export default function ActiveActivity() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useT();
   const [searchParams] = useSearchParams();
   const readOnly = searchParams.get("readonly") === "1";
@@ -40,6 +41,13 @@ export default function ActiveActivity() {
   // server right away; it only sits here until Save is pressed, same as the
   // notes/distance fields below. null = no pending edit.
   const [pendingMedia, setPendingMedia] = useState<ActivityMediaItem[] | null>(null);
+  // Same staging as pendingMedia above — picking a new date no longer saves
+  // right away, it just sits here until the floating Save button is pressed.
+  // null = no pending edit.
+  const [pendingDate, setPendingDate] = useState<Date | null>(null);
+  // Same staging — picking a different activity from the library in the
+  // info modal doesn't swap it right away, it just sits here until Save.
+  const [pendingActivity, setPendingActivity] = useState<ActivityDto | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [discarding, setDiscarding] = useState(false);
   // No completion screen existed here before — a workout gets a "complete!"
@@ -77,15 +85,9 @@ export default function ActiveActivity() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [log?.id]);
 
-  async function saveEditDate(newDate: Date) {
-    if (!id) return;
-    try {
-      const updated = await updateActivityLog(id, { date: newDate.toISOString() });
-      setLog(updated);
-      setEditingDate(false);
-    } catch (e) {
-      setError((e as Error).message);
-    }
+  function stageEditDate(newDate: Date) {
+    setPendingDate(newDate);
+    setEditingDate(false);
   }
   async function handleSaveDetailsClick() {
     setSavingDetails(true);
@@ -113,6 +115,19 @@ export default function ActiveActivity() {
       })
       .catch((e) => setError(e.message));
   }, [id]);
+
+  // Landed back here from the activity picker (opened via the pencil next to
+  // the name in ActivityInfoModal) — stage the swap (same as every other
+  // field here) and clear the nav state right away so a refresh/back-forward
+  // doesn't replay it. The actual PATCH happens from the floating Save
+  // button, same as notes/distance/date/photos.
+  useEffect(() => {
+    const picked = (location.state as { pickedActivity?: ActivityDto } | null)?.pickedActivity;
+    if (!picked || !id) return;
+    navigate(location.pathname, { replace: true });
+    setPendingActivity(picked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, id]);
 
   useEffect(() => {
     if (log?.distance != null) setDistance(String(toDisplayDistance(log.distance, distanceUnit)));
@@ -207,22 +222,33 @@ export default function ActiveActivity() {
         distance: distance ? Number(distance) : null,
         notes: notes.trim() || null,
         ...(pendingMedia !== null ? { media: pendingMedia } : {}),
+        ...(pendingDate !== null ? { date: pendingDate.toISOString() } : {}),
+        ...(pendingActivity !== null ? { activityId: pendingActivity.id } : {}),
       });
       setLog(updated);
       setPendingMedia(null);
+      setPendingDate(null);
+      setPendingActivity(null);
     } catch (e) {
       setError((e as Error).message);
     }
   }
 
   // The completed-state card (SessionActivityCard) has its own notes/distance
-  // Save, so this page's Save bar only has photos left to commit there.
+  // Save, so this page's Save bar only has photos, the date, and the
+  // activity swap left to commit there.
   async function handleSaveMedia() {
-    if (!id || pendingMedia === null) return;
+    if (!id || (pendingMedia === null && pendingDate === null && pendingActivity === null)) return;
     try {
-      const updated = await updateActivityLog(id, { media: pendingMedia });
+      const updated = await updateActivityLog(id, {
+        ...(pendingMedia !== null ? { media: pendingMedia } : {}),
+        ...(pendingDate !== null ? { date: pendingDate.toISOString() } : {}),
+        ...(pendingActivity !== null ? { activityId: pendingActivity.id } : {}),
+      });
       setLog(updated);
       setPendingMedia(null);
+      setPendingDate(null);
+      setPendingActivity(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -304,18 +330,22 @@ export default function ActiveActivity() {
   }
 
   const isInProgress = log.status === "in_progress";
-  const Icon = getActivityIcon(log.activity);
-  const showDistance = log.activity.hasDistance;
+  const displayName = pendingActivity?.name ?? getActivityName(log);
+  const Icon = getActivityIcon(pendingActivity ?? log.activity);
+  const showDistance = (pendingActivity ?? log.activity).hasDistance;
   const initialDistance = log.distance != null ? String(toDisplayDistance(log.distance, distanceUnit)) : "";
   const mediaItems = pendingMedia ?? log.media ?? [];
   const mediaDirty = pendingMedia !== null;
+  const dateDirty = pendingDate !== null;
+  const activityDirty = pendingActivity !== null;
   // Only meaningful while still in-progress — the completed-state card
   // (SessionActivityCard below) tracks its own notes/distance edits and has
   // its own floating Save button, so this page's own bar should only ever
-  // react to photo changes once the activity is done (otherwise this stays
-  // permanently false and never confuses which Save button is "the" one).
-  const detailsDirty = isInProgress && !readOnly && (notes !== (log.notes ?? "") || (showDistance && distance !== initialDistance));
-  const pageSaveDirty = isInProgress ? detailsDirty : mediaDirty;
+  // react to photo/date/activity changes once the activity is done
+  // (otherwise this stays permanently false and never confuses which Save
+  // button is "the" one).
+  const detailsDirty = isInProgress && !readOnly && (notes !== (log.notes ?? "") || (showDistance && distance !== initialDistance) || dateDirty || activityDirty);
+  const pageSaveDirty = isInProgress ? detailsDirty : mediaDirty || dateDirty || activityDirty;
 
   return (
     <div className="min-h-screen px-4 pb-7 max-w-lg mx-auto flex flex-col gap-3.5" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
@@ -330,7 +360,7 @@ export default function ActiveActivity() {
         </button>
         <button onClick={() => setShowInfoModal(true)} className="flex-1 min-w-0 flex items-center gap-2 text-2xl font-semibold text-left" style={{ fontFamily: "var(--font-display)" }}>
           <Icon color="var(--color-accent)" />
-          <span className="min-w-0 truncate">{getActivityName(log)}</span>
+          <span className="min-w-0 truncate">{displayName}</span>
           {!readOnly && <PencilSimple size={12} weight="bold" color="var(--color-accent)" className="shrink-0" />}
           <CaretRight size={13} color="var(--color-accent)" className="shrink-0" />
         </button>
@@ -347,17 +377,12 @@ export default function ActiveActivity() {
 
       {showInfoModal && (
         <ActivityInfoModal
-          name={getActivityName(log)}
-          startDate={log.date}
+          name={displayName}
+          startDate={pendingDate ? pendingDate.toISOString() : log.date}
           readOnly={readOnly}
-          onSaveName={async (name) => {
-            if (!id) return;
-            try {
-              const updated = await updateActivityLog(id, { name });
-              setLog(updated);
-            } catch (e) {
-              setError((e as Error).message);
-            }
+          onChangeActivity={() => {
+            setShowInfoModal(false);
+            navigate("/activities/pick", { state: { returnTo: `/activity/${id}`, excludeIds: [(pendingActivity ?? log.activity).id] } });
           }}
           onEditDate={() => {
             setShowInfoModal(false);
@@ -368,7 +393,7 @@ export default function ActiveActivity() {
       )}
 
       {editingDate && (
-        <SingleDatePickerModal initialDate={new Date(log.date)} onCancel={() => setEditingDate(false)} onConfirm={saveEditDate} />
+        <SingleDatePickerModal initialDate={pendingDate ?? new Date(log.date)} onCancel={() => setEditingDate(false)} onConfirm={stageEditDate} />
       )}
 
       {error && (
@@ -605,21 +630,17 @@ function ActivityInfoModal({
   name,
   startDate,
   readOnly,
-  onSaveName,
+  onChangeActivity,
   onEditDate,
   onClose,
 }: {
   name: string;
   startDate: string;
   readOnly: boolean;
-  onSaveName: (name: string) => Promise<void>;
+  onChangeActivity: () => void;
   onEditDate: () => void;
   onClose: () => void;
 }) {
-  const [editingName, setEditingName] = useState(false);
-  const [nameInput, setNameInput] = useState(name);
-  const [saving, setSaving] = useState(false);
-
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -627,21 +648,6 @@ function ActivityInfoModal({
       document.body.style.overflow = prev;
     };
   }, []);
-
-  async function handleSave() {
-    const trimmed = nameInput.trim();
-    if (!trimmed || trimmed === name) {
-      setEditingName(false);
-      return;
-    }
-    setSaving(true);
-    try {
-      await onSaveName(trimmed);
-      setEditingName(false);
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }} onClick={onClose}>
@@ -658,43 +664,21 @@ function ActivityInfoModal({
           Activity details
         </span>
 
-        {editingName ? (
-          <div className="flex items-center gap-2 w-full">
-            <input
-              autoFocus
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleSave();
-                if (e.key === "Escape") setEditingName(false);
-              }}
-              className="flex-1 min-w-0 h-11 px-3.5 rounded-xl text-base text-center outline-none"
-              style={{ border: "1px solid var(--color-accent)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-            />
-            <button onClick={handleSave} disabled={saving} aria-label="Save name" className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
-              <Check size={18} weight="bold" />
+        <div className="flex items-center justify-center gap-2 w-full">
+          <span className="min-w-0 truncate text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+            {name}
+          </span>
+          {!readOnly && (
+            <button
+              onClick={onChangeActivity}
+              aria-label="Change activity"
+              className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center"
+              style={{ background: "var(--color-accent-900)" }}
+            >
+              <PencilSimple size={16} weight="bold" color="var(--color-accent)" />
             </button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-center gap-2 w-full">
-            <span className="min-w-0 truncate text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-              {name}
-            </span>
-            {!readOnly && (
-              <button
-                onClick={() => {
-                  setNameInput(name);
-                  setEditingName(true);
-                }}
-                aria-label="Edit activity name"
-                className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center"
-                style={{ background: "var(--color-accent-900)" }}
-              >
-                <PencilSimple size={16} weight="bold" color="var(--color-accent)" />
-              </button>
-            )}
-          </div>
-        )}
+          )}
+        </div>
 
         <button
           onClick={!readOnly ? onEditDate : undefined}

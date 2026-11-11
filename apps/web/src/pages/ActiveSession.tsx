@@ -843,6 +843,16 @@ export default function ActiveSession() {
   // link that drops you at the top of a possibly long workout.
   const highlightExerciseId = searchParams.get("highlightExercise");
   const highlightAppliedRef = useRef(false);
+  // Set by Block Health's per-set rows — same deep-link idea as
+  // highlightExercise above, but down to the exact set, so a lifter tapping
+  // a missed set there lands on that literal row instead of just the
+  // exercise it belongs to.
+  const highlightSetId = searchParams.get("highlightSet");
+  // Block Health already knows whether this set hit its planned reps —
+  // passed through so the flash itself reads as pass/fail at a glance
+  // instead of a neutral "here's the row" highlight every time.
+  const highlightSetStatus = searchParams.get("highlightSetStatus");
+  const highlightSetAppliedRef = useRef(false);
   const { confirm, dialog } = useConfirm();
   const { weightUnit, distanceUnit } = useUserUnits();
   const [session, setSession] = useState<SessionDto | null>(null);
@@ -1579,6 +1589,41 @@ export default function ActiveSession() {
     setFocusDir(0);
     setFocusedEntryId(entry.id);
   }, [session, highlightExerciseId]);
+
+  // Once the highlighted exercise's card has expanded (above) and this
+  // exact set's row exists in the DOM, scroll to it and flash it briefly.
+  // Polls instead of relying on a single effect tick — the card's own
+  // expand/scroll runs a couple of rAFs after focus changes, so the row
+  // isn't guaranteed to exist yet the instant this effect first fires.
+  useEffect(() => {
+    if (!session || !highlightSetId || highlightSetAppliedRef.current) return;
+    let attempts = 0;
+    let timeoutId: number;
+    const tryFlash = () => {
+      const el = document.getElementById(`set-${highlightSetId}`);
+      if (el) {
+        highlightSetAppliedRef.current = true;
+        el.scrollIntoView({ block: "center" });
+        // Starts as a bright flash so the exact row is unmistakable, then
+        // settles down to a dim persistent tint instead of fading away to
+        // nothing — the set stays visibly marked (pass/fail color) for as
+        // long as the page is open, not just for the first couple seconds.
+        const flashColor = highlightSetStatus === "missed" ? "var(--danger)" : "var(--neon)";
+        el.style.borderRadius = "16px";
+        el.style.transition = "background-color 1.2s ease";
+        el.style.backgroundColor = `color-mix(in srgb, ${flashColor} 28%, transparent)`;
+        window.setTimeout(() => {
+          el.style.transition = "background-color 1.8s ease";
+          el.style.backgroundColor = `color-mix(in srgb, ${flashColor} 20%, transparent)`;
+        }, 2600);
+        return;
+      }
+      attempts++;
+      if (attempts < 20) timeoutId = window.setTimeout(tryFlash, 100);
+    };
+    timeoutId = window.setTimeout(tryFlash, 300);
+    return () => window.clearTimeout(timeoutId);
+  }, [session, highlightSetId]);
 
   // Scroll whichever exercise just became focused into view — tapping a
   // collapsed row far down the list expands it in place, not at the top, so
@@ -3246,8 +3291,15 @@ export default function ActiveSession() {
           const supersetCandidates = sortedEntries.filter((e) => e.id !== entry.id && !(entry.supersetGroup && e.supersetGroup === entry.supersetGroup));
 
           const lastBest = lastBestSets[entry.exerciseId];
+          // A Power Split main lift (and its practice variants — Paused/
+          // Close-Grip/Incline Bench are also `isMainLift`) already has its
+          // own prescribed weight for this exact week/day; an overload
+          // suggestion based on last time's numbers would just contradict
+          // the plan. Only freeform/accessory exercises get the hint.
           const overloadSuggestion =
-            isInProgress && workoutSettings.showOverloadHints && !entry.exercise.isTimed && lastBest ? computeOverloadSuggestion(lastBest, weightUnit) : null;
+            isInProgress && workoutSettings.showOverloadHints && !entry.exercise.isTimed && !plannedMainLiftSets && lastBest
+              ? computeOverloadSuggestion(lastBest, weightUnit)
+              : null;
           const overloadApplied =
             !!overloadSuggestion &&
             entry.sets.filter((s) => !s.isWarmup).every((s) => Math.abs(s.weight - overloadSuggestion.weight) < 0.01 && s.reps === overloadSuggestion.reps);
@@ -3752,7 +3804,7 @@ export default function ActiveSession() {
                         </div>
                       );
                       return (
-                        <div key={s.id}>
+                        <div key={s.id} id={`set-${s.id}`}>
                           {readOnly ? timedRow : <SwipeToDelete onDelete={() => handleDeleteSet(s.id)}>{timedRow}</SwipeToDelete>}
                         </div>
                       );

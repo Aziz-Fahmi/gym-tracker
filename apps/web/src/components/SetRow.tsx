@@ -261,7 +261,7 @@ export function SetRow({
 
   return (
     <>
-      {readOnly ? row : <SwipeToDelete onDelete={onDelete} compact>{row}</SwipeToDelete>}
+      <div id={`set-${set.id}`}>{readOnly ? row : <SwipeToDelete onDelete={onDelete} compact>{row}</SwipeToDelete>}</div>
 
       {wheelField === "weight" && (
         <NumberWheelPicker

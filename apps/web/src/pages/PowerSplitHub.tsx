@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, Info, Lightning, Minus, Plus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
+import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, HeartStraight, Info, Lightning, Minus, Plus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { EntityImage } from "../components/EntityImage";
@@ -198,6 +198,18 @@ export default function PowerSplitHub() {
                   </div>
                 ))}
               </div>
+
+              <button
+                onClick={() => navigate(`/workout/power-split/${openBlock.id}/health`)}
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+                style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
+              >
+                <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
+                  <HeartStraight size={14} weight="fill" />
+                </span>
+                <span className="flex-1 text-xs font-semibold">Block Health</span>
+                <CaretRight size={13} color="var(--color-neutral-600)" />
+              </button>
             </div>
           )}
 
@@ -230,42 +242,64 @@ export default function PowerSplitHub() {
               </span>
               {closedBlocks.map((b) => {
                 const entry = historyByBlockId.get(b.id);
+                const summaries = entry && Array.isArray(entry.liftSummaries) ? entry.liftSummaries : [];
+                const cleanCount = summaries.length > 0 ? summaries.filter((s) => s.decision === "clean").length : null;
+                const worst = summaries.find((s) => s.decision === "missed") ?? summaries.find((s) => s.decision === "grind");
+                const worstAbbr = worst ? LIFT_FIELDS.find((l) => l.key === worst.lift)?.abbr : null;
                 return (
-                  <button
+                  <div
                     key={b.id}
-                    onClick={() => navigate(`/workout/power-split/${b.id}`)}
-                    className="flex items-center gap-3 p-3.5 rounded-2xl text-left"
+                    className="rounded-2xl overflow-hidden"
                     style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--color-neutral-700) 30%, var(--color-neutral-900)), var(--color-neutral-900))" }}
                   >
-                    <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-400)" }}>
-                      <CheckCircle size={17} weight="duotone" />
-                    </span>
-                    <span className="flex-1 flex flex-col gap-1 min-w-0">
-                      <span className="text-sm font-medium">Block {b.blockNumber}</span>
-                      {entry && Array.isArray(entry.liftSummaries) && entry.liftSummaries.length > 0 ? (
-                        <span className="flex items-center gap-1.5 flex-wrap">
-                          {LIFT_FIELDS.map((l) => {
-                            const s = entry.liftSummaries.find((ls) => ls.lift === l.key);
-                            if (!s) return null;
-                            const deltaKg = (s.newMaxHalf - s.oldMaxHalf) / 2;
-                            const color = s.decision === "clean" ? "var(--neon)" : s.decision === "grind" ? "#e8b84b" : "var(--danger)";
-                            const Icon = deltaKg > 0 ? TrendUp : deltaKg < 0 ? TrendDown : Minus;
-                            return (
-                              <span key={l.key} className="inline-flex items-center gap-0.5 text-[11px] font-semibold" style={{ color }}>
-                                <Icon size={11} weight="bold" />
-                                {l.abbr} {deltaKg > 0 ? "+" : ""}{deltaKg}
-                              </span>
-                            );
-                          })}
+                    <button onClick={() => navigate(`/workout/power-split/${b.id}`)} className="w-full flex items-center gap-3 p-3.5 text-left">
+                      <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-400)" }}>
+                        <CheckCircle size={17} weight="duotone" />
+                      </span>
+                      <span className="flex-1 flex flex-col gap-1 min-w-0">
+                        <span className="text-sm font-medium">Block {b.blockNumber}</span>
+                        {summaries.length > 0 ? (
+                          <span className="flex items-center gap-1.5 flex-wrap">
+                            {LIFT_FIELDS.map((l) => {
+                              const s = summaries.find((ls) => ls.lift === l.key);
+                              if (!s) return null;
+                              const deltaKg = (s.newMaxHalf - s.oldMaxHalf) / 2;
+                              const color = s.decision === "clean" ? "var(--neon)" : s.decision === "grind" ? "#e8b84b" : "var(--danger)";
+                              const Icon = deltaKg > 0 ? TrendUp : deltaKg < 0 ? TrendDown : Minus;
+                              return (
+                                <span key={l.key} className="inline-flex items-center gap-0.5 text-[11px] font-semibold" style={{ color }}>
+                                  <Icon size={11} weight="bold" />
+                                  {l.abbr} {deltaKg > 0 ? "+" : ""}{deltaKg}
+                                </span>
+                              );
+                            })}
+                          </span>
+                        ) : (
+                          <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                            {b.extensionWeeksTaken} extension week{b.extensionWeeksTaken === 1 ? "" : "s"}
+                          </span>
+                        )}
+                      </span>
+                      <CaretRight size={14} color="var(--color-neutral-600)" />
+                    </button>
+
+                    {/* Minimalist teaser for the full Block Health page's
+                        summary card — just enough to decide whether it's
+                        worth opening, not a repeat of it. */}
+                    {cleanCount != null && (
+                      <button
+                        onClick={() => navigate(`/workout/power-split/${b.id}/health`)}
+                        className="w-full flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-medium"
+                        style={{ borderTop: "1px solid var(--color-neutral-800)", color: "var(--color-neutral-400)" }}
+                      >
+                        <HeartStraight size={11} weight="fill" color="var(--neon)" />
+                        <span className="flex-1 text-left truncate">
+                          {cleanCount}/4 lifts on target{worstAbbr ? ` · ${worstAbbr} struggled most` : ""}
                         </span>
-                      ) : (
-                        <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                          {b.extensionWeeksTaken} extension week{b.extensionWeeksTaken === 1 ? "" : "s"}
-                        </span>
-                      )}
-                    </span>
-                    <CaretRight size={14} color="var(--color-neutral-600)" />
-                  </button>
+                        <CaretRight size={11} color="var(--color-neutral-600)" />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>

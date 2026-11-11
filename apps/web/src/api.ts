@@ -323,6 +323,7 @@ export const updateActivityLog = (
     media: ActivityMediaItem[] | null;
     date: string;
     name: string | null;
+    activityId: string;
   }>
 ) =>
   request<ActivityLogDto>(`/activity-logs/${id}`, {
