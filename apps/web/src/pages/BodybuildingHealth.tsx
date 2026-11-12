@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import { useNavigate } from "react-router-dom";
+import { PencilSimple } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { BbExerciseHealth, computeBodybuildingHealth } from "../lib/bodybuildingHealth";
@@ -25,6 +27,7 @@ const STATUS_COLOR: Record<BbExerciseHealth["status"], string> = {
 // far, across elapsed weeks) were actually logged. See
 // lib/bodybuildingHealth.ts for the compliance math.
 export default function BodybuildingHealthPage() {
+  const navigate = useNavigate();
   const hasFloatingBar = useActiveWorkoutBar();
   const { weightUnit } = useUserUnits();
   const { program, sessions, loading, error, forUserId, forUserName } = useBodybuildingPlan();
@@ -84,7 +87,19 @@ export default function BodybuildingHealthPage() {
           )}
           <div className="flex flex-col gap-2.5">
             {health.map((h) => (
-              <ExerciseHealthCard key={h.exerciseId} health={h} weightUnit={weightUnit} />
+              <ExerciseHealthCard
+                key={h.exerciseId}
+                health={h}
+                weightUnit={weightUnit}
+                onAdjust={
+                  forUserId && program
+                    ? () =>
+                        navigate(`/routines/${program.id}/edit?forUserId=${forUserId}`, {
+                          state: { forUserName, focusExerciseId: h.exerciseId },
+                        })
+                    : undefined
+                }
+              />
             ))}
           </div>
         </>
@@ -93,9 +108,23 @@ export default function BodybuildingHealthPage() {
   );
 }
 
-function ExerciseHealthCard({ health, weightUnit }: { health: BbExerciseHealth; weightUnit: "kg" | "lbs" }) {
+function ExerciseHealthCard({
+  health,
+  weightUnit,
+  onAdjust,
+}: {
+  health: BbExerciseHealth;
+  weightUnit: "kg" | "lbs";
+  onAdjust?: () => void;
+}) {
   const pct = health.completionRate != null ? Math.round(health.completionRate * 100) : null;
-  const recentTop = [...health.weeks].reverse().find((w) => w.topWeightKg != null);
+  // Last 3 weeks with anything logged, most recent first — the quick "what
+  // did they actually lift" readout a coach needs before deciding how to
+  // adjust next week, instead of just the single latest number.
+  const recentWeeks = [...health.weeks]
+    .reverse()
+    .filter((w) => w.topWeightKg != null)
+    .slice(0, 3);
 
   return (
     <div className="rounded-2xl p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
@@ -127,11 +156,26 @@ function ExerciseHealthCard({ health, weightUnit }: { health: BbExerciseHealth; 
         </span>
       )}
 
-      {recentTop && (
-        <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-          Most recent top set: week {recentTop.weekNumber} · {toDisplayWeight(recentTop.topWeightKg!, weightUnit)}
-          {weightUnit}
-        </span>
+      {recentWeeks.length > 0 && (
+        <div className="flex items-center gap-3 text-xs" style={{ color: "var(--color-neutral-500)" }}>
+          {recentWeeks.map((w) => (
+            <span key={w.weekNumber}>
+              W{w.weekNumber}: {toDisplayWeight(w.topWeightKg!, weightUnit)}
+              {weightUnit}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {onAdjust && (
+        <button
+          onClick={onAdjust}
+          className="self-start flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full"
+          style={{ background: "var(--color-neutral-800)", color: "var(--color-text)" }}
+        >
+          <PencilSimple size={12} weight="bold" />
+          Adjust in split
+        </button>
       )}
     </div>
   );

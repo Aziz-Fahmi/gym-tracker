@@ -525,6 +525,37 @@ export default function CreateRoutine() {
   // "dayIndex-exIndex" so expanding one exercise doesn't also expand
   // whatever happens to share that index in another day.
   const [expandedEx, setExpandedEx] = useState<Set<string>>(new Set());
+
+  // Arriving from Block Health's "Adjust in split" button — jump straight to
+  // the exercise the coach was just looking numbers up for, instead of
+  // making them hunt through every day to find it again.
+  const [pendingFocusExerciseId, setPendingFocusExerciseId] = useState<string | null>(
+    (location.state as { focusExerciseId?: string } | null)?.focusExerciseId ?? null
+  );
+  const focusExIndexRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (loading || !pendingFocusExerciseId) return;
+    for (let d = 0; d < days.length; d++) {
+      const exIndex = days[d].exercises.findIndex((ex) => ex.exercise.id === pendingFocusExerciseId);
+      if (exIndex !== -1) {
+        setActiveDayIndex(d);
+        setExpandedEx((prev) => new Set(prev).add(`${d}-${exIndex}`));
+        focusExIndexRef.current = exIndex;
+        break;
+      }
+    }
+    setPendingFocusExerciseId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, pendingFocusExerciseId, days]);
+  useEffect(() => {
+    if (focusExIndexRef.current == null) return;
+    const el = exRowRefs.current.get(focusExIndexRef.current);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      focusExIndexRef.current = null;
+    }
+  }, [activeDayIndex, expandedEx]);
+
   function toggleExCollapsed(dayIndex: number, exIndex: number) {
     const key = `${dayIndex}-${exIndex}`;
     setExpandedEx((prev) => {
