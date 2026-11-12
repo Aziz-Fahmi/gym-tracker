@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { HashRouter, Route, Routes } from "react-router-dom";
-import { getAuthStatus, getUser } from "./api";
+import { getAuthStatus, getUser, returnToAdmin, type ImpersonatedBy } from "./api";
 import { applyAppTheme } from "./components/cardColors";
 import { SplashScreen } from "./components/SplashScreen";
 import Login from "./pages/Login";
@@ -42,6 +42,11 @@ const PowerSplitWeeksPage = lazy(() => import("./pages/PowerSplitWeeks"));
 const PowerSplitBlockPage = lazy(() => import("./pages/PowerSplitBlock"));
 const PowerSplitSheet = lazy(() => import("./pages/PowerSplitSheet"));
 const PowerSplitHealthPage = lazy(() => import("./pages/PowerSplitHealth"));
+const BodybuildingHub = lazy(() => import("./pages/BodybuildingHub"));
+const BodybuildingWeeks = lazy(() => import("./pages/BodybuildingWeeks"));
+const BodybuildingWeek = lazy(() => import("./pages/BodybuildingWeek"));
+const BodybuildingSheet = lazy(() => import("./pages/BodybuildingSheet"));
+const BodybuildingHealth = lazy(() => import("./pages/BodybuildingHealth"));
 const WorkoutBuilderPage = lazy(() => import("./pages/WorkoutBuilderPage"));
 const Profile = lazy(() => import("./pages/Profile"));
 const Progress = lazy(() => import("./pages/Progress"));
@@ -76,12 +81,20 @@ export default function App() {
   // blank Home feed.
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [language, setLanguage] = useState("en");
+  // Non-null only while an admin is actively "viewing as" this account — the
+  // admin's own identity (who "Return to admin" goes back to), used only to
+  // decide whether to show the banner. The name displayed in the banner
+  // itself is the CURRENT user (the account being viewed as), not this one.
+  const [impersonatedBy, setImpersonatedBy] = useState<ImpersonatedBy | null>(null);
+  const [viewingAsName, setViewingAsName] = useState<string | null>(null);
 
   useEffect(() => {
     getAuthStatus()
       .then((r) => {
         setAuthState(r.authenticated ? "authed" : "unauthed");
         setNeedsOnboarding(r.authenticated && !r.user?.handle);
+        setImpersonatedBy(r.impersonatedBy ?? null);
+        setViewingAsName(r.impersonatedBy ? r.user?.name || r.user?.handle || r.user?.email || null : null);
       })
       .catch(() => setAuthState("unauthed"));
   }, []);
@@ -106,7 +119,7 @@ export default function App() {
     if (authState !== "authed") return;
     getUser()
       .then((u) => {
-        applyAppTheme(u.cardColor);
+        applyAppTheme(u.cardColor, true);
         setLanguage(u.language);
       })
       .catch(() => {});
@@ -139,6 +152,7 @@ export default function App() {
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
       <DevBadge />
       <OfflineSyncBadge />
+      <div style={impersonatedBy ? { paddingTop: "calc(40px + env(safe-area-inset-top))" } : undefined}>
       <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--color-bg)" }} />}>
       <Routes>
         <Route path="/" element={<Home />} />
@@ -154,6 +168,11 @@ export default function App() {
         <Route path="/workout/power-split/:id/week/:weekNumber" element={<PowerSplitBlockPage />} />
         <Route path="/workout/power-split/:id/week/:weekNumber/sheet" element={<PowerSplitSheet />} />
         <Route path="/workout/power-split/:id/health" element={<PowerSplitHealthPage />} />
+        <Route path="/workout/bodybuilding" element={<BodybuildingHub />} />
+        <Route path="/workout/bodybuilding/weeks" element={<BodybuildingWeeks />} />
+        <Route path="/workout/bodybuilding/week/:weekNumber" element={<BodybuildingWeek />} />
+        <Route path="/workout/bodybuilding/week/:weekNumber/sheet" element={<BodybuildingSheet />} />
+        <Route path="/workout/bodybuilding/health" element={<BodybuildingHealth />} />
         <Route path="/workout/routines" element={<RoutinesManage />} />
         <Route path="/workout/activities" element={<ActivitiesPicker />} />
         <Route path="/workout/library" element={<ExerciseLibraryPage />} />
@@ -229,6 +248,40 @@ export default function App() {
         <Route path="/settings/readme" element={<ReadMeSettings />} />
       </Routes>
       </Suspense>
+      </div>
+      {impersonatedBy && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 200,
+            padding: "10px 16px",
+            paddingTop: "max(10px, env(safe-area-inset-top))",
+            background: "var(--neon)",
+            color: "#000",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          <span>Viewing as {viewingAsName}</span>
+          <button
+            onClick={async () => {
+              await returnToAdmin().catch(() => {});
+              window.location.hash = "#/settings/admin/users";
+              window.location.reload();
+            }}
+            style={{ background: "#000", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 600 }}
+          >
+            Return to admin
+          </button>
+        </div>
+      )}
       <FloatingWorkoutBar />
     </HashRouter>
     </I18nProvider>

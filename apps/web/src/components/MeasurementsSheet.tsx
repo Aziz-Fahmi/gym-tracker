@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MEASUREMENT_FIELDS } from "../lib/measurements";
 import { LengthUnit, toDisplayLength, toStoredLength } from "../lib/units";
+import { isAtCharLimit, isInvalidNumberKey, NUMBER_MAX_LENGTH } from "../lib/inputLimits";
+import { InlineFieldWarning } from "./Toast";
 
 // Same bottom-sheet shell as EquipmentFilterSheet — portaled to <body> for
 // the same reason (a page root's entrance-animation transform otherwise
@@ -28,6 +30,7 @@ export function MeasurementsSheet({
     return out;
   });
   const [saving, setSaving] = useState(false);
+  const [warningKey, setWarningKey] = useState<string | null>(null);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -70,13 +73,19 @@ export function MeasurementsSheet({
 
         <div className="flex flex-col gap-2">
           {MEASUREMENT_FIELDS.map((f) => (
-            <div key={f.key} className="flex items-center gap-3">
+            <div key={f.key} className="relative flex items-center gap-3">
               <span className="flex-1 text-sm">{f.label}</span>
               <input
                 type="number"
                 inputMode="decimal"
                 value={values[f.key] ?? ""}
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                onChange={(e) => {
+                  if (e.target.value.length > NUMBER_MAX_LENGTH) return;
+                  setValues((v) => ({ ...v, [f.key]: e.target.value }));
+                }}
+                onKeyDown={(e) => {
+                  if (isInvalidNumberKey(e) || isAtCharLimit((values[f.key] ?? "").length, NUMBER_MAX_LENGTH, e)) setWarningKey(f.key);
+                }}
                 placeholder="-"
                 className="w-24 h-10 px-3 rounded-xl text-sm text-right outline-none"
                 style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
@@ -84,6 +93,7 @@ export function MeasurementsSheet({
               <span className="text-xs w-10" style={{ color: "var(--color-neutral-500)" }}>
                 {unit}
               </span>
+              {warningKey === f.key && <InlineFieldWarning message="Numbers only" onDone={() => setWarningKey(null)} />}
             </div>
           ))}
         </div>

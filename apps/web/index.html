@@ -13,6 +13,44 @@
         if (localStorage.getItem("theme") === "light") document.documentElement.classList.add("light");
       } catch {}
     </script>
+    <script>
+      // Same fix as above, for the user's chosen accent color — without
+      // this the page always painted the stylesheet's default neon first,
+      // then snapped to the real color once App.tsx's getUser() call
+      // resolved. Mirrors components/cardColors.tsx's applyAppTheme; keep
+      // this hex list in sync with CARD_COLORS there if it ever changes.
+      try {
+        var cardColors = {
+          crimson: "#ff4d4d",
+          azure: "#38bdf8",
+          violet: "#a78bfa",
+          amber: "#fbbf24",
+          rose: "#fb7185",
+          teal: "#2dd4bf",
+          gold: "#e8c15a",
+          ice: "#7dd3fc",
+          magenta: "#e879f9",
+        };
+        var accent = cardColors[localStorage.getItem("gym-tracker-card-color")];
+        if (accent) {
+          var root = document.documentElement.style;
+          var mix = function (pct, base) {
+            return "color-mix(in oklab, " + accent + " " + pct + "%, " + base + ")";
+          };
+          root.setProperty("--neon", accent);
+          root.setProperty("--color-accent", accent);
+          root.setProperty("--color-accent-100", mix(12, "white"));
+          root.setProperty("--color-accent-200", mix(28, "white"));
+          root.setProperty("--color-accent-300", mix(50, "white"));
+          root.setProperty("--color-accent-400", accent);
+          root.setProperty("--color-accent-500", mix(88, "black"));
+          root.setProperty("--color-accent-600", mix(68, "black"));
+          root.setProperty("--color-accent-700", mix(48, "black"));
+          root.setProperty("--color-accent-800", mix(28, "black"));
+          root.setProperty("--color-accent-900", mix(14, "black"));
+        }
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

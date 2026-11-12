@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, GearSix, Keyboard } from "@phosphor-icons/react";
 import { getRouletteMaxOverride, setRouletteMaxOverride } from "../lib/rouletteThresholds";
 import { RouletteThresholdSheet } from "./RouletteThresholdSheet";
+import { isInvalidNumberKey } from "../lib/inputLimits";
 
 const THRESHOLD_ID = "rest-duration-seconds";
 const MIN_SECONDS = 15;
@@ -164,6 +165,9 @@ export function RestDurationPicker({
                 inputMode="numeric"
                 value={manualMinutes}
                 onChange={(e) => setManualMinutes(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isInvalidNumberKey(e)) e.preventDefault();
+                }}
                 onBlur={() => {
                   const clamped = manualValue();
                   setManualMinutes(String(Math.floor(clamped / 60)));
@@ -182,6 +186,9 @@ export function RestDurationPicker({
                 inputMode="numeric"
                 value={manualSeconds}
                 onChange={(e) => setManualSeconds(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isInvalidNumberKey(e)) e.preventDefault();
+                }}
                 onBlur={() => {
                   const clamped = manualValue();
                   setManualMinutes(String(Math.floor(clamped / 60)));

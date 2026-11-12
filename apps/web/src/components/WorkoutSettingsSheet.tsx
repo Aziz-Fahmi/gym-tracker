@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { isInvalidNumberKey } from "../lib/inputLimits";
 
 const REST_PRESETS = [60, 90, 120, 180, 240];
 // Common barbell plate increments (kg, per side pair) across different gyms
@@ -113,6 +114,9 @@ export function WorkoutSettingsSheet({
               min={0}
               value={customMinutes}
               onChange={(e) => setCustomMinutes(e.target.value)}
+              onKeyDown={(e) => {
+                if (isInvalidNumberKey(e)) e.preventDefault();
+              }}
               className="w-14 h-9 rounded-xl text-sm text-center outline-none"
               style={{
                 border: `1.5px solid ${isCustomRest ? "var(--neon)" : "var(--color-neutral-800)"}`,
@@ -130,6 +134,9 @@ export function WorkoutSettingsSheet({
               max={59}
               value={customSeconds}
               onChange={(e) => setCustomSeconds(e.target.value)}
+              onKeyDown={(e) => {
+                if (isInvalidNumberKey(e)) e.preventDefault();
+              }}
               className="w-14 h-9 rounded-xl text-sm text-center outline-none"
               style={{
                 border: `1.5px solid ${isCustomRest ? "var(--neon)" : "var(--color-neutral-800)"}`,

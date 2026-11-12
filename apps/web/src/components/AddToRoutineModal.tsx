@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type { Program } from "@gym-tracker/shared";
 import { Barbell, Stack } from "@phosphor-icons/react";
 import { getPrograms } from "../api";
+import { NAME_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
+import { InlineFieldWarning } from "./Toast";
 
 export function AddToRoutineModal({
   onConfirm,
@@ -25,6 +27,8 @@ export function AddToRoutineModal({
   const [selected, setSelected] = useState<string[]>([]);
   const [newName, setNewName] = useState("");
   const [newDayLabel, setNewDayLabel] = useState(defaultWorkoutName ?? "");
+  const newNameWarning = useCharLimitWarning(newName, NAME_MAX_LENGTH);
+  const newDayLabelWarning = useCharLimitWarning(newDayLabel, NAME_MAX_LENGTH);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -53,26 +57,32 @@ export function AddToRoutineModal({
         {noRoutinesYet && onCreateNew ? (
           <>
             <div className="flex flex-col gap-2 mb-4">
-              <div className="flex items-center gap-2.5 h-11 px-3.5 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+              <div className="relative flex items-center gap-2.5 h-11 px-3.5 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
                 <Stack size={16} weight="bold" color="var(--color-accent)" />
                 <input
                   autoFocus
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={newNameWarning.onKeyDown}
+                  maxLength={NAME_MAX_LENGTH}
                   placeholder="Split name"
                   className="flex-1 h-full bg-transparent outline-none text-sm"
                   style={{ color: "var(--color-text)" }}
                 />
+                {newNameWarning.warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={newNameWarning.dismiss} />}
               </div>
-              <div className="flex items-center gap-2.5 h-11 px-3.5 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+              <div className="relative flex items-center gap-2.5 h-11 px-3.5 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
                 <Barbell size={16} weight="bold" color="var(--color-accent)" />
                 <input
                   value={newDayLabel}
                   onChange={(e) => setNewDayLabel(e.target.value)}
+                  onKeyDown={newDayLabelWarning.onKeyDown}
+                  maxLength={NAME_MAX_LENGTH}
                   placeholder="Workout name"
                   className="flex-1 h-full bg-transparent outline-none text-sm"
                   style={{ color: "var(--color-text)" }}
                 />
+                {newDayLabelWarning.warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={newDayLabelWarning.dismiss} />}
               </div>
             </div>
             <div className="flex justify-end gap-2">

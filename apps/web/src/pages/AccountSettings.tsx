@@ -29,6 +29,8 @@ import { CARD_BACKGROUNDS, CardBackgroundArt, getCardBackground } from "../compo
 import { applyAppTheme, CARD_COLORS, cardColorStyle, getCardColor } from "../components/cardColors";
 import { ExercisePicker } from "../components/ExercisePicker";
 import { resizeTextarea } from "./ActiveSession";
+import { BIO_MAX_LENGTH, EMAIL_MAX_LENGTH, HANDLE_MAX_LENGTH, NAME_MAX_LENGTH, NUMBER_MAX_LENGTH, useCharLimitWarning, useNumericLimitWarning } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 import { calculateAge } from "../lib/age";
 import { useT } from "../i18n/I18nContext";
 
@@ -84,12 +86,24 @@ export default function AccountSettings() {
   const [editing, setEditing] = useState(false);
   const [editTab, setEditTab] = useState<"profile" | "privacy" | "security">("profile");
   const [form, setForm] = useState<FormState | null>(null);
+  // Hooks can't be called conditionally (form is null until loaded, and even
+  // once loaded these fields only render inside an `editing && form &&` —
+  // the `?? ""` lets the hook itself always be called unconditionally here,
+  // at the top, regardless of what's currently rendered below.
+  const nameWarning = useCharLimitWarning(form?.name ?? "", NAME_MAX_LENGTH);
+  const emailWarning = useCharLimitWarning(form?.email ?? "", EMAIL_MAX_LENGTH);
+  const bioWarning = useCharLimitWarning(form?.bio ?? "", BIO_MAX_LENGTH);
+  const handleWarning = useCharLimitWarning(form?.handle ?? "", HANDLE_MAX_LENGTH);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   const [latestWeightKg, setLatestWeightKg] = useState<number | null>(null);
   const [weightInput, setWeightInput] = useState("");
   const [heightInput, setHeightInput] = useState("");
+  const heightWarning = useNumericLimitWarning(heightInput, NUMBER_MAX_LENGTH);
+  const weightWarning = useNumericLimitWarning(weightInput, NUMBER_MAX_LENGTH);
+  const [heightRangeWarning, setHeightRangeWarning] = useState<string | null>(null);
+  const [weightRangeWarning, setWeightRangeWarning] = useState<string | null>(null);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [pickingExercise, setPickingExercise] = useState(false);
   const [requests, setRequests] = useState<FollowRequest[]>([]);
@@ -294,7 +308,7 @@ export default function AccountSettings() {
         visibility: form.visibility,
       });
       setUser(updated);
-      applyAppTheme(updated.cardColor);
+      applyAppTheme(updated.cardColor, true);
       // The feed's cached GET response embeds each post's author (name,
       // pictureUrl) inline — if a later feed load fails and falls back to
       // that cache (see api.ts's offline fallback), it would otherwise keep
@@ -324,9 +338,19 @@ export default function AccountSettings() {
   }
 
   const exerciseName = (id: string) => exercises.find((e) => e.id === id)?.name ?? "Exercise";
+  const heightDisplayMin = Math.round(toDisplayLength(MIN_HEIGHT_CM, lengthUnit));
+  const heightDisplayMax = Math.round(toDisplayLength(MAX_HEIGHT_CM, lengthUnit));
+  const weightDisplayMin = Math.round(toDisplayWeight(MIN_WEIGHT_KG, weightUnit));
+  const weightDisplayMax = Math.round(toDisplayWeight(MAX_WEIGHT_KG, weightUnit));
 
   return (
-    <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    // pb-32 (not pb-10) — this page has no bottom nav of its own, so
+    // FloatingWorkoutBar (when an active workout/activity exists) sits at
+    // bottom-3.5 right over whatever's last in the document flow. The old
+    // pb-10 left the Save/Cancel row (and, when editing, the bio field right
+    // above it) too close to the bottom — the floating bar visually ran into
+    // them. pb-32 clears the bar's tallest (3-line resting) state plus margin.
+    <div className="min-h-screen px-4 pb-32 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <div className="sticky top-0 z-20 -mx-4 px-4 flex items-center gap-3 pt-3 pb-1" style={{ background: "var(--color-bg)" }}>
         <BackButton variant="plain" />
         <div className="flex-1 text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
@@ -395,7 +419,7 @@ export default function AccountSettings() {
             <span className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
               {user.name || t("account.noNameSet")}
             </span>
-            <span className="text-[13px]" style={{ color: "var(--color-neutral-500)" }}>
+            <span className="text-[13px] max-w-full truncate px-4" style={{ color: "var(--color-neutral-500)" }}>
               {user.email}
             </span>
             {user.handle && (
@@ -543,21 +567,31 @@ export default function AccountSettings() {
                   </label>
                 </div>
 
-                <input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder={t("account.name")}
-                  className="w-full h-[44px] px-4 rounded-[14px] text-[15px] outline-none"
-                  style={inputStyle}
-                />
-                <input
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder={t("account.email")}
-                  className="w-full h-[44px] px-4 rounded-[14px] text-[15px] outline-none"
-                  style={inputStyle}
-                />
+                <div className="relative">
+                  <input
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    onKeyDown={nameWarning.onKeyDown}
+                    maxLength={NAME_MAX_LENGTH}
+                    placeholder={t("account.name")}
+                    className="w-full h-[44px] px-4 rounded-[14px] text-[15px] outline-none"
+                    style={inputStyle}
+                  />
+                  {nameWarning.warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={nameWarning.dismiss} />}
+                </div>
+                <div className="relative">
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    onKeyDown={emailWarning.onKeyDown}
+                    maxLength={EMAIL_MAX_LENGTH}
+                    placeholder={t("account.email")}
+                    className="w-full h-[44px] px-4 rounded-[14px] text-[15px] outline-none"
+                    style={inputStyle}
+                  />
+                  {emailWarning.warning && <InlineFieldWarning message={`${EMAIL_MAX_LENGTH} character limit`} onDone={emailWarning.dismiss} />}
+                </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="flex flex-col gap-1.5">
@@ -593,48 +627,87 @@ export default function AccountSettings() {
                       ))}
                     </select>
                   </div>
-                  <div className="flex flex-col gap-1.5">
+                  <div className="relative flex flex-col gap-1.5">
                     <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                       {t("account.height")} ({lengthUnit === "inches" ? "in" : "cm"})
                     </label>
                     <input
                       type="number"
                       inputMode="decimal"
-                      min={Math.round(toDisplayLength(MIN_HEIGHT_CM, lengthUnit))}
-                      max={Math.round(toDisplayLength(MAX_HEIGHT_CM, lengthUnit))}
+                      min={heightDisplayMin}
+                      max={heightDisplayMax}
                       value={heightInput}
-                      onChange={(e) => setHeightInput(e.target.value)}
+                      onChange={(e) => {
+                        if (e.target.value.length > NUMBER_MAX_LENGTH) return;
+                        setHeightInput(e.target.value);
+                      }}
+                      onKeyDown={heightWarning.onKeyDown}
+                      onBlur={() => {
+                        if (!heightInput.trim()) return;
+                        const n = Number(heightInput);
+                        if (Number.isFinite(n) && (n < heightDisplayMin || n > heightDisplayMax)) {
+                          const clamped = Math.min(heightDisplayMax, Math.max(heightDisplayMin, n));
+                          setHeightInput(String(clamped));
+                          setHeightRangeWarning(`${heightDisplayMin}-${heightDisplayMax} only`);
+                        }
+                      }}
                       className="min-w-0 h-[46px] px-3 rounded-[14px] text-[15px] outline-none"
                       style={inputStyle}
                     />
+                    {heightWarning.warning && <InlineFieldWarning message="Numbers only" onDone={heightWarning.dismiss} />}
+                    {!heightWarning.warning && heightRangeWarning && (
+                      <InlineFieldWarning message={heightRangeWarning} onDone={() => setHeightRangeWarning(null)} />
+                    )}
                   </div>
-                  <div className="flex flex-col gap-1.5">
+                  <div className="relative flex flex-col gap-1.5">
                     <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                       {t("account.weight")} ({weightUnit})
                     </label>
                     <input
                       type="number"
                       inputMode="decimal"
-                      min={Math.round(toDisplayWeight(MIN_WEIGHT_KG, weightUnit))}
-                      max={Math.round(toDisplayWeight(MAX_WEIGHT_KG, weightUnit))}
+                      min={weightDisplayMin}
+                      max={weightDisplayMax}
                       value={weightInput}
-                      onChange={(e) => setWeightInput(e.target.value)}
+                      onChange={(e) => {
+                        if (e.target.value.length > NUMBER_MAX_LENGTH) return;
+                        setWeightInput(e.target.value);
+                      }}
+                      onKeyDown={weightWarning.onKeyDown}
+                      onBlur={() => {
+                        if (!weightInput.trim()) return;
+                        const n = Number(weightInput);
+                        if (Number.isFinite(n) && (n < weightDisplayMin || n > weightDisplayMax)) {
+                          const clamped = Math.min(weightDisplayMax, Math.max(weightDisplayMin, n));
+                          setWeightInput(String(clamped));
+                          setWeightRangeWarning(`${weightDisplayMin}-${weightDisplayMax} only`);
+                        }
+                      }}
                       className="min-w-0 h-[46px] px-3 rounded-[14px] text-[15px] outline-none"
                       style={inputStyle}
                     />
+                    {weightWarning.warning && <InlineFieldWarning message="Numbers only" onDone={weightWarning.dismiss} />}
+                    {!weightWarning.warning && weightRangeWarning && (
+                      <InlineFieldWarning message={weightRangeWarning} onDone={() => setWeightRangeWarning(null)} />
+                    )}
                   </div>
                 </div>
 
-                <textarea
-                  value={form.bio}
-                  onChange={(e) => setForm({ ...form, bio: e.target.value })}
-                  onInput={(e) => resizeTextarea(e.currentTarget)}
-                  ref={resizeTextarea}
-                  rows={2}
-                  placeholder={t("account.bio")}
-                  className="w-full min-h-[46px] px-4 py-3 rounded-[14px] text-sm outline-none resize-none overflow-hidden"
-                  style={inputStyle}
-                />
+                <div className="relative">
+                  <textarea
+                    value={form.bio}
+                    onChange={(e) => setForm({ ...form, bio: e.target.value })}
+                    onKeyDown={bioWarning.onKeyDown}
+                    onInput={(e) => resizeTextarea(e.currentTarget)}
+                    ref={resizeTextarea}
+                    rows={2}
+                    maxLength={BIO_MAX_LENGTH}
+                    placeholder={t("account.bio")}
+                    className="w-full min-h-[46px] px-4 py-3 rounded-[14px] text-sm outline-none resize-none overflow-hidden"
+                    style={inputStyle}
+                  />
+                  {bioWarning.warning && <InlineFieldWarning message={`${BIO_MAX_LENGTH} character limit`} onDone={bioWarning.dismiss} />}
+                </div>
               </>
             )}
 
@@ -643,14 +716,17 @@ export default function AccountSettings() {
                 <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                   {t("account.handle")}
                 </label>
-                <div className="flex items-center h-[46px] rounded-[14px] px-4" style={inputStyle}>
+                <div className="relative flex items-center h-[46px] rounded-[14px] px-4" style={inputStyle}>
                   <span style={{ color: "var(--color-neutral-500)" }}>@</span>
                   <input
                     value={form.handle}
                     onChange={(e) => setForm({ ...form, handle: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "") })}
+                    onKeyDown={handleWarning.onKeyDown}
+                    maxLength={HANDLE_MAX_LENGTH}
                     placeholder="username"
                     className="flex-1 bg-transparent outline-none text-[15px] ml-0.5"
                   />
+                  {handleWarning.warning && <InlineFieldWarning message={`${HANDLE_MAX_LENGTH} character limit`} onDone={handleWarning.dismiss} />}
                 </div>
 
                 <label className="flex items-center gap-1.5 text-xs" style={{ color: "var(--color-neutral-500)" }}>

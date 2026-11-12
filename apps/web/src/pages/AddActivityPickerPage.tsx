@@ -5,6 +5,7 @@ import { ActivityDto, getActivities } from "../api";
 import { EmptyState } from "../components/FeedSection";
 import { ClearButton } from "../components/ClearButton";
 import { getActivityIcon } from "../lib/activityIcons";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 // A real route (not the old inline search dropdown) for picking a freeform
 // activity to log inside an in-progress workout — same returnTo/navigate-back
@@ -13,6 +14,11 @@ import { getActivityIcon } from "../lib/activityIcons";
 export default function AddActivityPickerPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  // Opened via "Replace activity" from inside an in-progress workout, which
+  // keeps its own floating bottom bar mounted the whole time — without
+  // reserving space for it here too, that bar sits on top of (and blocks
+  // taps on) the last couple rows of this list.
+  const hasFloatingBar = useActiveWorkoutBar();
   const state = location.state as { returnTo?: string; excludeIds?: string[] } | null;
   const returnTo = state?.returnTo ?? "/workout/activities";
   const excludeIds = state?.excludeIds ?? [];
@@ -66,7 +72,7 @@ export default function AddActivityPickerPage() {
         </div>
       </div>
 
-      <div className="flex-1 px-4 pb-4 flex flex-col gap-3">
+      <div className={`flex-1 px-4 flex flex-col gap-3 ${hasFloatingBar ? "pb-[184px]" : "pb-4"}`}>
         {error && (
           <p className="text-xs" style={{ color: "var(--danger)" }}>
             {error}

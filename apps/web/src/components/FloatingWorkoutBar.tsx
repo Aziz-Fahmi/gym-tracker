@@ -18,6 +18,26 @@ import { DEFAULT_WORKOUT_SETTINGS, WorkoutSettings } from "./WorkoutSettingsShee
 // those are somehow unavailable.
 const DEFAULT_REST_SECONDS = 120;
 
+// Routes that don't render Nav.tsx's bottom tab pill (settings and every
+// sub-page under it, admin pages, routine/exercise editors, pickers, public
+// profile/routine views, etc.) — see the `hasNav` check below. Kept as path
+// PREFIXES rather than one-entry-per-page since "/settings" alone covers
+// a dozen sub-routes (account, theme, data, admin/*, ...).
+const NO_NAV_PATH_PREFIXES = [
+  "/settings",
+  "/u/",
+  "/routine/",
+  "/routines/",
+  "/goal-nudge",
+  "/friends",
+  "/notifications",
+  "/workout/generate",
+  "/workout/block",
+  "/workout/library/pick",
+  "/workout/builder",
+  "/activities/pick",
+];
+
 // Mirrors ActiveSession.tsx's settingsStorageKey/DEFAULT_WORKOUT_SETTINGS
 // read exactly — this bar is a separate, globally-mounted component with no
 // access to that page's state, so it re-reads the same localStorage key
@@ -352,6 +372,14 @@ export function FloatingWorkoutBar() {
   const targetPath = active.kind === "session" ? `/session/${id}` : `/activity/${id}`;
   if (location.pathname === targetPath) return null;
 
+  // Nav.tsx's bottom pill only renders on the main tab pages — every settings
+  // sub-page, admin page, routine editor, etc. has no bottom nav to float
+  // above. On those pages this bar used to still sit at the Nav-clearing
+  // height (bottom-[86px]), leaving a dead gap below it and covering actual
+  // page content that would otherwise occupy that space. Drop it down to
+  // where Nav's own pill would sit instead, on pages that don't have one.
+  const hasNav = !NO_NAV_PATH_PREFIXES.some((p) => location.pathname.startsWith(p));
+
   const startedAt = active.kind === "session" ? active.session.date : active.log.date;
   const elapsedSeconds = Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 1000));
   const ringOffset = resting ? (100 - Math.max(0, Math.min(1, resting.fractionLeft)) * 100).toFixed(1) : "0";
@@ -382,7 +410,14 @@ export function FloatingWorkoutBar() {
   // the viewport. Portaling out of #root entirely sidesteps that for good.
   return createPortal(
     <>
-      <div className="fixed bottom-[86px] inset-x-3 z-20 max-w-lg mx-auto">
+      {/* inset-x-4 (16px), matching Nav.tsx's own left-4/right-4 pill tab bar
+          beneath it — this used to be inset-x-3 (12px), 4px narrower on each
+          side than the nav bar it floats directly above. bottom-[86px]
+          clears that pill on pages that render it; on pages that don't
+          (see hasNav above) it drops to bottom-3.5, the same spot Nav's own
+          pill would occupy, instead of floating over a dead gap and
+          covering real content underneath. */}
+      <div className={`fixed ${hasNav ? "bottom-[86px]" : "bottom-3.5"} inset-x-4 z-20 max-w-lg mx-auto`}>
         <div
           onClick={() => navigate(targetPath)}
           className="flex flex-col gap-0 cursor-pointer animate-gt-rise py-2.5 pl-5 pr-2 rounded-[20px]"
@@ -501,7 +536,12 @@ export function FloatingWorkoutBar() {
           </div>
           {isRestBar
             ? nextSetMeta && (
-                <span className="text-xs leading-none truncate pr-1.5" style={{ color: "var(--color-neutral-500)" }}>
+                // leading-none (line-height: 1) combined with truncate's
+                // overflow:hidden was clipping descenders — "20kg"'s "g" lost
+                // its lower hook. leading-snug gives just enough extra
+                // line-height for descenders to render fully while staying
+                // single-line via truncate.
+                <span className="text-xs leading-snug truncate pr-1.5" style={{ color: "var(--color-neutral-500)" }}>
                   {nextSetMeta}
                 </span>
               )

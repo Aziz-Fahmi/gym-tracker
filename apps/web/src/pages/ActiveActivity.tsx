@@ -20,6 +20,8 @@ import {
 import { useT } from "../i18n/I18nContext";
 import { compressImageFile } from "../lib/imageCompress";
 import { XpGainCard, LevelUpBurst } from "../components/XpGain";
+import { DISTANCE_MAX_LENGTH, isAtCharLimit, isInvalidNumberKey, NOTES_MAX_LENGTH } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 
 export default function ActiveActivity() {
   const { id } = useParams<{ id: string }>();
@@ -32,6 +34,16 @@ export default function ActiveActivity() {
   const { distanceUnit } = useUserUnits();
   const [log, setLog] = useState<ActivityLogDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // "type=number" silently swallows a typed letter with no feedback — this
+  // nudge makes the rejection visible instead of reading as a broken field.
+  const [distanceWarning, setDistanceWarning] = useState(false);
+  function handleDistanceKeyDown(e: { key: string; ctrlKey: boolean; metaKey: boolean }) {
+    if (isInvalidNumberKey(e) || isAtCharLimit(distance.length, DISTANCE_MAX_LENGTH, e)) setDistanceWarning(true);
+  }
+  const [notesWarning, setNotesWarning] = useState(false);
+  function handleNotesKeyDown(e: { key: string; ctrlKey: boolean; metaKey: boolean }) {
+    if (isAtCharLimit(notes.length, NOTES_MAX_LENGTH, e)) setNotesWarning(true);
+  }
   const [distance, setDistance] = useState("");
   const [notes, setNotes] = useState("");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -269,6 +281,18 @@ export default function ActiveActivity() {
     }
   }
 
+  // Same toggle-back as ActiveSession's handleUncompleteSessionActivity —
+  // keeps notes/distance/duration, just reverts status so the card goes
+  // back to the "in progress" timer view.
+  async function handleUncompleteFor(l: ActivityLogDto) {
+    try {
+      const updated = await updateActivityLog(l.id, { status: "in_progress" });
+      setLog(updated);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   async function handleUpdateDuration(l: ActivityLogDto, sec: number | null) {
     try {
       const updated = await updateActivityLog(l.id, { durationSec: sec ?? 0 });
@@ -432,29 +456,43 @@ export default function ActiveActivity() {
               <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                 {t("activities.distance")} ({log.distanceUnit ?? "km"})
               </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                value={distance}
-                onChange={(e) => setDistance(e.target.value)}
-                readOnly={readOnly}
-                className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
-                style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-              />
+              <div className="relative">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  value={distance}
+                  onChange={(e) => {
+                    if (e.target.value.length > DISTANCE_MAX_LENGTH) return;
+                    setDistance(e.target.value);
+                  }}
+                  onKeyDown={handleDistanceKeyDown}
+                  readOnly={readOnly}
+                  className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
+                  style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+                />
+                {distanceWarning && <InlineFieldWarning message="Numbers only" onDone={() => setDistanceWarning(false)} />}
+              </div>
             </div>
           )}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
               {t("activities.notes")}
             </label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              readOnly={readOnly}
-              placeholder={t("activities.notesPlaceholder")}
-              className="w-full min-h-[70px] px-4 py-3 rounded-[14px] text-sm outline-none resize-y"
-              style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-            />
+            <div className="relative">
+              <div className="rounded-[14px] overflow-hidden" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  onKeyDown={handleNotesKeyDown}
+                  readOnly={readOnly}
+                  placeholder={t("activities.notesPlaceholder")}
+                  maxLength={NOTES_MAX_LENGTH}
+                  className="w-full px-4 py-3 text-sm outline-none resize-none block"
+                  style={{ background: "transparent", color: "var(--color-text)", maxHeight: 60, overflowY: "auto", boxSizing: "border-box" }}
+                />
+              </div>
+              {notesWarning && <InlineFieldWarning message={`${NOTES_MAX_LENGTH} character limit`} onDone={() => setNotesWarning(false)} />}
+            </div>
           </div>
         </div>
       ) : (
@@ -463,6 +501,9 @@ export default function ActiveActivity() {
         // highlighted row, glowing check, notes under the name, duration
         // editable via the roulette picker — instead of this page's own
         // bespoke (and previously inconsistent) timer/inputs layout.
+        // Cancels SessionActivityCard's own mx-4 — this page already has its
+        // own px-4 page padding, so without this the card would end up
+        // double-inset relative to everything else on the page.
         <div className="-mx-4">
           <SessionActivityCard
             log={log}
@@ -470,6 +511,7 @@ export default function ActiveActivity() {
             readOnly={readOnly}
             isOwner={log.userId === selfId}
             onFinish={() => {}}
+            onUncomplete={handleUncompleteFor}
             onSaveDetails={handleSaveDetailsFor}
             onUpdateDuration={handleUpdateDuration}
             onDiscard={handleDiscardFor}

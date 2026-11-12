@@ -4,6 +4,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import {
   createSessionToken,
   hashPassword,
+  IMPERSONATOR_COOKIE_NAME,
   readCookie,
   resolveSessionUserId,
   SESSION_COOKIE_NAME,
@@ -33,7 +34,19 @@ authRouter.get(
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) return res.json({ authenticated: false });
 
-    res.json({ authenticated: true, user: { id: user.id, email: user.email, handle: user.handle, name: user.name, isAdmin: user.isAdmin } });
+    // Present (and still valid) only while an admin is actively viewing the
+    // app as this account — lets the client show a "Viewing as X — Return
+    // to admin" banner instead of the admin silently losing their own
+    // session with no way back short of logging in again.
+    const impersonatorToken = readCookie(req.headers.cookie, IMPERSONATOR_COOKIE_NAME);
+    const impersonatorId = impersonatorToken ? resolveSessionUserId(impersonatorToken) : null;
+    const impersonatorUser = impersonatorId ? await prisma.user.findUnique({ where: { id: impersonatorId } }) : null;
+
+    res.json({
+      authenticated: true,
+      user: { id: user.id, email: user.email, handle: user.handle, name: user.name, isAdmin: user.isAdmin },
+      impersonatedBy: impersonatorUser ? { name: impersonatorUser.name, handle: impersonatorUser.handle, email: impersonatorUser.email } : null,
+    });
   })
 );
 
@@ -116,6 +129,37 @@ authRouter.post(
   "/logout",
   asyncHandler(async (_req, res) => {
     res.clearCookie(SESSION_COOKIE_NAME);
+    res.clearCookie(IMPERSONATOR_COOKIE_NAME);
     res.json({ authenticated: false });
+  })
+);
+
+// POST /api/auth/return-to-admin — the other half of admin.ts's
+// /users/:id/impersonate: swaps the main session cookie back to whoever's
+// token is sitting in the impersonator cookie (still the admin's own,
+// untouched session the whole time) and clears it. Not admin-gated on
+// purpose — the caller's *current* session is the impersonated account at
+// this point, not the admin's; the impersonator cookie itself is what's
+// actually being trusted here.
+authRouter.post(
+  "/return-to-admin",
+  asyncHandler(async (req, res) => {
+    const impersonatorToken = readCookie(req.headers.cookie, IMPERSONATOR_COOKIE_NAME);
+    const adminId = impersonatorToken ? resolveSessionUserId(impersonatorToken) : null;
+    if (!adminId || !impersonatorToken) {
+      return res.status(400).json({ error: "Not currently viewing as another user" });
+    }
+    const admin = await prisma.user.findUnique({ where: { id: adminId } });
+    if (!admin || !admin.isAdmin) {
+      return res.status(400).json({ error: "Admin session is no longer valid" });
+    }
+    res.cookie(SESSION_COOKIE_NAME, impersonatorToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+    res.clearCookie(IMPERSONATOR_COOKIE_NAME);
+    res.json({ authenticated: true, user: { id: admin.id, email: admin.email, handle: admin.handle, name: admin.name, isAdmin: admin.isAdmin } });
   })
 );

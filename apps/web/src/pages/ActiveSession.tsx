@@ -54,6 +54,7 @@ import {
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
 import { getActivityIcon } from "../lib/activityIcons";
+import { tintForSeed } from "../components/cardColors";
 import { ImageCropper } from "../components/ImageCropper";
 import { BackButton } from "../components/BackButton";
 import { safeSetItem } from "../lib/safeStorage";
@@ -68,6 +69,8 @@ import { SwipeToDelete } from "../components/SwipeToDelete";
 import { PRCelebration } from "../components/PRCelebration";
 import { XpGainCard, LevelUpBurst } from "../components/XpGain";
 import { DropdownMenu } from "../components/DropdownMenu";
+import { DISTANCE_MAX_LENGTH, isAtCharLimit, isInvalidNumberKey, NAME_MAX_LENGTH, NOTES_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
 import { getWorkoutName } from "../lib/workoutActions";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
@@ -122,6 +125,27 @@ function withSetLabels(sets: SetLogDto[]): Array<SetLogDto & { label: string }> 
   });
 }
 
+// A tinted icon circle shared by every activity-card flavor (pending,
+// in-progress, completed) — the tint is derived from the activity's own id
+// (see tintForSeed), not the user's global accent color, so cards for
+// different activities read as visually distinct from each other even when
+// several sit in the same workout.
+function ActivityIconBadge({ activity }: { activity: ActivityDto }) {
+  const Icon = getActivityIcon(activity);
+  const tint = tintForSeed(activity.id);
+  return (
+    <span
+      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+      style={{
+        background: `color-mix(in oklab, ${tint} 20%, var(--color-surface))`,
+        border: `1px solid color-mix(in oklab, ${tint} 38%, transparent)`,
+      }}
+    >
+      <Icon size={16} color={tint} />
+    </span>
+  );
+}
+
 export function SessionActivityCard({
   log,
   distanceUnit,
@@ -131,6 +155,7 @@ export function SessionActivityCard({
   // read-only from someone else's feed/profile post) ever passes false.
   isOwner = true,
   onFinish,
+  onUncomplete,
   onSaveDetails,
   onUpdateDuration,
   onDiscard,
@@ -141,6 +166,10 @@ export function SessionActivityCard({
   readOnly: boolean;
   isOwner?: boolean;
   onFinish: (log: ActivityLogDto, distance: string, notes: string) => void;
+  // Tapping the completed card's check again reverts it to in-progress —
+  // same toggle-back behavior as a SetRow's "Mark set done" button, instead
+  // of completing being a one-way door the way it was before.
+  onUncomplete: (log: ActivityLogDto) => void | Promise<void>;
   onSaveDetails: (log: ActivityLogDto, distance: string, notes: string) => void | Promise<void>;
   onUpdateDuration: (log: ActivityLogDto, sec: number | null) => void;
   onDiscard: (log: ActivityLogDto) => void | Promise<void>;
@@ -152,9 +181,27 @@ export function SessionActivityCard({
 }) {
   const [distance, setDistance] = useState("");
   const [notes, setNotes] = useState(log.notes ?? "");
-  const [now, setNow] = useState(Date.now());
-  const [isPaused, setIsPaused] = useState(false);
   const [editingDuration, setEditingDuration] = useState(false);
+  // "type=number" silently swallows a typed letter with no feedback at all,
+  // which reads as the field being broken rather than working as intended —
+  // this nudge makes the rejection visible instead of silent. Same for notes
+  // hitting its maxLength, and distance hitting DISTANCE_MAX_LENGTH (number
+  // inputs ignore the `maxlength` HTML attribute entirely, so that one has to
+  // be enforced and warned about by hand). Both render as an
+  // InlineFieldWarning (see Toast.tsx for why that's a self-dismissing
+  // anchored bubble, not the shared Toast).
+  const [distanceWarning, setDistanceWarning] = useState(false);
+  function handleDistanceKeyDown(e: { key: string; ctrlKey: boolean; metaKey: boolean }) {
+    if (isInvalidNumberKey(e) || isAtCharLimit(distance.length, DISTANCE_MAX_LENGTH, e)) setDistanceWarning(true);
+  }
+  function handleDistanceChange(value: string) {
+    if (value.length > DISTANCE_MAX_LENGTH) return;
+    setDistance(value);
+  }
+  const [notesWarning, setNotesWarning] = useState(false);
+  function handleNotesKeyDown(e: { key: string; ctrlKey: boolean; metaKey: boolean }) {
+    if (isAtCharLimit(notes.length, NOTES_MAX_LENGTH, e)) setNotesWarning(true);
+  }
   // A tap-happy discard button (no visible loading state otherwise) is the
   // easiest way to fire onDiscard twice — the first delete succeeds, the
   // second 404s on an already-gone row. Disabling right away blocks that
@@ -168,27 +215,36 @@ export function SessionActivityCard({
       setDiscarding(false);
     }
   }
-  // Saving notes/distance only on blur meant there was no visible way to
-  // actually commit an edit (tapping straight from the field to another
-  // screen could lose it, and there was nothing on screen confirming it
-  // happened at all). A floating Save bar — same bottom-center placement as
-  // WeightPicker's own Save — appears only while there's something unsaved,
-  // so it doesn't permanently take up space or stack up when several
-  // activity cards are on screen at once.
-  const [savingDetails, setSavingDetails] = useState(false);
-  async function handleSaveDetailsClick() {
-    setSavingDetails(true);
+  // One toggle, same as a SetRow's "mark done" check — tapping it flips
+  // completed<->not-completed in place. No separate "in-progress" layout to
+  // jump to (there used to be one, with its own live timer and Stop/Resume
+  // button): that only ever got reached via this exact toggle inside a live
+  // workout, so tapping the check a second time now really does "just
+  // uncheck the box, that's it" instead of swapping the whole card out.
+  const [toggling, setToggling] = useState(false);
+  async function handleToggleComplete() {
+    setToggling(true);
     try {
-      await onSaveDetails(log, distance, notes);
+      if (isInProgress) await onFinish(log, distance, notes);
+      else await onUncomplete(log);
     } finally {
-      setSavingDetails(false);
+      setToggling(false);
     }
   }
   const isInProgress = log.status === "in_progress";
-  const Icon = getActivityIcon(log.activity);
   const showDistance = log.activity.hasDistance;
   const initialDistance = log.distance != null ? String(toDisplayDistance(log.distance, distanceUnit)) : "";
-  const detailsDirty = !readOnly && (notes !== (log.notes ?? "") || (showDistance && distance !== initialDistance));
+  // Saves silently on blur — no floating Save button. A visible Save bar
+  // sitting over the workout for the entire time any field was edited was
+  // more intrusive than useful; committing the moment the field loses focus
+  // (same as the exercise-entry notes box's own onBlur save) is quieter and
+  // still never leaves an edit un-persisted.
+  function handleDetailsBlur() {
+    if (readOnly) return;
+    if (notes !== (log.notes ?? "") || (showDistance && distance !== initialDistance)) {
+      onSaveDetails(log, distance, notes);
+    }
+  }
 
   // `distanceUnit` comes from the parent's own async user-preferences fetch
   // and may resolve after this card first mounts — recompute rather than
@@ -197,206 +253,146 @@ export function SessionActivityCard({
     if (log.distance != null) setDistance(String(toDisplayDistance(log.distance, distanceUnit)));
   }, [log.distance, distanceUnit]);
 
-  useEffect(() => {
-    if (!isInProgress || isPaused) return;
-    const interval = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(interval);
-  }, [isInProgress, isPaused]);
-
-  const elapsedSeconds = isInProgress
-    ? Math.max(0, Math.floor((now - new Date(log.date).getTime()) / 1000))
-    : log.durationSec ?? 0;
-
-  // The normal case now: a completed activity is logged on the spot (see
-  // handleCompleteFreeformActivity/handleCompletePlannedActivity), so this
-  // renders as a "done" set row — highlighted background, glowing check —
-  // matching SetRow's own isDone treatment, with notes directly under the
-  // name like an exercise's. The in-progress branch below only exists for
-  // any leftover pre-redesign log that's somehow still in that state.
-  if (!isInProgress) {
-    return (
-      <div className="mx-4 rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
-        <div className="flex items-center gap-2.5">
-          <Icon size={18} color="var(--color-accent)" />
-          <span className="flex-1 text-[15px] font-semibold">{log.activity.name}</span>
-          {!readOnly && onReplace && (
-            <DropdownMenu
-              items={[
-                { label: "Replace activity", icon: <ArrowsClockwise size={16} />, onSelect: () => onReplace(log) },
-                { label: "Remove activity", icon: <Trash size={16} />, danger: true, onSelect: handleDiscardClick },
-              ]}
-            />
-          )}
-        </div>
-        {(!readOnly || isOwner) && (
-        <textarea
-          placeholder="Notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          onInput={(e) => resizeTextarea(e.currentTarget)}
-          ref={resizeTextarea}
-          readOnly={readOnly}
-          rows={1}
-          className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
-          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
-        />
-        )}
-        {showDistance && (
-          <input
-            type="number"
-            inputMode="decimal"
-            placeholder={`Distance (${distanceUnit})`}
-            value={distance}
-            onChange={(e) => setDistance(e.target.value)}
-            readOnly={readOnly}
-            className="w-full h-[42px] px-3 rounded-xl text-sm outline-none"
-            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-          />
-        )}
-        {detailsDirty &&
-          createPortal(
-            <div className="fixed bottom-[86px] inset-x-9 z-30 max-w-lg mx-auto animate-gt-rise">
-              <button onClick={handleSaveDetailsClick} disabled={savingDetails} className="btn-primary w-full h-11 text-sm">
-                {savingDetails ? "Saving…" : "Save"}
-              </button>
-            </div>,
-            document.body
-          )}
-        <div
-          className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
-          style={{
-            gridTemplateColumns: readOnly || onReplace ? "minmax(0,1fr) 44px" : "minmax(0,1fr) 44px 44px",
-            background: "color-mix(in srgb, var(--neon) 10%, transparent)",
-          }}
-        >
-          {readOnly ? (
-            <span className="h-12 rounded-xl flex items-center justify-center text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
-              {formatHoursMinutes(Math.round(elapsedSeconds / 60))}
-            </span>
-          ) : (
-            <button
-              onClick={() => setEditingDuration(true)}
-              className="h-12 rounded-xl flex items-center justify-center text-[16px] font-semibold"
-              style={{ background: "var(--color-neutral-900)", fontFamily: "var(--font-display)", color: "var(--color-text)" }}
-            >
-              {formatHoursMinutes(Math.round(elapsedSeconds / 60))}
-            </button>
-          )}
-          <span
-            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-            style={{ background: "var(--neon)", color: "#0a0a0a" }}
-          >
-            <Check size={18} weight="bold" />
-          </span>
-          {!readOnly && !onReplace && (
-            <button
-              onClick={handleDiscardClick}
-              disabled={discarding}
-              aria-label="Discard activity"
-              className="w-11 h-11 rounded-2xl flex items-center justify-center opacity-70 active:opacity-100 active:scale-90 transition-all shrink-0 disabled:opacity-40"
-              style={{ border: "1px solid var(--color-neutral-800)" }}
-            >
-              <X size={16} color="var(--danger)" />
-            </button>
-          )}
-        </div>
-        {editingDuration && (
-          <ActivityDurationPicker
-            initialMinutes={Math.round((log.durationSec ?? 0) / 60)}
-            onDone={(m) => {
-              onUpdateDuration(log, m * 60);
-              setEditingDuration(false);
-            }}
-            onCancel={() => setEditingDuration(false)}
-          />
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="mx-4 rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
+  const showNotes = !readOnly || isOwner;
+  // mx-4 + 18px radius — matches a collapsed exercise row's own inset/radius
+  // exactly (the shape an activity card actually sits next to most of the
+  // time in a live workout), not the focused/expanded exercise card's wider
+  // 22px/10px-inset shape.
+  const cardBody = (
+    <div className="rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
       <div className="flex items-center gap-2.5">
-        <Icon size={18} color="var(--color-accent)" />
+        <ActivityIconBadge activity={log.activity} />
         <span className="flex-1 text-[15px] font-semibold">{log.activity.name}</span>
-        {!readOnly && onReplace && (
+        {!readOnly && (
           <DropdownMenu
             items={[
-              { label: "Replace activity", icon: <ArrowsClockwise size={16} />, onSelect: () => onReplace(log) },
+              ...(onReplace ? [{ label: "Replace activity", icon: <ArrowsClockwise size={16} />, onSelect: () => onReplace(log) }] : []),
               { label: "Remove activity", icon: <Trash size={16} />, danger: true, onSelect: handleDiscardClick },
             ]}
           />
         )}
       </div>
-      <div className="flex items-baseline gap-2.5">
-        <span className="text-[26px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          {formatElapsed(elapsedSeconds)}
-        </span>
-        <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-          {formatDateTime(log.date)}
-        </span>
-      </div>
-      <div className="flex flex-col gap-2">
-        {showDistance && (
-          <input
-            type="number"
-            inputMode="decimal"
-            placeholder={`Distance (${distanceUnit})`}
-            value={distance}
-            onChange={(e) => setDistance(e.target.value)}
-            className="w-full h-[42px] px-3 rounded-xl text-sm outline-none"
-            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-          />
-        )}
-        <textarea
-          placeholder="Notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          onInput={(e) => resizeTextarea(e.currentTarget)}
-          ref={resizeTextarea}
-          rows={1}
-          className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none overflow-hidden"
-          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-        />
-        {detailsDirty &&
-          createPortal(
-            <div className="fixed bottom-[86px] inset-x-9 z-30 max-w-lg mx-auto animate-gt-rise">
-              <button onClick={handleSaveDetailsClick} disabled={savingDetails} className="btn-primary w-full h-11 text-sm">
-                {savingDetails ? "Saving…" : "Save"}
-              </button>
-            </div>,
-            document.body
+      {(showNotes || showDistance) && (
+        // px-1.5 matches the bottom duration/check row's own p-1.5 inset, so
+        // this row's left/right edges line up with that row's instead of
+        // extending past it.
+        <div className="flex items-start gap-2 px-1.5">
+          {showNotes && (
+            <div className="relative min-w-0" style={{ flex: showDistance ? "0 1 70%" : "1 1 100%" }}>
+              <div className="rounded-xl overflow-hidden" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
+                <textarea
+                  placeholder="Notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  onKeyDown={handleNotesKeyDown}
+                  onBlur={handleDetailsBlur}
+                  onInput={(e) => resizeTextarea(e.currentTarget)}
+                  ref={resizeTextarea}
+                  readOnly={readOnly}
+                  rows={1}
+                  maxLength={NOTES_MAX_LENGTH}
+                  className="gt-plain-textarea w-full px-3 py-2.5 text-[13px] outline-none resize-none block"
+                  style={{ background: "transparent", color: "var(--color-neutral-400)", maxHeight: 40, overflowY: "auto", boxSizing: "border-box" }}
+                />
+              </div>
+              {notesWarning && <InlineFieldWarning message={`${NOTES_MAX_LENGTH} character limit`} onDone={() => setNotesWarning(false)} />}
+            </div>
           )}
-      </div>
-      {!readOnly && (
-        <div className="flex items-center gap-2">
+          {showDistance && (
+            <div className="relative shrink-0" style={{ flex: showNotes ? "0 1 30%" : "1 1 100%" }}>
+              <input
+                type="number"
+                inputMode="decimal"
+                placeholder="Distance"
+                value={distance}
+                onChange={(e) => handleDistanceChange(e.target.value)}
+                onKeyDown={handleDistanceKeyDown}
+                onBlur={handleDetailsBlur}
+                readOnly={readOnly}
+                className="w-full h-[42px] px-3 rounded-xl text-sm outline-none min-w-0"
+                style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+              />
+              {distanceWarning && <InlineFieldWarning message="Numbers only" onDone={() => setDistanceWarning(false)} />}
+            </div>
+          )}
+        </div>
+      )}
+      <div
+        className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
+        style={{
+          gridTemplateColumns: "minmax(0,1fr) 44px",
+          background: isInProgress ? "transparent" : "color-mix(in srgb, var(--neon) 10%, transparent)",
+        }}
+      >
+        {readOnly ? (
+          <span className="h-12 rounded-xl flex items-center justify-center text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
+            {formatHoursMinutes(Math.round((log.durationSec ?? 0) / 60))}
+          </span>
+        ) : (
           <button
-            onClick={() => setIsPaused((v) => !v)}
-            className="flex-1 h-11 rounded-2xl text-sm font-medium"
-            style={{ border: "1px solid var(--color-divider)", color: "var(--color-text)" }}
+            onClick={() => setEditingDuration(true)}
+            className="h-12 rounded-xl flex items-center justify-center text-[16px] font-semibold"
+            style={{ background: "var(--color-neutral-900)", fontFamily: "var(--font-display)", color: "var(--color-text)" }}
           >
-            {isPaused ? "Resume" : "Stop"}
+            {formatHoursMinutes(Math.round((log.durationSec ?? 0) / 60))}
           </button>
-          <button
-            onClick={() => onFinish(log, distance, notes)}
-            aria-label="Finish activity"
+        )}
+        {readOnly ? (
+          <span
             className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-            style={{ background: "var(--neon)", color: "#0a0a0a" }}
+            style={{
+              border: isInProgress ? "1px solid var(--color-neutral-700)" : "none",
+              background: isInProgress ? "transparent" : "var(--neon)",
+              color: isInProgress ? "var(--color-neutral-600)" : "#0a0a0a",
+            }}
+          >
+            <Check size={18} weight="bold" />
+          </span>
+        ) : (
+          // Same reset-to-untouched look as SetRow's own "mark done" check —
+          // unchecking doesn't leave a dimmed/highlighted leftover, it goes
+          // back to exactly how it looked before the activity was ever
+          // completed (outlined, transparent, no tinted background behind it).
+          <button
+            key={isInProgress ? "undone" : "done"}
+            onClick={handleToggleComplete}
+            disabled={toggling}
+            aria-label={isInProgress ? "Mark activity done" : "Mark activity not done"}
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 transition-transform active:scale-90 disabled:opacity-60 ${!isInProgress ? "animate-gt-pop" : ""}`}
+            style={{
+              border: isInProgress ? "1px solid var(--color-neutral-700)" : "none",
+              background: isInProgress ? "transparent" : "var(--neon)",
+              color: isInProgress ? "var(--color-neutral-600)" : "#0a0a0a",
+            }}
           >
             <Check size={18} weight="bold" />
           </button>
-          {!onReplace && (
-            <button
-              onClick={handleDiscardClick}
-              disabled={discarding}
-              aria-label="Discard activity"
-              className="w-11 h-11 rounded-2xl flex items-center justify-center opacity-70 active:opacity-100 active:scale-90 transition-all shrink-0 disabled:opacity-40"
-              style={{ border: "1px solid var(--color-neutral-800)" }}
-            >
-              <X size={16} color="var(--danger)" />
-            </button>
-          )}
-        </div>
+        )}
+      </div>
+      {editingDuration && (
+        <ActivityDurationPicker
+          initialMinutes={Math.round((log.durationSec ?? 0) / 60)}
+          onDone={(m) => {
+            onUpdateDuration(log, m * 60);
+            setEditingDuration(false);
+          }}
+          onCancel={() => setEditingDuration(false)}
+        />
+      )}
+    </div>
+  );
+
+  // Swipe-left reveals a delete button — same convention as SetRow's own
+  // rows — instead of a dedicated always-visible X button competing with
+  // the check button for space. Read-only viewers (someone else's feed
+  // post) can't discard anything, so they get the plain card with no swipe
+  // affordance.
+  return (
+    <div className="mx-4">
+      {readOnly ? cardBody : (
+        <SwipeToDelete onDelete={handleDiscardClick} compact radius={18}>
+          {cardBody}
+        </SwipeToDelete>
       )}
     </div>
   );
@@ -411,6 +407,8 @@ export function SessionActivityCard({
 function PendingActivityCard({
   activity,
   initialMinutes = 0,
+  initialDistance = "",
+  distanceUnit,
   onComplete,
   onDismiss,
   onReplace,
@@ -418,25 +416,39 @@ function PendingActivityCard({
 }: {
   activity: ActivityDto;
   initialMinutes?: number;
-  onComplete: (sec: number, notes: string) => void;
+  initialDistance?: string;
+  distanceUnit: DistanceUnit;
+  onComplete: (sec: number, notes: string, distance: string) => void;
   onDismiss: () => void;
   onReplace: () => void;
-  // Mirrors the in-progress duration/notes up to the parent so a card left
-  // untouched (picked, never tapped "Complete") can still be auto-finished
-  // with whatever was entered when the workout itself is finished — without
-  // this, the draft only ever lived in this card's own state and vanished.
-  onDraftChange?: (minutes: number, notes: string) => void;
+  // Mirrors the in-progress duration/notes/distance up to the parent so a
+  // card left untouched (picked, never tapped "Complete") can still be
+  // auto-finished with whatever was entered when the workout itself is
+  // finished — without this, the draft only ever lived in this card's own
+  // state and vanished.
+  onDraftChange?: (minutes: number, notes: string, distance: string) => void;
 }) {
   const [minutes, setMinutes] = useState(initialMinutes);
   const [notes, setNotes] = useState("");
+  const [distance, setDistance] = useState(initialDistance);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [completing, setCompleting] = useState(false);
-  const Icon = getActivityIcon(activity);
+  // Same silent-drop-on-letter/at-limit problem as the logged activity cards
+  // — see SessionActivityCard's own distanceWarning/notesWarning.
+  const [distanceWarning, setDistanceWarning] = useState(false);
+  function handleDistanceKeyDown(e: { key: string; ctrlKey: boolean; metaKey: boolean }) {
+    if (isInvalidNumberKey(e) || isAtCharLimit(distance.length, DISTANCE_MAX_LENGTH, e)) setDistanceWarning(true);
+  }
+  const [notesWarning, setNotesWarning] = useState(false);
+  function handleNotesKeyDown(e: { key: string; ctrlKey: boolean; metaKey: boolean }) {
+    if (isAtCharLimit(notes.length, NOTES_MAX_LENGTH, e)) setNotesWarning(true);
+  }
+  const showDistance = activity.hasDistance;
 
-  return (
-    <div className="mx-4 rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
+  const cardBody = (
+    <div className="rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
       <div className="flex items-center gap-2.5">
-        <Icon size={18} color="var(--color-accent)" />
+        <ActivityIconBadge activity={activity} />
         <span className="flex-1 text-[15px] font-semibold">{activity.name}</span>
         <DropdownMenu
           items={[
@@ -445,19 +457,47 @@ function PendingActivityCard({
           ]}
         />
       </div>
-      <textarea
-        placeholder="Notes"
-        value={notes}
-        onChange={(e) => {
-          setNotes(e.target.value);
-          onDraftChange?.(minutes, e.target.value);
-        }}
-        onInput={(e) => resizeTextarea(e.currentTarget)}
-        ref={resizeTextarea}
-        rows={1}
-        className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
-        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
-      />
+      <div className="flex items-start gap-2 px-1.5">
+        <div className="relative min-w-0" style={{ flex: showDistance ? "0 1 70%" : "1 1 100%" }}>
+          <div className="rounded-xl overflow-hidden" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
+            <textarea
+              placeholder="Notes"
+              value={notes}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                onDraftChange?.(minutes, e.target.value, distance);
+              }}
+              onKeyDown={handleNotesKeyDown}
+              onInput={(e) => resizeTextarea(e.currentTarget)}
+              ref={resizeTextarea}
+              rows={1}
+              maxLength={NOTES_MAX_LENGTH}
+              className="gt-plain-textarea w-full px-3 py-2.5 text-[13px] outline-none resize-none block"
+              style={{ background: "transparent", color: "var(--color-neutral-400)", maxHeight: 40, overflowY: "auto", boxSizing: "border-box" }}
+            />
+          </div>
+          {notesWarning && <InlineFieldWarning message={`${NOTES_MAX_LENGTH} character limit`} onDone={() => setNotesWarning(false)} />}
+        </div>
+        {showDistance && (
+          <div className="relative shrink-0" style={{ flex: "0 1 30%" }}>
+            <input
+              type="number"
+              inputMode="decimal"
+              placeholder="Distance"
+              value={distance}
+              onChange={(e) => {
+                if (e.target.value.length > DISTANCE_MAX_LENGTH) return;
+                setDistance(e.target.value);
+                onDraftChange?.(minutes, notes, e.target.value);
+              }}
+              onKeyDown={handleDistanceKeyDown}
+              className="w-full h-[42px] px-3 rounded-xl text-sm outline-none min-w-0"
+              style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+            />
+            {distanceWarning && <InlineFieldWarning message="Numbers only" onDone={() => setDistanceWarning(false)} />}
+          </div>
+        )}
+      </div>
       <div className="grid items-center gap-1 p-1.5 rounded-2xl" style={{ gridTemplateColumns: "minmax(0,1fr) 44px" }}>
         <button
           onClick={() => setPickerOpen(true)}
@@ -469,7 +509,7 @@ function PendingActivityCard({
         <button
           onClick={async () => {
             setCompleting(true);
-            await onComplete(minutes * 60, notes);
+            await onComplete(minutes * 60, notes, distance);
           }}
           disabled={completing}
           aria-label="Complete activity"
@@ -484,12 +524,23 @@ function PendingActivityCard({
           initialMinutes={minutes}
           onDone={(m) => {
             setMinutes(m);
-            onDraftChange?.(m, notes);
+            onDraftChange?.(m, notes, distance);
             setPickerOpen(false);
           }}
           onCancel={() => setPickerOpen(false)}
         />
       )}
+    </div>
+  );
+
+  // Swipe-left-to-delete, same as the logged activity cards above — the
+  // dropdown's "Remove activity" stays too, as a slower but more discoverable
+  // fallback for anyone who hasn't noticed the swipe gesture yet.
+  return (
+    <div className="mx-4">
+      <SwipeToDelete onDelete={onDismiss} compact radius={18}>
+        {cardBody}
+      </SwipeToDelete>
     </div>
   );
 }
@@ -995,9 +1046,14 @@ export default function ActiveSession() {
   const timingAccumulatedMsRef = useRef<number>(0);
   const [timingPaused, setTimingPaused] = useState(false);
   const [editingTimeSetId, setEditingTimeSetId] = useState<string | null>(null);
+  // Which exercise entry's notes box is currently showing the "character
+  // limit reached" nudge — that textarea is uncontrolled (defaultValue +
+  // onBlur save), so there's no per-entry `notes` state to key this off of
+  // other than the entry id itself.
+  const [notesWarningEntryId, setNotesWarningEntryId] = useState<string | null>(null);
   const [timerNow, setTimerNow] = useState(Date.now());
   const [pendingFreeformActivities, setPendingFreeformActivities] = useState<
-    { key: string; activity: ActivityDto; minutes: number; notes: string }[]
+    { key: string; activity: ActivityDto; minutes: number; notes: string; distance: string }[]
   >([]);
   const pendingActivityRef = useRef<HTMLDivElement>(null);
   // Every Power Split block-day workout gets a finisher activity seeded as a
@@ -1067,7 +1123,7 @@ export default function ActiveSession() {
         } catch {
           // non-critical — worst case the finish-review swap prompt just won't fire after a remount
         }
-        setPendingFreeformActivities((prev) => (prev.some((p) => p.activity.id === activity.id) ? prev : [...prev, { key, activity, minutes: preferred?.minutes ?? 10, notes: "" }]));
+        setPendingFreeformActivities((prev) => (prev.some((p) => p.activity.id === activity.id) ? prev : [...prev, { key, activity, minutes: preferred?.minutes ?? 10, notes: "", distance: "" }]));
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2108,7 +2164,7 @@ export default function ActiveSession() {
   // once — or picking one you already logged earlier in this workout —
   // always adds a new pending card instead of silently doing nothing.
   function handleSelectFreeformActivity(activity: ActivityDto) {
-    setPendingFreeformActivities((prev) => [...prev, { key: crypto.randomUUID(), activity, minutes: 0, notes: "" }]);
+    setPendingFreeformActivities((prev) => [...prev, { key: crypto.randomUUID(), activity, minutes: 0, notes: "", distance: "" }]);
   }
 
   // See `psFinisherResolvedStorageKey`'s comment above — persists past a
@@ -2172,7 +2228,7 @@ export default function ActiveSession() {
     }
   }
 
-  async function handleCompleteFreeformActivity(key: string, activity: ActivityDto, sec: number, notes: string) {
+  async function handleCompleteFreeformActivity(key: string, activity: ActivityDto, sec: number, notes: string, distance: string) {
     if (!id) return;
     markActivity();
     hapticSetComplete();
@@ -2185,6 +2241,7 @@ export default function ActiveSession() {
         finishedAt: now,
         date: isInProgress ? now : session?.date,
         notes: notes.trim() || null,
+        distance: distance ? toStoredDistance(Number(distance), distanceUnit) : null,
       });
       setPendingFreeformActivities((prev) => prev.filter((p) => p.key !== key));
       await load(id);
@@ -2193,46 +2250,87 @@ export default function ActiveSession() {
     }
   }
 
+  // Applies a patched ActivityLogDto straight into session state — no full
+  // getSession()+getResolvedDay()+getProgram() reload. That chain (what
+  // `load()` does) was the actual source of the visible delay on every
+  // check/uncheck tap: the button sat waiting on 2-3 sequential network
+  // round trips before the checkmark even moved. A single PATCH response
+  // already has everything needed to patch the one log in place.
+  function patchSessionActivityLog(updated: ActivityLogDto) {
+    setSession((prev) => (prev ? { ...prev, activityLogs: prev.activityLogs.map((l) => (l.id === updated.id ? updated : l)) } : prev));
+  }
+
   async function handleFinishSessionActivity(log: ActivityLogDto, distance: string, notes: string) {
     if (!id) return;
     markActivity();
     hapticSetComplete();
     playSetCompleteSound();
-    const elapsed = Math.max(0, Math.floor((Date.now() - new Date(log.date).getTime()) / 1000));
+    // Optimistic — flip to completed locally right away, same as a SetRow's
+    // own check toggle, instead of waiting on the PATCH to resolve first.
+    patchSessionActivityLog({ ...log, status: "completed", notes: notes.trim() || null });
     try {
-      await updateActivityLog(log.id, {
+      // Re-completing after an uncheck must not touch durationSec — there's
+      // no live timer driving it anymore (see SessionActivityCard), so
+      // whatever's already saved (including anything the lifter edited via
+      // the duration picker while unchecked) is the real value to keep.
+      const updated = await updateActivityLog(log.id, {
         status: "completed",
-        durationSec: elapsed,
         distance: distance ? toStoredDistance(Number(distance), distanceUnit) : null,
         notes: notes.trim() || null,
       });
-      await load(id);
+      patchSessionActivityLog(updated);
     } catch (e) {
       setError((e as Error).message);
+      load(id); // resync — the optimistic flip above may not match the server
+    }
+  }
+
+  // Toggling the completed card's check back off — reverts status without
+  // touching notes/distance/duration, same "nothing lost" guarantee as
+  // unchecking a SetRow. `date` is left alone too: it stays wherever it was
+  // originally started, same as a set's own weight/reps don't reset when you
+  // uncheck and recheck it.
+  async function handleUncompleteSessionActivity(log: ActivityLogDto) {
+    if (!id) return;
+    markActivity();
+    patchSessionActivityLog({ ...log, status: "in_progress" });
+    try {
+      const updated = await updateActivityLog(log.id, { status: "in_progress" });
+      patchSessionActivityLog(updated);
+    } catch (e) {
+      setError((e as Error).message);
+      load(id);
     }
   }
 
   async function handleSaveSessionActivityDetails(log: ActivityLogDto, distance: string, notes: string) {
     if (!id) return;
     try {
-      await updateActivityLog(log.id, {
+      const updated = await updateActivityLog(log.id, {
         distance: distance ? toStoredDistance(Number(distance), distanceUnit) : null,
         notes: notes.trim() || null,
       });
-      await load(id);
+      patchSessionActivityLog(updated);
     } catch (e) {
       setError((e as Error).message);
     }
   }
 
-  async function handleCompletePlannedActivity(activity: ActivityDto, sec: number, notes: string) {
+  async function handleCompletePlannedActivity(activity: ActivityDto, sec: number, notes: string, distance: string) {
     if (!id) return;
     markActivity();
     hapticSetComplete();
     playSetCompleteSound();
     try {
       const now = new Date().toISOString();
-      await startActivityLog(activity.id, id, { status: "completed", durationSec: sec, finishedAt: now, date: now, notes: notes.trim() || null });
+      await startActivityLog(activity.id, id, {
+        status: "completed",
+        durationSec: sec,
+        finishedAt: now,
+        date: now,
+        notes: notes.trim() || null,
+        distance: distance ? toStoredDistance(Number(distance), distanceUnit) : null,
+      });
       await load(id);
     } catch (e) {
       setError((e as Error).message);
@@ -2842,6 +2940,7 @@ export default function ActiveSession() {
           finishedAt: now,
           date: isInProgress ? now : session.date,
           notes: p.notes.trim() || null,
+          distance: p.distance ? toStoredDistance(Number(p.distance), distanceUnit) : null,
         });
       }
       setPendingFreeformActivities([]);
@@ -3568,22 +3667,26 @@ export default function ActiveSession() {
                       : undefined
                   }
                 >
-                  <textarea
-                    placeholder="Notes"
-                    defaultValue={entry.notes ?? ""}
-                    onBlur={(e) => saveEntryNotes(entry, e.target.value)}
-                    onInput={(e) => resizeTextarea(e.currentTarget)}
-                    ref={resizeTextarea}
-                    readOnly={readOnly}
-                    rows={1}
-                    className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
-                    style={{
-                      border: "1px solid var(--color-neutral-800)",
-                      background: "var(--color-neutral-900)",
-                      color: "var(--color-neutral-400)",
-                      gridColumn: plannedMainLiftSets ? "span 3" : undefined,
-                    }}
-                  />
+                  <div className="relative" style={{ gridColumn: plannedMainLiftSets ? "span 3" : undefined }}>
+                    <textarea
+                      placeholder="Notes"
+                      defaultValue={entry.notes ?? ""}
+                      onBlur={(e) => saveEntryNotes(entry, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (isAtCharLimit(e.currentTarget.value.length, NOTES_MAX_LENGTH, e)) setNotesWarningEntryId(entry.id);
+                      }}
+                      onInput={(e) => resizeTextarea(e.currentTarget)}
+                      ref={resizeTextarea}
+                      readOnly={readOnly}
+                      rows={1}
+                      maxLength={NOTES_MAX_LENGTH}
+                      className="gt-plain-textarea w-full px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
+                      style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
+                    />
+                    {notesWarningEntryId === entry.id && (
+                      <InlineFieldWarning message={`${NOTES_MAX_LENGTH} character limit`} onDone={() => setNotesWarningEntryId(null)} />
+                    )}
+                  </div>
                   {plannedMainLiftSets && (
                     <span className="text-[13px] font-semibold uppercase tracking-wide text-center" style={{ color: "var(--color-neutral-600)" }}>
                       %TM
@@ -3895,6 +3998,7 @@ export default function ActiveSession() {
             readOnly={readOnly}
             isOwner={isOwner}
             onFinish={handleFinishSessionActivity}
+            onUncomplete={handleUncompleteSessionActivity}
             onSaveDetails={handleSaveSessionActivityDetails}
             onUpdateDuration={handleUpdateSessionActivityDuration}
             onDiscard={handleDiscardSessionActivity}
@@ -3904,16 +4008,18 @@ export default function ActiveSession() {
 
         {!readOnly && pendingFreeformActivities.length > 0 && (
           <div ref={pendingActivityRef} className="flex flex-col gap-3">
-            {pendingFreeformActivities.map(({ key, activity, minutes }) => (
+            {pendingFreeformActivities.map(({ key, activity, minutes, distance }) => (
               <PendingActivityCard
                 key={key}
                 activity={activity}
                 initialMinutes={minutes}
-                onComplete={(sec, notes) => handleCompleteFreeformActivity(key, activity, sec, notes)}
+                initialDistance={distance}
+                distanceUnit={distanceUnit}
+                onComplete={(sec, notes, distance) => handleCompleteFreeformActivity(key, activity, sec, notes, distance)}
                 onDismiss={() => handleDismissFreeformActivity(key)}
                 onReplace={() => handleReplaceFreeformActivity(key, activity.id)}
-                onDraftChange={(minutes, notes) =>
-                  setPendingFreeformActivities((prev) => prev.map((p) => (p.key === key ? { ...p, minutes, notes } : p)))
+                onDraftChange={(minutes, notes, distance) =>
+                  setPendingFreeformActivities((prev) => prev.map((p) => (p.key === key ? { ...p, minutes, notes, distance } : p)))
                 }
               />
             ))}
@@ -3931,7 +4037,8 @@ export default function ActiveSession() {
               <PendingActivityCard
                 key={a.id}
                 activity={a.activity}
-                onComplete={(sec, notes) => handleCompletePlannedActivity(a.activity, sec, notes)}
+                distanceUnit={distanceUnit}
+                onComplete={(sec, notes, distance) => handleCompletePlannedActivity(a.activity, sec, notes, distance)}
                 onDismiss={() => handleDismissPlannedActivity(a.activity.id)}
                 onReplace={() => handleReplacePlannedActivity(a.activity.id)}
               />
@@ -4599,6 +4706,7 @@ function WorkoutInfoModal({
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(name);
   const [saving, setSaving] = useState(false);
+  const nameWarning = useCharLimitWarning(nameInput, NAME_MAX_LENGTH);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -4640,17 +4748,22 @@ function WorkoutInfoModal({
 
         {editingName ? (
           <div className="flex items-center gap-2 w-full">
-            <input
-              autoFocus
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleSave();
-                if (e.key === "Escape") setEditingName(false);
-              }}
-              className="flex-1 min-w-0 h-11 px-3.5 rounded-xl text-base text-center outline-none"
-              style={{ border: "1px solid var(--color-accent)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-            />
+            <div className="relative flex-1 min-w-0">
+              <input
+                autoFocus
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleSave();
+                  if (e.key === "Escape") setEditingName(false);
+                  nameWarning.onKeyDown(e);
+                }}
+                maxLength={NAME_MAX_LENGTH}
+                className="w-full h-11 px-3.5 rounded-xl text-base text-center outline-none"
+                style={{ border: "1px solid var(--color-accent)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+              />
+              {nameWarning.warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={nameWarning.dismiss} />}
+            </div>
             <button onClick={handleSave} disabled={saving} aria-label="Save name" className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
               <Check size={18} weight="bold" />
             </button>

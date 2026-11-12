@@ -1,0 +1,176 @@
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Barbell, CheckCircle, FileText } from "@phosphor-icons/react";
+import { BackButton } from "../components/BackButton";
+import { EntityImage } from "../components/EntityImage";
+import { Nav } from "../components/Nav";
+import { startBodybuildingDayWorkout } from "../lib/bodybuildingStart";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
+import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
+import { toDisplayWeight, useUserUnits } from "../lib/units";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Per-week Day view, same role as PowerSplitBlock's "Daily view" — day-tab
+// row, exercise list for the selected day, and (self-service only) a
+// "Start Day X workout" button. Every week of a block shows the exact same
+// template (Bodybuilding has no per-week periodization), so weekNumber here
+// is purely for "which week am I logging against" bookkeeping, not a
+// different plan.
+export default function BodybuildingWeekPage() {
+  const { weekNumber: weekNumberParam } = useParams<{ weekNumber: string }>();
+  const weekNumber = Number(weekNumberParam) || 1;
+  const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
+  const { weightUnit } = useUserUnits();
+  const { program, sessions, loading, error: loadError, forUserId, forUserName, isReadOnly } = useBodybuildingPlan();
+  const [activeDayIndex, setActiveDayIndex] = useState(0);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const qs = forUserId ? `?forUserId=${forUserId}` : "";
+  const navState = forUserName ? { state: { forUserName } } : undefined;
+  const days = program?.weeks[0]?.days ?? [];
+  const activeDay = days[activeDayIndex];
+
+  const startIso = program?.blockStartedAt ?? program?.createdAt ?? null;
+  const weekStart = startIso ? new Date(startIso).getTime() + (weekNumber - 1) * WEEK_MS : null;
+  const weekEnd = weekStart != null ? weekStart + WEEK_MS : null;
+  const doneDayIds = new Set(
+    weekStart != null && weekEnd != null
+      ? sessions
+          .filter((s) => s.status === "completed" && s.programDayId && new Date(s.date).getTime() >= weekStart && new Date(s.date).getTime() < weekEnd)
+          .map((s) => s.programDayId)
+      : []
+  );
+
+  async function handleStart() {
+    if (!program || !activeDay) return;
+    setStarting(true);
+    setError(null);
+    try {
+      const session = await startBodybuildingDayWorkout(program, activeDay);
+      navigate(`/session/${session.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setStarting(false);
+    }
+  }
+
+  return (
+    <div
+      className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-4 animate-gt-page`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
+      <Nav />
+      <div className="flex items-center gap-2 pt-3">
+        <BackButton variant="plain" to={program?.blockWeeks != null ? `/workout/bodybuilding/weeks${qs}` : `/workout/bodybuilding${qs}`} />
+        <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+          {program?.blockWeeks != null ? `Week ${weekNumber}` : program?.name ?? "Plan"}
+        </div>
+      </div>
+
+      {isReadOnly && forUserName && (
+        <div className="rounded-xl px-3 py-2 text-xs font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+          Viewing {forUserName}'s plan — read-only
+        </div>
+      )}
+
+      <div className="flex items-center gap-1 p-1 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
+        <button className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+          <Barbell size={14} weight="bold" />
+          Daily view
+        </button>
+        <button
+          onClick={() => navigate(`/workout/bodybuilding/week/${weekNumber}/sheet${qs}`, navState)}
+          className="flex-1 h-8 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5"
+          style={{ color: "var(--color-neutral-400)" }}
+        >
+          <FileText size={14} weight="bold" />
+          Sheet view
+        </button>
+      </div>
+
+      {(loadError || error) && (
+        <p className="text-sm" style={{ color: "var(--danger)" }}>
+          {loadError || error}
+        </p>
+      )}
+
+      {loading ? (
+        <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
+          Loading…
+        </p>
+      ) : !program ? (
+        <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
+          No plan assigned.
+        </p>
+      ) : (
+        <>
+          <div className="flex justify-center gap-1.5 flex-wrap">
+            {days.map((day, i) => {
+              const on = i === activeDayIndex;
+              const done = doneDayIds.has(day.id);
+              return (
+                <button
+                  key={day.id}
+                  onClick={() => setActiveDayIndex(i)}
+                  className="shrink-0 h-8 px-3 rounded-full text-[13px] font-semibold flex items-center gap-1 whitespace-nowrap"
+                  style={{
+                    border: `1px solid ${on ? "var(--neon)" : done ? "transparent" : "var(--color-neutral-700)"}`,
+                    background: on ? "var(--neon)" : done ? "var(--color-neutral-900)" : "transparent",
+                    color: on ? "#0a0a0a" : done ? "var(--color-neutral-600)" : "var(--color-text)",
+                  }}
+                >
+                  {done ? <CheckCircle size={12} weight="fill" /> : <Barbell size={12} weight={on ? "bold" : "regular"} />}
+                  {day.label || `Day ${day.dayNumber}`}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeDay && (
+            <div className="flex flex-col gap-2.5">
+              {(activeDay.exerciseSlots ?? []).map((slot) => (
+                <div key={slot.id} className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-surface)" }}>
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
+                      <EntityImage name={slot.exercise?.name ?? "Exercise"} imageUrl={slot.exercise?.imageUrl} thumbPath={slot.exercise?.thumbPath} demoImageUrl={slot.exercise?.demoImageUrl} />
+                    </span>
+                    <div className="flex-1 min-w-0 text-sm font-semibold truncate">{slot.exercise?.name ?? "Exercise"}</div>
+                  </div>
+                  <div className="flex flex-col gap-1 pl-1">
+                    {(() => {
+                      let workingNumber = 0;
+                      return slot.sets.map((set) => {
+                        if (!set.isWarmup) workingNumber++;
+                        return (
+                          <div key={set.id} className="flex items-center gap-2 text-xs" style={{ color: "var(--color-neutral-400)" }}>
+                            <span className="w-4 text-center font-semibold" style={{ color: set.isWarmup ? "var(--color-accent)" : set.isDropset ? "var(--danger)" : "var(--color-neutral-500)" }}>
+                              {set.isWarmup ? "W" : set.isDropset ? "D" : workingNumber}
+                            </span>
+                            <span>
+                              {set.targetReps ?? "-"} reps{set.fixedWeight != null ? ` · ${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : ""}
+                              {set.isAmrap ? " · AMRAP" : ""}
+                            </span>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!isReadOnly && activeDay && (
+            <button onClick={handleStart} disabled={starting} className="btn-primary w-full h-11 text-sm flex items-center justify-center gap-2 disabled:opacity-40">
+              <Barbell size={16} weight="bold" />
+              {starting ? "Starting…" : `Start ${activeDay.label || `Day ${activeDay.dayNumber}`} workout`}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

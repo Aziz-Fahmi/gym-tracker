@@ -212,6 +212,7 @@ export default function Login({ onSuccess }: { onSuccess: (user: AuthUser) => vo
               placeholder="Paste the code you were sent"
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value)}
+              maxLength={40}
             />
           )}
 

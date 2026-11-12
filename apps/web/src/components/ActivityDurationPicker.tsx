@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, GearSix, Keyboard } from "@phosphor-icons/react";
 import { getRouletteMaxOverride, setRouletteMaxOverride } from "../lib/rouletteThresholds";
 import { RouletteThresholdSheet } from "./RouletteThresholdSheet";
+import { isInvalidNumberKey } from "../lib/inputLimits";
 
 const THRESHOLD_ID = "activity-duration-minutes";
 const MIN_MINUTES = 0;
@@ -160,6 +161,9 @@ export function ActivityDurationPicker({
                 inputMode="numeric"
                 value={manualHours}
                 onChange={(e) => setManualHours(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isInvalidNumberKey(e)) e.preventDefault();
+                }}
                 onBlur={() => {
                   const clamped = manualValue();
                   setManualHours(String(Math.floor(clamped / 60)));
@@ -178,6 +182,9 @@ export function ActivityDurationPicker({
                 inputMode="numeric"
                 value={manualMinutesInput}
                 onChange={(e) => setManualMinutesInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isInvalidNumberKey(e)) e.preventDefault();
+                }}
                 onBlur={() => {
                   const clamped = manualValue();
                   setManualHours(String(Math.floor(clamped / 60)));

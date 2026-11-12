@@ -21,7 +21,23 @@ model User {
 
   // ---- Premium ----
   isPremium       Boolean @default(false) // granted by an admin for now — no payment flow yet, see routes/admin.ts's /premium toggle
+  // "bodybuilding" | "powerlifting" | "both" | null — which Plan Builder
+  // program(s) a premium user gets. Set at the same time premium is granted
+  // (routes/admin.ts's /premium toggle requires it); gates which of
+  // Powerlifting Split / Bodybuilding show on WorkoutHub (both cards when
+  // "both"). Backfilled to "powerlifting" for every account that was already
+  // premium before this field existed (Power Split predates Bodybuilding).
+  premiumTrack    String?
   experienceLevel String  @default("beginner") // "beginner" | "intermediate" | "advanced" — self-set, drives which program-builder flow Workout shows
+
+  // ---- Coaching (Bodybuilding section) ----
+  // The one Program currently assigned as this user's active bodybuilding
+  // split, set by an admin via POST /admin/users/:id/bodybuilding-program —
+  // one-at-a-time ("replace"), same model as Power Split's single open
+  // block: creating a new split for someone just points this at the new
+  // Program, the old one keeps existing as a normal (now unassigned) routine.
+  bodybuildingProgramId String?
+  bodybuildingProgram    Program? @relation("UserBodybuildingProgram", fields: [bodybuildingProgramId], references: [id])
 
   // ---- Rank (XP/level + strength standards, see lib/rank.ts) ----
   xp Int @default(0) // cumulative, never decreases — see lib/rank.ts's levelForXp for the level curve
@@ -278,8 +294,24 @@ model Program {
   createdAt   DateTime @default(now())
   deletedAt   DateTime? // soft-delete — kept for 30 days so Trash can restore it, see lib/trash.ts
 
+  // ---- Bodybuilding coaching "block" option ----
+  // null = flat/indefinite (today's behavior — runs until replaced). A
+  // number = this split is a fixed-length block (defaults to 5 weeks,
+  // matching Power Split's block length): the same days/exercises repeat
+  // every week rather than changing week to week, so this is purely a
+  // duration + "which week is the client on" display, not a separate
+  // week-by-week content structure like Power Split's PsBlock.
+  blockWeeks     Int?
+  // Set once, the moment this Program is actually assigned as someone's
+  // active bodybuildingProgram (see admin.ts's /bodybuilding-program route)
+  // — not at creation time, so editing/re-saving an already-assigned split
+  // doesn't reset its week count. Null until assigned, or if blockWeeks is
+  // null (flat splits never start a clock).
+  blockStartedAt DateTime?
+
   weeks ProgramWeek[]
   favoritedBy ProgramFavorite[]
+  assignedAsBodybuildingPlanFor User[] @relation("UserBodybuildingProgram")
 }
 
 model ProgramFavorite {

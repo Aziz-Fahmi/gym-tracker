@@ -272,7 +272,10 @@ export function SetRow({
           step={weightUnit === "kg" ? 0.5 : 1}
           major={weightUnit === "kg" ? 10 : 20}
           mid={weightUnit === "kg" ? 2 : 5}
-          tickGap={4}
+          // Was 4px — too tight to land precisely on a 0.5kg tick by touch,
+          // especially since half-kg decimals sit between the labeled major
+          // ticks with nothing to aim at but bare spacing.
+          tickGap={9}
           initialValue={Number(kg) || toDisplayWeight(set.weight, weightUnit)}
           thresholdId={`weight-${weightUnit}`}
           onDone={(v) => {

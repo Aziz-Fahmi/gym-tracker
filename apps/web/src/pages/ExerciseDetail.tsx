@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { Exercise } from "@gym-tracker/shared";
 import { Barbell, CalendarCheck, Lightning, Medal, Stack, Star, Target, Trophy } from "@phosphor-icons/react";
-import { ExerciseHistoryRow, favoriteExercise, getExercise, getExerciseHistory, getRepMaxes, RepMaxRow, unfavoriteExercise } from "../api";
+import {
+  ExerciseHistoryRow,
+  favoriteExercise,
+  getAdminUserExerciseHistory,
+  getAdminUserRepMaxes,
+  getExercise,
+  getExerciseHistory,
+  getRepMaxes,
+  RepMaxRow,
+  unfavoriteExercise,
+} from "../api";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { Nav } from "../components/Nav";
@@ -54,6 +64,14 @@ function buildChartYTicks(lo: number, hi: number): number[] {
 export default function ExerciseDetail() {
   const { exerciseId } = useParams<{ exerciseId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  // Coaching flow only (from CreateRoutine's "View in library" menu item on
+  // a client's split) — shows the CLIENT's own history/chart/stats instead
+  // of whichever admin happens to be looking, since those are what actually
+  // matter for deciding what to prescribe.
+  const forUserId = searchParams.get("forUserId");
+  const forUserName = (location.state as { forUserName?: string } | null)?.forUserName ?? null;
   const hasFloatingBar = useActiveWorkoutBar();
   const { weightUnit } = useUserUnits();
   const { language } = useT();
@@ -68,9 +86,14 @@ export default function ExerciseDetail() {
   useEffect(() => {
     if (!exerciseId) return;
     getExercise(exerciseId).then(setExercise).catch((e) => setError(e.message));
-    getExerciseHistory(exerciseId).then(setHistory).catch((e) => setError(e.message));
-    getRepMaxes([exerciseId]).then((rows) => setRepMax(rows[0] ?? null)).catch(() => {});
-  }, [exerciseId]);
+    if (forUserId) {
+      getAdminUserExerciseHistory(forUserId, exerciseId).then(setHistory).catch((e) => setError(e.message));
+      getAdminUserRepMaxes(forUserId, [exerciseId]).then((rows) => setRepMax(rows[0] ?? null)).catch(() => {});
+    } else {
+      getExerciseHistory(exerciseId).then(setHistory).catch((e) => setError(e.message));
+      getRepMaxes([exerciseId]).then((rows) => setRepMax(rows[0] ?? null)).catch(() => {});
+    }
+  }, [exerciseId, forUserId]);
 
   // Restores scroll position after returning from a history row's session —
   // a real route change, so this page unmounts.
@@ -185,7 +208,14 @@ export default function ExerciseDetail() {
       style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
     >
       <Nav />
-      <BackButton variant="plain" />
+      <div className="flex items-center gap-2">
+        <BackButton variant="plain" />
+        {forUserId && (
+          <span className="text-xs font-medium px-2.5 py-1 rounded-full" style={{ background: "var(--color-surface)", color: "var(--color-neutral-400)" }}>
+            Viewing {forUserName ?? "client"}'s history
+          </span>
+        )}
+      </div>
 
       {exercise.gifPath && (
         // The source gifs are themselves roughly square — forcing them into
@@ -215,14 +245,16 @@ export default function ExerciseDetail() {
             {[exercise.muscleGroups.join(", "), exercise.equipment, exercise.category].filter(Boolean).join(" · ")}
           </div>
         </div>
-        <button
-          onClick={handleToggleFavorite}
-          aria-label={exercise.isFavorite ? "Unfavorite" : "Favorite"}
-          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-          style={{ background: "var(--color-surface)" }}
-        >
-          <Star size={18} weight={exercise.isFavorite ? "fill" : "regular"} color={exercise.isFavorite ? "#facc15" : "var(--color-neutral-400)"} />
-        </button>
+        {!forUserId && (
+          <button
+            onClick={handleToggleFavorite}
+            aria-label={exercise.isFavorite ? "Unfavorite" : "Favorite"}
+            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+            style={{ background: "var(--color-surface)" }}
+          >
+            <Star size={18} weight={exercise.isFavorite ? "fill" : "regular"} color={exercise.isFavorite ? "#facc15" : "var(--color-neutral-400)"} />
+          </button>
+        )}
       </div>
 
       {(exercise.primaryMuscles?.length || exercise.secondaryMuscles?.length) && (
@@ -429,13 +461,22 @@ export default function ExerciseDetail() {
   );
 
   function renderHistoryRow(row: ExerciseHistoryRow) {
+    // A client's individual session detail isn't something an admin owns/
+    // can open (no admin override on that route) — the row just shows the
+    // stats here instead of linking anywhere when viewing someone else's
+    // history.
+    const Tag: "div" | "button" = forUserId ? "div" : "button";
     return (
-      <button
+      <Tag
         key={row.sessionId}
-        onClick={() => {
-          saveReturnScroll();
-          navigate(`/session/${row.sessionId}`);
-        }}
+        onClick={
+          forUserId
+            ? undefined
+            : () => {
+                saveReturnScroll();
+                navigate(`/session/${row.sessionId}`);
+              }
+        }
         className="rounded-2xl p-3 flex flex-col gap-1 text-left"
         style={{ background: "var(--color-surface)" }}
       >
@@ -458,7 +499,7 @@ export default function ExerciseDetail() {
         <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
           {row.sets.map((s) => `${toDisplayWeight(s.weight, weightUnit)}×${s.reps}`).join(", ")}
         </div>
-      </button>
+      </Tag>
     );
   }
 }

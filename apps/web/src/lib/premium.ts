@@ -7,6 +7,7 @@ export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
 // UI (measurement fields, the program generator) without a global store.
 export function usePremiumStatus() {
   const [isPremium, setIsPremium] = useState(false);
+  const [premiumTrack, setPremiumTrack] = useState<"bodybuilding" | "powerlifting" | "both" | null>(null);
   const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>("beginner");
   const [loading, setLoading] = useState(true);
 
@@ -14,11 +15,12 @@ export function usePremiumStatus() {
     getUser()
       .then((user) => {
         setIsPremium(user.isPremium);
+        setPremiumTrack(user.premiumTrack);
         setExperienceLevel(user.experienceLevel);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
 
-  return { isPremium, experienceLevel, loading };
+  return { isPremium, premiumTrack, experienceLevel, loading };
 }

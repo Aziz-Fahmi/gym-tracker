@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Check, Warning } from "@phosphor-icons/react";
 
@@ -30,5 +30,33 @@ export function Toast({ message, onDone, tone = "success" }: { message: string; 
       </div>
     </div>,
     document.body
+  );
+}
+
+// A small warning pill meant to sit anchored (via a `relative` wrapper)
+// right above the specific field it's complaining about — e.g. a distance
+// input rejecting a letter, or a notes box that just hit its character cap —
+// instead of Toast's own fixed-to-viewport-bottom placement, which reads as
+// disconnected from whichever field actually caused it.
+//
+// Self-dismisses off an internal timer that only ever runs once per mount,
+// not off `onDone`'s identity — a field that keeps re-rendering while the
+// warning is showing (e.g. from its own live validation state) would
+// otherwise keep resetting a dismiss timer that depended on `onDone`,
+// as `Toast` used to, and the warning would never actually go away.
+export function InlineFieldWarning({ message, onDone }: { message: string; onDone: () => void }) {
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  useEffect(() => {
+    const timer = setTimeout(() => onDoneRef.current(), 1800);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div
+      className="absolute -top-9 right-0 z-10 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap animate-gt-rise"
+      style={{ background: "#e8b84b", color: "#0a0a0a" }}
+    >
+      {message}
+    </div>
   );
 }

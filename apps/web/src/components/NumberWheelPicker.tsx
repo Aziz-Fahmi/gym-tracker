@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, GearSix, Keyboard } from "@phosphor-icons/react";
 import { getRouletteMaxOverride, setRouletteMaxOverride } from "../lib/rouletteThresholds";
 import { RouletteThresholdSheet } from "./RouletteThresholdSheet";
+import { isInvalidNumberKey } from "../lib/inputLimits";
 
 function defaultFormat(v: number, step: number): string {
   if (step >= 1) return String(Math.round(v));
@@ -195,6 +196,9 @@ export function NumberWheelPicker({
                 inputMode={step < 1 ? "decimal" : "numeric"}
                 value={manualText}
                 onChange={(e) => setManualText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isInvalidNumberKey(e)) e.preventDefault();
+                }}
                 onBlur={() => setManualText(fmt(manualValue()))}
                 className="gt-manual-number w-40 text-[56px] font-bold leading-none text-center bg-transparent"
                 style={{

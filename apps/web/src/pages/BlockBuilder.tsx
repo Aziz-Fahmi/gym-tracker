@@ -6,6 +6,8 @@ import { PremiumBadge } from "../components/PremiumBadge";
 import { usePremiumStatus } from "../lib/premium";
 import { useUserUnits } from "../lib/units";
 import { BLOCK_PRESETS, BlockPreset, generateBlock, MAIN_LIFTS, MainLiftInputs } from "../lib/generateBlock";
+import { isAtCharLimit, isInvalidNumberKey, NUMBER_MAX_LENGTH } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 
 // Premium-only, reached from WorkoutHub's merged "Plan Builder" card (Quick
 // Plan vs Full Block). Unlike Smart Plan (ProgramGenerator), this only ever
@@ -39,6 +41,7 @@ function BlockBuilderForm() {
   const [lifts, setLifts] = useState<MainLiftInputs>({ squat: 0, bench: 0, deadlift: 0, ohp: 0 });
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [liftWarningKey, setLiftWarningKey] = useState<string | null>(null);
 
   const preset = BLOCK_PRESETS.find((p) => p.id === presetId) as BlockPreset;
   const allFilled = MAIN_LIFTS.every((l) => lifts[l.key] > 0);
@@ -104,7 +107,7 @@ function BlockBuilderForm() {
         </span>
         <div className="grid grid-cols-2 gap-2">
           {MAIN_LIFTS.map((lift) => (
-            <div key={lift.key} className="flex flex-col gap-1.5 rounded-2xl p-3" style={{ background: "var(--color-neutral-900)" }}>
+            <div key={lift.key} className="relative flex flex-col gap-1.5 rounded-2xl p-3" style={{ background: "var(--color-neutral-900)" }}>
               <label className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                 {lift.label}
               </label>
@@ -112,11 +115,20 @@ function BlockBuilderForm() {
                 type="number"
                 inputMode="decimal"
                 value={lifts[lift.key] || ""}
-                onChange={(e) => setLifts((prev) => ({ ...prev, [lift.key]: Number(e.target.value) || 0 }))}
+                onChange={(e) => {
+                  if (e.target.value.length > NUMBER_MAX_LENGTH) return;
+                  setLifts((prev) => ({ ...prev, [lift.key]: Number(e.target.value) || 0 }));
+                }}
+                onKeyDown={(e) => {
+                  if (isInvalidNumberKey(e) || isAtCharLimit(String(lifts[lift.key] || "").length, NUMBER_MAX_LENGTH, e)) setLiftWarningKey(lift.key);
+                }}
                 placeholder="0"
                 className="w-full h-10 px-2.5 rounded-xl text-[15px] outline-none"
                 style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
               />
+              {liftWarningKey === lift.key && (
+                <InlineFieldWarning message="Numbers only" onDone={() => setLiftWarningKey(null)} />
+              )}
             </div>
           ))}
         </div>

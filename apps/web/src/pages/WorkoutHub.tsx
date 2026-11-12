@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { createPortal } from "react-dom";
-import { Barbell, Books, Play, PersonSimpleRun, MagicWand, CaretRight, Lightning, Target, Lock } from "@phosphor-icons/react";
-import { getActivities, getExercises, getUser } from "../api";
+import { Barbell, Books, Play, PersonSimpleRun, MagicWand } from "@phosphor-icons/react";
+import { getActivities, getExercises } from "../api";
 import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
 import { usePremiumStatus } from "../lib/premium";
@@ -31,19 +30,14 @@ export default function WorkoutHub() {
   const navigate = useNavigate();
   const hasFloatingBar = useActiveWorkoutBar();
   const { t } = useT();
-  const { isPremium } = usePremiumStatus();
+  const { isPremium, premiumTrack } = usePremiumStatus();
   const [counts, setCounts] = useState({ activities: 0, library: 0 });
-  const [showPlanSheet, setShowPlanSheet] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     Promise.all([getActivities(), getExercises()])
       .then(([activities, exercises]) => {
         setCounts({ activities: activities.length, library: exercises.length });
       })
-      .catch(() => {});
-    getUser()
-      .then((u) => setIsAdmin(u.isAdmin))
       .catch(() => {});
   }, []);
 
@@ -67,16 +61,42 @@ export default function WorkoutHub() {
           delay="0s"
         />
 
-        {isPremium && (
+        {/* One program per premium account by default, gated by premiumTrack
+            (see its schema comment) — but a "both" track account gets two
+            separate cards instead of one combined "Plan Builder" card, same
+            as if each hub were its own standalone premium feature. */}
+        {isPremium && premiumTrack && premiumTrack !== "both" && (
           <NavCard
-            onClick={() => setShowPlanSheet(true)}
+            onClick={() => navigate(premiumTrack === "bodybuilding" ? "/workout/bodybuilding" : "/workout/power-split")}
             icon={<MagicWand size={20} weight="bold" color="#0a0a0a" />}
             circle={<MagicWand size={30} weight="fill" color="var(--neon)" />}
             title={<span className="flex items-center gap-1.5">Plan Builder <PremiumBadge compact /></span>}
-            sub="Quick plan or full block"
+            sub={premiumTrack === "bodybuilding" ? "Bodybuilding coaching" : "Powerlifting split"}
             variant="premium"
             delay="0.04s"
           />
+        )}
+        {isPremium && premiumTrack === "both" && (
+          <>
+            <NavCard
+              onClick={() => navigate("/workout/power-split")}
+              icon={<MagicWand size={20} weight="bold" color="#0a0a0a" />}
+              circle={<MagicWand size={30} weight="fill" color="var(--neon)" />}
+              title={<span className="flex items-center gap-1.5">Powerlifting Split <PremiumBadge compact /></span>}
+              sub="Powerlifting split"
+              variant="premium"
+              delay="0.04s"
+            />
+            <NavCard
+              onClick={() => navigate("/workout/bodybuilding")}
+              icon={<MagicWand size={20} weight="bold" color="#0a0a0a" />}
+              circle={<MagicWand size={30} weight="fill" color="var(--neon)" />}
+              title={<span className="flex items-center gap-1.5">Bodybuilding <PremiumBadge compact /></span>}
+              sub="Bodybuilding coaching"
+              variant="premium"
+              delay="0.08s"
+            />
+          </>
         )}
 
         <NavCard
@@ -100,104 +120,7 @@ export default function WorkoutHub() {
         />
       </div>
 
-      {showPlanSheet && (
-        <PlanChoiceSheet
-          onClose={() => setShowPlanSheet(false)}
-          onQuickPlan={() => navigate("/workout/generate")}
-          onFullBlock={() => navigate("/workout/block")}
-          onPowerSplit={() => navigate("/workout/power-split")}
-          fullBlockUnlocked={isAdmin}
-        />
-      )}
     </div>
-  );
-}
-
-// Opened by tapping the "Plan Builder" card above — one sub-choice between
-// the two premium generators instead of two separate hub cards competing
-// for attention: Quick Plan (ProgramGenerator, one routine from a short
-// wizard) vs Full Block (BlockBuilder, a multi-week %TM periodized block).
-function PlanChoiceSheet({
-  onClose,
-  onQuickPlan,
-  onFullBlock,
-  onPowerSplit,
-  fullBlockUnlocked,
-}: {
-  onClose: () => void;
-  onQuickPlan: () => void;
-  onFullBlock: () => void;
-  onPowerSplit: () => void;
-  // Still "coming soon — being reworked" for regular users; admin can use it
-  // as-is while the UX/copy pass is pending (2026-10-30).
-  fullBlockUnlocked: boolean;
-}) {
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={onClose}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg mx-auto flex flex-col gap-2 p-4 animate-gt-sheet"
-        style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0", paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}
-      >
-        <div className="w-9 h-1 rounded-full mx-auto shrink-0 mb-1" style={{ background: "var(--color-neutral-700)" }} />
-        <button onClick={onQuickPlan} className="flex items-center gap-3 p-3.5 rounded-2xl text-left" style={{ background: "var(--color-neutral-900)" }}>
-          <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}>
-            <MagicWand size={18} weight="duotone" />
-          </span>
-          <span className="flex-1 flex flex-col gap-0.5">
-            <span className="text-sm font-semibold">Quick Plan</span>
-            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-              A short wizard builds one split, matched to your recovery
-            </span>
-          </span>
-          <CaretRight size={14} color="var(--color-neutral-600)" />
-        </button>
-        {/* Locked on hold pending a rework (2026-10-23) for everyone but
-            admin (2026-10-30) — flow still works end to end, but the
-            UX/copy needs another pass before it's exposed to regular
-            users. */}
-        {fullBlockUnlocked ? (
-          <button onClick={onFullBlock} className="flex items-center gap-3 p-3.5 rounded-2xl text-left" style={{ background: "var(--color-neutral-900)" }}>
-            <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}>
-              <Lightning size={18} weight="duotone" />
-            </span>
-            <span className="flex-1 flex flex-col gap-0.5">
-              <span className="text-sm font-semibold">Full Block</span>
-              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                A multi-week periodized block built off your training maxes
-              </span>
-            </span>
-            <CaretRight size={14} color="var(--color-neutral-600)" />
-          </button>
-        ) : (
-          <button disabled className="flex items-center gap-3 p-3.5 rounded-2xl text-left opacity-50 cursor-not-allowed" style={{ background: "var(--color-neutral-900)" }}>
-            <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-500)" }}>
-              <Lightning size={18} weight="duotone" />
-            </span>
-            <span className="flex-1 flex flex-col gap-0.5">
-              <span className="text-sm font-semibold">Full Block</span>
-              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                Coming soon — being reworked
-              </span>
-            </span>
-            <Lock size={14} color="var(--color-neutral-600)" />
-          </button>
-        )}
-        <button onClick={onPowerSplit} className="flex items-center gap-3 p-3.5 rounded-2xl text-left" style={{ background: "var(--color-neutral-900)" }}>
-          <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-accent-900)", color: "var(--color-accent)" }}>
-            <Target size={18} weight="duotone" />
-          </span>
-          <span className="flex-1 flex flex-col gap-0.5">
-            <span className="text-sm font-semibold">Powerlifting Split</span>
-            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-              Bench/squat, paused bench/deadlift, bench/OHP/squat, close-grip/deadlift
-            </span>
-          </span>
-          <CaretRight size={14} color="var(--color-neutral-600)" />
-        </button>
-      </div>
-    </div>,
-    document.body
   );
 }
 

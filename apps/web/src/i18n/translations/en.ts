@@ -45,6 +45,7 @@ const en = {
     about: "About",
     aboutDesc: "Version and privacy",
     logout: "Log out",
+    confirmLogout: "Log out of your account?",
   },
   parameters: {
     title: "Parameters",

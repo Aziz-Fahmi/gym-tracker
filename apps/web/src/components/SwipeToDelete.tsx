@@ -20,6 +20,7 @@ export function SwipeToDelete({
   onDelete,
   onClick,
   rounded = true,
+  radius,
   compact = false,
   children,
 }: {
@@ -32,6 +33,14 @@ export function SwipeToDelete({
   // separate rounded cards, instead of the one rounded card it's meant to
   // read as; only the list's own outer corners should be visibly rounded.
   rounded?: boolean;
+  // Overrides the default 16px (`rounded-2xl`) clip radius with an exact px
+  // value — this wrapper's `overflow-hidden` clips whatever radius its own
+  // child content actually uses, so a child rendering a *different* radius
+  // (e.g. a card using a locked 22px radius elsewhere in the app) would get
+  // its corners clipped back down to this wrapper's 16px default, visibly
+  // squaring them off. Pass the child's real radius here so the clip matches
+  // it exactly instead of silently overriding it.
+  radius?: number;
   // SetRow's live-workout rows only — see COMPACT_REVEAL_WIDTH above.
   compact?: boolean;
   children: React.ReactNode;
@@ -74,7 +83,10 @@ export function SwipeToDelete({
   }
 
   return (
-    <div className={`relative overflow-hidden ${rounded ? "rounded-2xl" : ""}`}>
+    <div
+      className={`relative overflow-hidden ${radius == null && rounded ? "rounded-2xl" : ""}`}
+      style={radius != null ? { borderRadius: radius } : undefined}
+    >
       <div className={`absolute inset-y-0 right-0 flex items-center ${compact ? "justify-center" : ""}`} style={{ width: revealWidth }}>
         {compact ? (
           <button

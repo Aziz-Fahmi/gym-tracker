@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
+import { isAtCharLimit, NAME_MAX_LENGTH } from "../lib/inputLimits";
+import { InlineFieldWarning } from "./Toast";
 
 interface PromptState {
   message: string;
@@ -10,6 +12,7 @@ interface PromptState {
 export function usePrompt() {
   const [state, setState] = useState<PromptState | null>(null);
   const [value, setValue] = useState("");
+  const [warning, setWarning] = useState(false);
 
   const prompt = useCallback((message: string, defaultValue = "") => {
     return new Promise<string | null>((resolve) => {
@@ -42,18 +45,23 @@ export function usePrompt() {
         style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
       >
         <p className="text-[15px] leading-relaxed text-balance m-0">{state.message}</p>
-        <input
-          autoFocus
-          autoComplete="off"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") respond(value.trim() || null);
-            if (e.key === "Escape") respond(null);
-          }}
-          className="w-full h-12 px-4 rounded-2xl text-sm"
-          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)", outline: "none" }}
-        />
+        <div className="relative">
+          <input
+            autoFocus
+            autoComplete="off"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") respond(value.trim() || null);
+              if (e.key === "Escape") respond(null);
+              if (isAtCharLimit(value.length, NAME_MAX_LENGTH, e)) setWarning(true);
+            }}
+            maxLength={NAME_MAX_LENGTH}
+            className="w-full h-12 px-4 rounded-2xl text-sm"
+            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)", outline: "none" }}
+          />
+          {warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={() => setWarning(false)} />}
+        </div>
         <div className="flex flex-col items-center gap-2 pt-1">
           <button onClick={() => respond(value.trim() || null)} className="btn-primary h-11 w-full max-w-[220px] text-sm">
             Save
@@ -88,6 +96,7 @@ interface PromptPairState {
 export function usePromptPair() {
   const [state, setState] = useState<PromptPairState | null>(null);
   const [values, setValues] = useState<[string, string]>(["", ""]);
+  const [warningField, setWarningField] = useState<0 | 1 | null>(null);
 
   const promptPair = useCallback((title: string, fields: [PromptPairField, PromptPairField]) => {
     return new Promise<[string, string] | null>((resolve) => {
@@ -128,7 +137,7 @@ export function usePromptPair() {
                 {f.label}
               </span>
               <div
-                className="flex items-center gap-2.5 h-12 px-4 rounded-full"
+                className="relative flex items-center gap-2.5 h-12 px-4 rounded-full"
                 style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}
               >
                 <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
@@ -143,10 +152,15 @@ export function usePromptPair() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter") respond([values[0].trim(), values[1].trim()]);
                     if (e.key === "Escape") respond(null);
+                    if (isAtCharLimit(values[i].length, NAME_MAX_LENGTH, e)) setWarningField(i === 0 ? 0 : 1);
                   }}
+                  maxLength={NAME_MAX_LENGTH}
                   className="flex-1 h-full bg-transparent text-sm"
                   style={{ color: "var(--color-text)", outline: "none" }}
                 />
+                {warningField === i && (
+                  <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={() => setWarningField(null)} />
+                )}
               </div>
             </div>
           );

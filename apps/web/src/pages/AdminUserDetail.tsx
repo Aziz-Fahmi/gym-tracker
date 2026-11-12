@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Barbell, Check, Crown, Globe, Key, Lock, PencilSimple, Ruler, Sparkle, Ticket, UsersThree, X } from "@phosphor-icons/react";
+import { Barbell, Check, Crown, Eye, Globe, HeartStraight, Key, Lock, PencilSimple, Ruler, Sparkle, Ticket, UsersThree, X } from "@phosphor-icons/react";
 import {
   AdminAuditLogDto,
   AdminEditableFields,
   AdminUserDetailDto,
   getAdminAuditLog,
   getAdminUser,
+  impersonateUser,
   resetUserPassword,
   setUserAdmin,
   setUserPremium,
@@ -16,6 +17,8 @@ import { BackButton } from "../components/BackButton";
 import { calculateAge } from "../lib/age";
 import { formatDateEU } from "../lib/dateFormat";
 import { useT } from "../i18n/I18nContext";
+import { BIO_MAX_LENGTH, HANDLE_MAX_LENGTH, NAME_MAX_LENGTH, useCharLimitWarning, useNumericLimitWarning } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 
 const SEX_OPTIONS = ["Male", "Female", "Other", "Prefer not to say"];
 
@@ -41,6 +44,7 @@ export default function AdminUserDetail() {
   const [error, setError] = useState<string | null>(null);
   const [toggling, setToggling] = useState(false);
   const [togglingPremium, setTogglingPremium] = useState(false);
+  const [showTrackPicker, setShowTrackPicker] = useState(false);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<AdminEditableFields | null>(null);
   const [saving, setSaving] = useState(false);
@@ -50,6 +54,7 @@ export default function AdminUserDetail() {
   const [newPassword, setNewPassword] = useState("");
   const [resetSaving, setResetSaving] = useState(false);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [impersonating, setImpersonating] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -126,6 +131,24 @@ export default function AdminUserDetail() {
     }
   }
 
+  // Swaps the admin's own session for the target's so the app can be
+  // checked exactly as that user sees it (e.g. a split just assigned to
+  // them). A persistent banner (see App.tsx) lets them return to admin
+  // without re-logging in.
+  async function handleImpersonate() {
+    if (!user || user.isAdmin) return;
+    setImpersonating(true);
+    setError(null);
+    try {
+      await impersonateUser(user.id);
+      window.location.hash = "#/";
+      window.location.reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setImpersonating(false);
+    }
+  }
+
   async function handleToggleAdmin() {
     if (!user) return;
     const next = !user.isAdmin;
@@ -142,13 +165,28 @@ export default function AdminUserDetail() {
     }
   }
 
-  async function handleTogglePremium() {
+  // Granting premium needs a track (bodybuilding vs powerlifting) the first
+  // time — the server 400s without one. Revoking, or re-granting to someone
+  // who already has a track from before, skips the picker and goes straight
+  // through.
+  function handleTogglePremium() {
     if (!user) return;
-    const next = !user.isPremium;
+    if (user.isPremium) {
+      void grantOrRevokePremium(false);
+    } else if (user.premiumTrack) {
+      void grantOrRevokePremium(true, user.premiumTrack);
+    } else {
+      setShowTrackPicker(true);
+    }
+  }
+
+  async function grantOrRevokePremium(next: boolean, track?: "bodybuilding" | "powerlifting" | "both") {
+    if (!user) return;
     setTogglingPremium(true);
+    setShowTrackPicker(false);
     try {
-      await setUserPremium(user.id, next);
-      setUser({ ...user, isPremium: next });
+      const res = await setUserPremium(user.id, next, track);
+      setUser({ ...user, isPremium: res.isPremium, premiumTrack: res.premiumTrack });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -228,6 +266,15 @@ export default function AdminUserDetail() {
                 <Sparkle size={14} weight={user.isPremium ? "fill" : "regular"} />
                 {user.isPremium ? "Revoke premium" : "Grant premium"}
               </button>
+              {user.isPremium && user.premiumTrack && (
+                <button
+                  onClick={() => setShowTrackPicker(true)}
+                  className="text-[11px] font-medium underline underline-offset-2"
+                  style={{ color: "var(--color-neutral-500)" }}
+                >
+                  {user.premiumTrack === "both" ? "Both tracks" : user.premiumTrack === "bodybuilding" ? "Bodybuilding track" : "Powerlifting track"} · change
+                </button>
+              )}
               <button onClick={startEditing} className="shrink-0 h-9 px-4 rounded-full text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap" style={{ background: "var(--color-neutral-900)" }}>
                 <PencilSimple size={14} /> Edit account
               </button>
@@ -241,6 +288,16 @@ export default function AdminUserDetail() {
               >
                 <Key size={14} /> Set new password
               </button>
+              {!user.isAdmin && (
+                <button
+                  onClick={handleImpersonate}
+                  disabled={impersonating}
+                  className="shrink-0 h-9 px-4 rounded-full text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                  style={{ background: "var(--color-neutral-900)" }}
+                >
+                  <Eye size={14} /> View as this user
+                </button>
+              )}
             </div>
             {resetMessage && (
               <span className="text-[12px]" style={{ color: "var(--color-accent)" }}>
@@ -248,6 +305,51 @@ export default function AdminUserDetail() {
               </span>
             )}
           </div>
+
+          {showTrackPicker && (
+            <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold">Choose a track</span>
+                <button
+                  onClick={() => setShowTrackPicker(false)}
+                  aria-label="Cancel"
+                  className="w-7 h-7 rounded-full flex items-center justify-center"
+                  style={{ color: "var(--color-neutral-400)" }}
+                >
+                  <X size={14} weight="bold" />
+                </button>
+              </div>
+              <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                Which Plan Builder does this account get? Changeable anytime from here.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => grantOrRevokePremium(true, "bodybuilding")}
+                  disabled={togglingPremium}
+                  className="flex-1 h-11 rounded-xl text-sm font-semibold"
+                  style={{ background: "var(--color-neutral-900)" }}
+                >
+                  Bodybuilding
+                </button>
+                <button
+                  onClick={() => grantOrRevokePremium(true, "powerlifting")}
+                  disabled={togglingPremium}
+                  className="flex-1 h-11 rounded-xl text-sm font-semibold"
+                  style={{ background: "var(--color-neutral-900)" }}
+                >
+                  Powerlifting
+                </button>
+                <button
+                  onClick={() => grantOrRevokePremium(true, "both")}
+                  disabled={togglingPremium}
+                  className="flex-1 h-11 rounded-xl text-sm font-semibold"
+                  style={{ background: "var(--color-neutral-900)" }}
+                >
+                  Both
+                </button>
+              </div>
+            </div>
+          )}
 
           {resettingPassword && (
             <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
@@ -277,6 +379,61 @@ export default function AdminUserDetail() {
             </div>
           )}
 
+          {user.isPremium && (
+            <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
+              <div className="flex items-center gap-1.5 text-sm font-semibold">
+                <Barbell size={16} weight="bold" color="var(--neon)" /> Bodybuilding
+              </div>
+              {user.bodybuildingProgram ? (
+                <button
+                  onClick={() =>
+                    navigate(`/routines/${user.bodybuildingProgram!.id}/edit?forUserId=${user.id}`, {
+                      state: { forUserName: user.name || user.handle || user.email },
+                    })
+                  }
+                  className="flex items-center gap-3 rounded-2xl p-3 text-left"
+                  style={{ background: "var(--color-neutral-900)" }}
+                >
+                  <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
+                    <Barbell size={16} weight="duotone" />
+                  </span>
+                  <div className="flex-1 flex flex-col gap-0.5 min-w-0">
+                    <span className="text-sm font-semibold truncate">{user.bodybuildingProgram.name}</span>
+                    <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                      Active plan · assigned {formatDateEU(user.bodybuildingProgram.createdAt)} · tap to view/edit
+                    </span>
+                  </div>
+                  <PencilSimple size={14} style={{ color: "var(--color-neutral-500)" }} />
+                </button>
+              ) : (
+                <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                  No bodybuilding split assigned yet.
+                </p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  onClick={() =>
+                    navigate(`/routines/new?forUserId=${user.id}`, { state: { forUserName: user.name || user.handle || user.email } })
+                  }
+                  className="btn-primary flex-1 h-11 text-sm flex items-center justify-center gap-1.5"
+                >
+                  <Barbell size={16} weight="bold" /> {user.bodybuildingProgram ? "Create replacement split" : "Create split"}
+                </button>
+                {user.bodybuildingProgram && (
+                  <button
+                    onClick={() =>
+                      navigate(`/workout/bodybuilding?forUserId=${user.id}`, { state: { forUserName: user.name || user.handle || user.email } })
+                    }
+                    className="flex-1 h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5"
+                    style={{ background: "var(--color-neutral-900)" }}
+                  >
+                    <HeartStraight size={16} weight="bold" /> View progress
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {editing && form && (
             <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
               <div className="flex items-center justify-between">
@@ -289,9 +446,9 @@ export default function AdminUserDetail() {
                 Every change here is logged against your admin account. Use this to fix a locked-out or broken
                 account, not for routine profile edits a user should make themselves.
               </p>
-              <LabeledInput label="Name" value={form.name ?? ""} onChange={(v) => setForm({ ...form, name: v || null })} />
-              <LabeledInput label="Handle" value={form.handle ?? ""} onChange={(v) => setForm({ ...form, handle: v })} />
-              <LabeledInput label="Bio" value={form.bio ?? ""} onChange={(v) => setForm({ ...form, bio: v || null })} />
+              <LabeledInput label="Name" value={form.name ?? ""} onChange={(v) => setForm({ ...form, name: v || null })} maxLength={NAME_MAX_LENGTH} />
+              <LabeledInput label="Handle" value={form.handle ?? ""} onChange={(v) => setForm({ ...form, handle: v })} maxLength={HANDLE_MAX_LENGTH} />
+              <LabeledInput label="Bio" value={form.bio ?? ""} onChange={(v) => setForm({ ...form, bio: v || null })} maxLength={BIO_MAX_LENGTH} />
               <div className="flex flex-col gap-1">
                 <span className="text-xs font-medium" style={{ color: "var(--color-neutral-500)" }}>Visibility</span>
                 <div className="grid grid-cols-2 gap-2">
@@ -315,6 +472,7 @@ export default function AdminUserDetail() {
                 type="number"
                 value={form.age != null ? String(form.age) : ""}
                 onChange={(v) => setForm({ ...form, age: v ? Number(v) : null })}
+                maxLength={3}
               />
               <div className="flex flex-col gap-1">
                 <span className="text-xs font-medium" style={{ color: "var(--color-neutral-500)" }}>Sex</span>
@@ -439,22 +597,40 @@ function LabeledInput({
   value,
   onChange,
   type = "text",
+  maxLength,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
+  maxLength?: number;
 }) {
+  const isNumeric = type === "number";
+  const textWarning = useCharLimitWarning(value, maxLength ?? Infinity);
+  const numWarning = useNumericLimitWarning(value, maxLength ?? Infinity);
+  const limitWarning = isNumeric ? numWarning : textWarning;
   return (
     <label className="flex flex-col gap-1">
       <span className="text-xs font-medium" style={{ color: "var(--color-neutral-500)" }}>{label}</span>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-10 px-3 rounded-xl text-sm outline-none"
-        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-      />
+      <div className="relative">
+        <input
+          type={type}
+          value={value}
+          onChange={(e) => {
+            // `maxLength` the HTML attribute is ignored on type="number"
+            // inputs per spec — enforce the cap in JS instead.
+            if (maxLength != null && e.target.value.length > maxLength) return;
+            onChange(e.target.value);
+          }}
+          onKeyDown={maxLength != null ? limitWarning.onKeyDown : undefined}
+          maxLength={isNumeric ? undefined : maxLength}
+          className="w-full h-10 px-3 rounded-xl text-sm outline-none"
+          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+        />
+        {maxLength != null && limitWarning.warning && (
+          <InlineFieldWarning message={isNumeric ? "Numbers only" : `${maxLength} character limit`} onDone={limitWarning.dismiss} />
+        )}
+      </div>
     </label>
   );
 }

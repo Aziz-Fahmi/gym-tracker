@@ -1,23 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Minus, Plus, ArrowsClockwise, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info } from "@phosphor-icons/react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Minus, Plus, ArrowsClockwise, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
-import { ActivityDto, createCustomProgram, getActivities, getProgram, updateCustomProgram } from "../api";
+import {
+  ActivityDto,
+  createCustomProgram,
+  getActivities,
+  getAdminUserPrograms,
+  getAdminUserRepMaxes,
+  getProgram,
+  getPrograms,
+  ProgramDetail,
+  setUserBodybuildingProgram,
+  updateCustomProgram,
+} from "../api";
 import { BackButton } from "../components/BackButton";
 import { useConfirm } from "../components/ConfirmDialog";
 import { ExercisePicker } from "../components/ExercisePicker";
 import { EntityImage } from "../components/EntityImage";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { SwipeToDelete } from "../components/SwipeToDelete";
+import { SetType, SetTypeSheet } from "../components/SetTypeSheet";
 import { getActivityIcon } from "../lib/activityIcons";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { ClearButton } from "../components/ClearButton";
 import { toDisplayWeight, toStoredWeight, useUserUnits, WeightUnit } from "../lib/units";
-import { sortWarmupFirst } from "../lib/sets";
+import { estimateRPE, sortWarmupFirst } from "../lib/sets";
 import { NumberWheelPicker } from "../components/NumberWheelPicker";
+import { isAtCharLimit, NAME_MAX_LENGTH, NOTES_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 
 interface DraftSet {
   targetReps: number;
@@ -48,8 +62,13 @@ function blankDraftSet(): DraftSet {
   return { targetReps: 8, fixedWeight: "", isWarmup: false, isDropset: false, isAmrap: false };
 }
 
+// 1 warmup + 3 working sets — a newly-added exercise used to start at 3 plain
+// sets with nothing marked as warmup, which read as "forgot to warm up" on
+// every single exercise added. This is also the shape a coach wants when
+// leaving a split for a client: something sane to start from rather than
+// three blank sets they have to configure from zero.
 function defaultDraftSets(): DraftSet[] {
-  return [blankDraftSet(), blankDraftSet(), blankDraftSet()];
+  return [{ ...blankDraftSet(), isWarmup: true }, blankDraftSet(), blankDraftSet(), blankDraftSet()];
 }
 
 // A planned cardio/activity slot for the day (e.g. "Cycling, 20 min") — tracked
@@ -63,6 +82,38 @@ interface DraftDay {
   label: string;
   exercises: DraftExercise[];
   activities: DraftActivity[];
+}
+
+// Shared by the edit-loading effect and the "import a split" pickers (both
+// coach flows and the regular edit flow need the exact same server-shape ->
+// draft-shape conversion).
+function programToDraft(program: ProgramDetail): { name: string; description: string; days: DraftDay[]; blockWeeks: number | null } {
+  const week = program.weeks[0];
+  const days: DraftDay[] = (week?.days ?? []).map((d) => ({
+    label: d.label ?? "Day",
+    exercises: (d.exerciseSlots ?? [])
+      .filter((slot) => slot.exercise)
+      .map((slot) => ({
+        exercise: slot.exercise as Exercise,
+        notes: slot.notes ?? "",
+        sets:
+          slot.sets.length > 0
+            ? sortWarmupFirst(
+                [...slot.sets]
+                  .sort((a, b) => a.setNumber - b.setNumber)
+                  .map((s) => ({
+                    targetReps: s.targetReps ?? 8,
+                    fixedWeight: s.fixedWeight != null ? String(s.fixedWeight) : "",
+                    isWarmup: s.isWarmup,
+                    isDropset: s.isDropset,
+                    isAmrap: s.isAmrap,
+                  }))
+              )
+            : defaultDraftSets(),
+      })),
+    activities: (d.activities ?? []).map((a) => ({ activity: a.activity })),
+  }));
+  return { name: program.name, description: program.description ?? "", days, blockWeeks: program.blockWeeks ?? null };
 }
 
 // Minimal picker for adding one activity (with an optional target time) to a
@@ -135,25 +186,35 @@ function ActivityPickerForDay({ onAdd, onCancel }: { onAdd: (activity: ActivityD
 // Mirrors the live-workout SetRow's stepper layout (components/SetRow.tsx)
 // — numbered slot, weight/reps steppers in neutral-900 pills — instead of
 // plain number inputs, so planning a routine feels like the screen it's
-// planning for. The index slot also doubles as a tap-to-cycle set-type
-// control (Normal → Warmup → Dropset → AMRAP), same as the live SetRow, so a
-// routine template can specify which sets are warmups/dropsets ahead of time.
+// planning for. The index slot opens the same SetTypeSheet picker the live
+// SetRow uses (Normal / Warmup / Dropset / AMRAP / Remove Set), instead of
+// blind-cycling through types on repeated taps.
 function RoutineSetRow({
-  index,
+  displayNumber,
   set,
   weightUnit,
   equipment,
   onChange,
   onDelete,
   deletable,
+  onDragPointerDown,
+  rpe,
 }: {
-  index: number;
+  // Position among this exercise's non-warmup sets (1-based) — warmups
+  // never occupy "set 1"; the first real working set is always "1"
+  // regardless of how many warmups precede it.
+  displayNumber: number;
   set: DraftSet;
   weightUnit: WeightUnit;
   equipment?: string | null;
   onChange: (patch: Partial<DraftSet>) => void;
   onDelete: () => void;
   deletable: boolean;
+  onDragPointerDown: (e: React.PointerEvent) => void;
+  // Estimated RPE this prescribed weight/reps would land at for the
+  // client, from their own e1RM for this exercise — null when there's no
+  // target user, no logged history for it yet, or no weight entered.
+  rpe: number | null;
 }) {
   const repsStep = 1;
   const isDumbbell = equipment?.toLowerCase() === "dumbbell";
@@ -164,6 +225,7 @@ function RoutineSetRow({
   const repsMax = LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? 30 : 100;
   const displayWeight = set.fixedWeight ? toDisplayWeight(Number(set.fixedWeight), weightUnit) : null;
   const [wheelField, setWheelField] = useState<"weight" | "reps" | null>(null);
+  const [typeSheetOpen, setTypeSheetOpen] = useState(false);
 
   function setWeight(value: number | null) {
     onChange({ fixedWeight: value != null && !Number.isNaN(value) ? String(toStoredWeight(Math.max(0, value), weightUnit)) : "" });
@@ -180,28 +242,39 @@ function RoutineSetRow({
     onChange({ fixedWeight: String(nextKg) });
   }
 
-  function cycleType() {
-    if (set.isAmrap) onChange({ isWarmup: false, isDropset: false, isAmrap: false });
-    else if (set.isDropset) onChange({ isWarmup: false, isDropset: false, isAmrap: true });
-    else if (set.isWarmup) onChange({ isWarmup: false, isDropset: true, isAmrap: false });
-    else onChange({ isWarmup: true, isDropset: false, isAmrap: false });
+  function handleSelectType(type: SetType) {
+    onChange({
+      isWarmup: type === "warmup",
+      isDropset: type === "dropset",
+      isAmrap: type === "amrap",
+    });
+    setTypeSheetOpen(false);
   }
 
   return (
     <>
-      <SwipeToDelete onDelete={() => deletable && onDelete()}>
-        <div className="grid items-center gap-1.5 p-1.5" style={{ gridTemplateColumns: "28px minmax(0,1fr) minmax(0,1fr)" }}>
+      <SwipeToDelete onDelete={() => deletable && onDelete()} compact>
+        <div className="grid items-center gap-1.5 p-1.5" style={{ gridTemplateColumns: "18px 28px minmax(0,1fr) minmax(0,1fr)" }}>
+          <span
+            onPointerDown={onDragPointerDown}
+            aria-label="Drag to reorder set"
+            className="flex items-center justify-center h-11"
+            style={{ color: "var(--color-neutral-600)", touchAction: "none" }}
+          >
+            <DotsSixVertical size={14} weight="bold" />
+          </span>
+
           <button
-            onClick={cycleType}
+            onClick={() => setTypeSheetOpen(true)}
             className="flex flex-col items-center justify-center gap-0.5"
-            aria-label="Cycle set type (normal / warmup / dropset / AMRAP)"
-            title="Tap to cycle set type"
+            aria-label="Choose set type (normal / warmup / dropset / AMRAP)"
+            title="Choose set type"
           >
             <span
               className="text-[15px] font-bold text-center"
               style={{ color: set.isWarmup ? "var(--color-accent)" : set.isDropset ? "var(--danger)" : "var(--color-neutral-400)" }}
             >
-              {set.isWarmup ? "W" : set.isDropset ? "D" : index + 1}
+              {set.isWarmup ? "W" : set.isDropset ? "D" : displayNumber}
             </span>
             {set.isAmrap && (
               <span className="text-[8px]" style={{ color: "var(--color-accent)" }}>
@@ -255,6 +328,18 @@ function RoutineSetRow({
           </div>
 
         </div>
+        {rpe != null && (
+          <div className="grid gap-1.5 px-1.5 -mt-1 pb-1" style={{ gridTemplateColumns: "18px 28px minmax(0,1fr) minmax(0,1fr)" }}>
+            <span />
+            <span />
+            <span
+              className="col-span-2 text-center text-[11px] font-medium"
+              style={{ color: rpe >= 9 ? "var(--danger)" : rpe >= 7.5 ? "var(--color-accent)" : "var(--color-neutral-500)" }}
+            >
+              ~RPE {rpe} for them
+            </span>
+          </div>
+        )}
       </SwipeToDelete>
 
       {wheelField === "weight" && (
@@ -266,7 +351,9 @@ function RoutineSetRow({
           step={weightUnit === "kg" ? 0.5 : 1}
           major={weightUnit === "kg" ? 10 : 20}
           mid={weightUnit === "kg" ? 2 : 5}
-          tickGap={4}
+          // Was 4px — too tight to land precisely on a 0.5kg tick by touch,
+          // same fix as SetRow.tsx's live-logging weight picker.
+          tickGap={9}
           initialValue={displayWeight ?? 0}
           thresholdId={`weight-${weightUnit}`}
           onDone={(v) => {
@@ -292,6 +379,16 @@ function RoutineSetRow({
           onCancel={() => setWheelField(null)}
         />
       )}
+      {typeSheetOpen && (
+        <SetTypeSheet
+          onSelect={handleSelectType}
+          onRemove={() => {
+            if (deletable) onDelete();
+            setTypeSheetOpen(false);
+          }}
+          onClose={() => setTypeSheetOpen(false)}
+        />
+      )}
     </>
   );
 }
@@ -303,6 +400,20 @@ export default function CreateRoutine() {
   const { confirm, dialog } = useConfirm();
   const { weightUnit } = useUserUnits();
   const { id: editId } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  // Admin-only coaching flow (BodybuildingHub -> AdminUserDetail -> "Create
+  // split") — building a brand-new routine under a CLIENT's account instead
+  // of the admin's own, and setting it as that client's active Bodybuilding
+  // plan once saved. Server-side, the userId override is silently ignored
+  // for a non-admin caller, so this query param alone grants nothing.
+  const forUserId = searchParams.get("forUserId");
+  const forUserName = (location.state as { forUserName?: string } | null)?.forUserName ?? null;
+  const [importOpen, setImportOpen] = useState(false);
+  // The client's own PRs, keyed by exerciseId — only fetched in the coaching
+  // flow (forUserId set), feeds each set row's "~RPE for them" display so a
+  // coach can see roughly how hard a prescribed weight/reps will land based
+  // on what the client has actually logged for that exercise before.
+  const [clientRepMaxes, setClientRepMaxes] = useState<Map<string, number>>(new Map());
   const addingExerciseDraftKey = `routine-adding-exercise:${editId ?? "new"}`;
   const restoredAddingExercise = loadDraft<{ dayIndex: number }>(addingExerciseDraftKey);
   // "Add exercises" now navigates to the same dedicated picker route the
@@ -315,13 +426,27 @@ export default function CreateRoutine() {
   const routineDraftKey = editId ? `routine-draft:edit:${editId}` : "routine-draft:new";
   const restoredRoutine =
     !editId || restoredAddingExercise
-      ? loadDraft<{ name: string; description: string; days: DraftDay[] }>(routineDraftKey)
+      ? loadDraft<{ name: string; description: string; days: DraftDay[]; blockWeeks?: number | null }>(routineDraftKey)
       : null;
   const [name, setName] = useState(restoredRoutine?.name ?? "");
   const [description, setDescription] = useState(restoredRoutine?.description ?? "");
+  // Coaching "block" option (see Program.blockWeeks's schema comment) — null
+  // = flat/indefinite, today's default for everything. Only surfaced in the
+  // UI for the coaching flow (forUserId set); a non-coaching split always
+  // saves with blockWeeks: null regardless of this state.
+  const [blockWeeks, setBlockWeeks] = useState<number | null>(restoredRoutine?.blockWeeks ?? null);
+  const nameWarning = useCharLimitWarning(name, NAME_MAX_LENGTH);
+  const descriptionWarning = useCharLimitWarning(description, NOTES_MAX_LENGTH);
+  // Day labels are per-day, so this is keyed by day index same as
+  // notesWarningKey below, instead of one hook per day.
+  const [dayLabelWarningIndex, setDayLabelWarningIndex] = useState<number | null>(null);
   const [days, setDays] = useState<DraftDay[]>(restoredRoutine?.days ?? [{ label: "Day 1", exercises: [], activities: [] }]);
   const [activeDayIndex, setActiveDayIndex] = useState(restoredAddingExercise?.dayIndex ?? 0);
   const [replacingExercise, setReplacingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
+  // Which exercise's notes box is showing the "character limit reached"
+  // nudge, keyed by "dayIndex-exIndex" since several of these boxes exist at
+  // once across the routine.
+  const [notesWarningKey, setNotesWarningKey] = useState<string | null>(null);
   const [addingActivity, setAddingActivity] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -342,6 +467,15 @@ export default function CreateRoutine() {
   const [exDragOrder, setExDragOrder] = useState<number[] | null>(null);
   const exDragStateRef = useRef<{ exIndex: number } | null>(null);
   const exRowRefs = useRef(new Map<number, HTMLElement>());
+
+  // Same drag-to-reorder pattern, one level down: sets within a single
+  // exercise. Scoped per-exercise (keyed by exIndex) rather than one shared
+  // slot, since only one exercise's sets can be mid-drag at a time but the
+  // row refs/order need to not collide with whichever exercise it is.
+  const [draggingSet, setDraggingSet] = useState<{ exIndex: number; setIndex: number } | null>(null);
+  const [setDragOrder, setSetDragOrder] = useState<{ exIndex: number; order: number[] } | null>(null);
+  const setDragStateRef = useRef<{ exIndex: number; setIndex: number } | null>(null);
+  const setRowRefs = useRef(new Map<string, HTMLElement>());
 
   // Each exercise row's full sets editor makes the list tall, which is what
   // made dragging to reorder across more than 2-3 exercises hard to land
@@ -379,16 +513,33 @@ export default function CreateRoutine() {
     if (!state?.pickedExercises?.length && !state?.pickedExerciseIds?.length) return;
     if (state.pickedExercises?.length) addExercisesToDay(state.pickedExercises);
     clearDraft(addingExerciseDraftKey);
-    navigate(location.pathname, { replace: true, state: null });
+    // Keep the query string (?forUserId=... for the admin "build a client's
+    // split" flow) — this used to drop it, same bug as the picker's own
+    // returnTo above.
+    navigate(location.pathname + location.search, { replace: true, state: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state]);
 
   // Survives a hard refresh (new-routine flow) or the exercise-picker round
   // trip (edit flow, gated at restore time above) — see restoredRoutine.
   useEffect(() => {
-    saveDraft(routineDraftKey, { name, description, days });
+    saveDraft(routineDraftKey, { name, description, days, blockWeeks });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routineDraftKey, name, description, days]);
+  }, [routineDraftKey, name, description, days, blockWeeks]);
+
+  // Coaching flow only — whenever the set of exercises actually used in the
+  // split changes, (re-)fetch the client's PRs for exactly those exercises,
+  // so a newly-added exercise's RPE display doesn't wait on anything else.
+  const exerciseIdsKey = days.flatMap((d) => d.exercises.map((ex) => ex.exercise.id)).join(",");
+  useEffect(() => {
+    if (!forUserId || !exerciseIdsKey) {
+      setClientRepMaxes(new Map());
+      return;
+    }
+    getAdminUserRepMaxes(forUserId, exerciseIdsKey.split(","))
+      .then((rows) => setClientRepMaxes(new Map(rows.filter((r) => r.oneRM != null).map((r) => [r.exerciseId, r.oneRM as number]))))
+      .catch(() => {});
+  }, [forUserId, exerciseIdsKey]);
 
   // Restores scroll position after returning from "View in library" on an
   // exercise row — a real route change, so this page unmounts/remounts.
@@ -408,36 +559,11 @@ export default function CreateRoutine() {
           setError("Only custom splits can be edited.");
           return;
         }
-        setName(program.name);
-        setDescription(program.description ?? "");
-        const week = program.weeks[0];
-        const loadedDays: DraftDay[] = (week?.days ?? []).map((d) => ({
-          label: d.label ?? "Day",
-          exercises: (d.exerciseSlots ?? [])
-            .filter((slot) => slot.exercise)
-            .map((slot) => ({
-              exercise: slot.exercise as Exercise,
-              notes: slot.notes ?? "",
-              sets:
-                slot.sets.length > 0
-                  ? sortWarmupFirst(
-                      [...slot.sets]
-                        .sort((a, b) => a.setNumber - b.setNumber)
-                        .map((s) => ({
-                          targetReps: s.targetReps ?? 8,
-                          fixedWeight: s.fixedWeight != null ? String(s.fixedWeight) : "",
-                          isWarmup: s.isWarmup,
-                          isDropset: s.isDropset,
-                          isAmrap: s.isAmrap,
-                        }))
-                    )
-                  : defaultDraftSets(),
-            })),
-          activities: (d.activities ?? []).map((a) => ({
-            activity: a.activity,
-          })),
-        }));
-        if (loadedDays.length > 0) setDays(loadedDays);
+        const converted = programToDraft(program);
+        setName(converted.name);
+        setDescription(converted.description);
+        if (converted.days.length > 0) setDays(converted.days);
+        setBlockWeeks(converted.blockWeeks);
       } catch (e) {
         setError((e as Error).message);
       } finally {
@@ -445,6 +571,25 @@ export default function CreateRoutine() {
       }
     })();
   }, [editId]);
+
+  // Importing a split (mine or the client's) copies it into the builder for
+  // further editing — it's never a direct assign, so the admin always
+  // reviews/tweaks before saving. Overwrites whatever's currently drafted,
+  // so it's guarded behind a confirm once anything's actually been entered.
+  async function handleImportPick(program: ProgramDetail) {
+    const hasContent = name.trim().length > 0 || days.some((d) => d.exercises.length > 0);
+    if (hasContent) {
+      const ok = await confirm(`Replace the current draft with "${program.name}"? Anything typed so far will be lost.`, "Replace");
+      if (!ok) return;
+    }
+    const converted = programToDraft(program);
+    setName(converted.name);
+    setDescription(converted.description);
+    setDays(converted.days.length > 0 ? converted.days : [{ label: "Day 1", exercises: [], activities: [] }]);
+    setActiveDayIndex(0);
+    setBlockWeeks(converted.blockWeeks);
+    setImportOpen(false);
+  }
 
   function addDay() {
     setDays((prev) => [...prev, { label: `Day ${prev.length + 1}`, exercises: [], activities: [] }]);
@@ -552,6 +697,44 @@ export default function CreateRoutine() {
                 if (j !== exIndex) return ex;
                 const updated = ex.sets.map((s, k) => (k === setIndex ? { ...s, ...patch } : s));
                 return { ...ex, sets: "isWarmup" in patch ? sortWarmupFirst(updated) : updated };
+              }),
+            }
+          : d
+      )
+    );
+  }
+
+  // "Add warmup to all" — one tap adds a warmup set to the front of every
+  // exercise on the current day that doesn't already start with one,
+  // instead of tapping "Add set" + cycling its type for each exercise by
+  // hand. Scoped to the active day only, not the whole split.
+  function addWarmupToAllInDay(dayIndex: number) {
+    setDays((prev) =>
+      prev.map((d, i) =>
+        i === dayIndex
+          ? {
+              ...d,
+              exercises: d.exercises.map((ex) =>
+                ex.sets[0]?.isWarmup ? ex : { ...ex, sets: [{ ...blankDraftSet(), isWarmup: true }, ...ex.sets] }
+              ),
+            }
+          : d
+      )
+    );
+  }
+
+  // The button's own counterpart — strips every warmup-flagged set from
+  // every exercise on the day (never leaving an exercise with zero sets,
+  // in the unlikely case every set on it was marked warmup).
+  function removeWarmupFromAllInDay(dayIndex: number) {
+    setDays((prev) =>
+      prev.map((d, i) =>
+        i === dayIndex
+          ? {
+              ...d,
+              exercises: d.exercises.map((ex) => {
+                const nonWarmup = ex.sets.filter((s) => !s.isWarmup);
+                return nonWarmup.length > 0 ? { ...ex, sets: nonWarmup } : ex;
               }),
             }
           : d
@@ -672,6 +855,122 @@ export default function CreateRoutine() {
     window.addEventListener("pointercancel", onUp);
   }
 
+  // Identical rAF-throttled drag pattern as handleExDragPointerDown, one
+  // level down — reorders one exercise's own `sets` array instead of the
+  // day's `exercises` array. `activeDayIndex` is fixed for the whole drag
+  // (sets never move between exercises or days, only within their own list).
+  function handleSetDragPointerDown(exIndex: number, setIndex: number, e: React.PointerEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    if (setDragStateRef.current) return;
+    const pointerId = e.pointerId;
+    const sets = activeDay.exercises[exIndex]?.sets ?? [];
+    const order = sets.map((_, i) => i);
+    const index = order.indexOf(setIndex);
+    const elOrNull = setRowRefs.current.get(`${exIndex}-${setIndex}`);
+    if (!elOrNull || index < 0) return;
+    const el: HTMLElement = elOrNull;
+
+    const startRect = el.getBoundingClientRect();
+    const neighborIdx = order[index + 1] ?? order[index - 1];
+    const neighborEl = neighborIdx != null ? setRowRefs.current.get(`${exIndex}-${neighborIdx}`) : undefined;
+    const slotHeight = neighborEl ? Math.abs(neighborEl.getBoundingClientRect().top - startRect.top) || startRect.height + 4 : startRect.height + 4;
+    const startOrder = order;
+    const n = startOrder.length;
+    const posOrder = startOrder.map((_, i) => i);
+    let currentSlot = index;
+
+    setDragStateRef.current = { exIndex, setIndex };
+    setDraggingSet({ exIndex, setIndex });
+    const startY = e.clientY;
+    let latestY = e.clientY;
+    let rafId: number | null = null;
+    const DRAG_ARM_PX = 8;
+    let armed = false;
+    let armY = 0;
+
+    el.style.transition = "none";
+    el.style.zIndex = "10";
+    el.style.position = "relative";
+    el.style.boxShadow = "var(--shadow-md)";
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function processFrame() {
+      rafId = null;
+      if (!setDragStateRef.current) return;
+      const y = latestY;
+      if (!armed) {
+        if (Math.abs(y - startY) < DRAG_ARM_PX) {
+          el.style.transform = `translateY(${y - startY}px) scale(1.02)`;
+          return;
+        }
+        armed = true;
+        armY = y;
+      }
+      let desiredSlot = index + Math.round((y - armY) / slotHeight);
+      if (desiredSlot < 0) desiredSlot = 0;
+      if (desiredSlot > n - 1) desiredSlot = n - 1;
+
+      if (desiredSlot !== currentSlot) {
+        const originalIdx = posOrder[currentSlot];
+        posOrder.splice(currentSlot, 1);
+        posOrder.splice(desiredSlot, 0, originalIdx);
+        currentSlot = desiredSlot;
+        setSetDragOrder({ exIndex, order: posOrder.map((i) => startOrder[i]) });
+      }
+
+      const committedShift = (currentSlot - index) * slotHeight;
+      el.style.transform = `translateY(${y - startY - committedShift}px) scale(1.02)`;
+    }
+
+    function onMove(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId || !setDragStateRef.current) return;
+      ev.preventDefault();
+      latestY = ev.clientY;
+      if (rafId == null) rafId = requestAnimationFrame(processFrame);
+    }
+
+    function onUp(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId) return;
+      setDragStateRef.current = null;
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      setDraggingSet(null);
+      document.body.style.overflow = prevOverflow;
+      el.style.transition = "none";
+      el.style.transform = "";
+      el.style.boxShadow = "";
+      el.style.position = "";
+      el.style.zIndex = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+
+      const finalOrder = posOrder.map((i) => startOrder[i]);
+      setSetDragOrder(null);
+      setDays((prev) =>
+        prev.map((d, i) =>
+          i === activeDayIndex
+            ? {
+                ...d,
+                exercises: d.exercises.map((ex, j) =>
+                  j === exIndex ? { ...ex, sets: finalOrder.map((idx) => ex.sets[idx]) } : ex
+                ),
+              }
+            : d
+        )
+      );
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
   async function removeExercise(dayIndex: number, exIndex: number) {
     const name = days[dayIndex]?.exercises[exIndex]?.exercise.name ?? "this exercise";
     const ok = await confirm(`Are you sure you want to remove ${name} from this day?`);
@@ -731,14 +1030,18 @@ export default function CreateRoutine() {
             activityId: a.activity.id,
           })),
         })),
+        blockWeeks: forUserId ? blockWeeks : null,
       };
       if (editId) {
         await updateCustomProgram(editId, payload);
+      } else if (forUserId) {
+        const created = await createCustomProgram({ ...payload, userId: forUserId });
+        await setUserBodybuildingProgram(forUserId, created.id);
       } else {
         await createCustomProgram(payload);
       }
       clearDraft(routineDraftKey);
-      navigate("/workout/routines");
+      navigate(forUserId ? `/settings/admin/users/${forUserId}` : "/workout/routines");
     } catch (e) {
       setError((e as Error).message);
       setSaving(false);
@@ -761,7 +1064,7 @@ export default function CreateRoutine() {
         <BackButton variant="plain" />
         <div className="relative flex items-center gap-1.5">
           <div className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-            {editId ? "Edit Split" : "New Split"}
+            {editId ? "Edit Split" : forUserId ? `Split for ${forUserName ?? "client"}` : "New Split"}
           </div>
           <button
             onClick={() => setShowInfo((v) => !v)}
@@ -789,21 +1092,88 @@ export default function CreateRoutine() {
         </p>
       )}
 
-      <input
-        placeholder="Split name (e.g. Upper/Lower Split)"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
-        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-      />
-      <textarea
-        placeholder="Description (optional)"
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-        rows={2}
-        className="w-full px-4 py-3 rounded-[14px] text-sm outline-none resize-none"
-        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-      />
+      {forUserId && !editId && (
+        <button
+          onClick={() => setImportOpen(true)}
+          className="w-full h-11 rounded-full text-sm font-semibold flex items-center justify-center gap-1.5"
+          style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-400)" }}
+        >
+          <ArrowsClockwise size={14} /> Import an existing split
+        </button>
+      )}
+
+      <div className="relative">
+        <input
+          placeholder="Split name (e.g. Upper/Lower Split)"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={nameWarning.onKeyDown}
+          maxLength={NAME_MAX_LENGTH}
+          className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
+          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+        />
+        {nameWarning.warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={nameWarning.dismiss} />}
+      </div>
+      <div className="relative">
+        <textarea
+          placeholder="Description (optional)"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          onKeyDown={descriptionWarning.onKeyDown}
+          rows={2}
+          maxLength={NOTES_MAX_LENGTH}
+          className="w-full px-4 py-3 rounded-[14px] text-sm outline-none resize-none"
+          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+        />
+        {descriptionWarning.warning && <InlineFieldWarning message={`${NOTES_MAX_LENGTH} character limit`} onDone={descriptionWarning.dismiss} />}
+      </div>
+
+      {forUserId && (
+        <div className="rounded-2xl p-3.5 flex items-center justify-between gap-3" style={{ background: "var(--color-surface)" }}>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-sm font-semibold">Block (fixed length)</span>
+            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              {blockWeeks != null ? "Same days repeat each week, for this many weeks." : "Flat — runs indefinitely until replaced."}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {blockWeeks != null && (
+              <div className="flex items-center h-9 rounded-full" style={{ background: "var(--color-neutral-900)" }}>
+                <button
+                  onClick={() => setBlockWeeks((w) => Math.max(1, (w ?? 5) - 1))}
+                  aria-label="Fewer weeks"
+                  className="w-8 h-full flex items-center justify-center"
+                  style={{ color: "var(--color-neutral-400)" }}
+                >
+                  <Minus size={13} />
+                </button>
+                <span className="w-10 text-center text-sm font-semibold">{blockWeeks}w</span>
+                <button
+                  onClick={() => setBlockWeeks((w) => Math.min(52, (w ?? 5) + 1))}
+                  aria-label="More weeks"
+                  className="w-8 h-full flex items-center justify-center"
+                  style={{ color: "var(--color-neutral-400)" }}
+                >
+                  <Plus size={13} />
+                </button>
+              </div>
+            )}
+            <button
+              onClick={() => setBlockWeeks((w) => (w != null ? null : 5))}
+              role="switch"
+              aria-checked={blockWeeks != null}
+              aria-label="Toggle block"
+              className="w-11 h-6 rounded-full relative shrink-0"
+              style={{ background: blockWeeks != null ? "var(--neon)" : "var(--color-neutral-800)" }}
+            >
+              <span
+                className="absolute top-0.5 w-5 h-5 rounded-full transition-all"
+                style={{ background: "#0a0a0a", left: blockWeeks != null ? "22px" : "2px" }}
+              />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="flex gap-1.5 flex-wrap">
         {days.map((d, i) => (
@@ -821,15 +1191,41 @@ export default function CreateRoutine() {
         </button>
       </div>
 
+      {activeDay && activeDay.exercises.length > 0 && (() => {
+        const allHaveWarmup = activeDay.exercises.every((ex) => ex.sets[0]?.isWarmup);
+        return (
+          <button
+            onClick={() => (allHaveWarmup ? removeWarmupFromAllInDay(activeDayIndex) : addWarmupToAllInDay(activeDayIndex))}
+            className="self-start text-xs font-semibold px-3.5 py-1.5 rounded-full"
+            style={
+              allHaveWarmup
+                ? { background: "var(--neon)", color: "#0a0a0a" }
+                : { background: "var(--color-surface)", color: "var(--color-text)" }
+            }
+          >
+            {allHaveWarmup ? "Remove warmup sets" : "+ Add warmup to all (this day)"}
+          </button>
+        );
+      })()}
+
       {activeDay && (
         <div className="rounded-[20px] p-3.5 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
           <div className="flex items-center gap-2">
-            <input
-              value={activeDay.label}
-              onChange={(e) => updateDayLabel(activeDayIndex, e.target.value)}
-              className="flex-1 h-10 px-3 rounded-xl text-sm outline-none"
-              style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-            />
+            <div className="relative flex-1">
+              <input
+                value={activeDay.label}
+                onChange={(e) => updateDayLabel(activeDayIndex, e.target.value)}
+                onKeyDown={(e) => {
+                  if (isAtCharLimit(activeDay.label.length, NAME_MAX_LENGTH, e)) setDayLabelWarningIndex(activeDayIndex);
+                }}
+                maxLength={NAME_MAX_LENGTH}
+                className="w-full h-10 px-3 rounded-xl text-sm outline-none"
+                style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+              />
+              {dayLabelWarningIndex === activeDayIndex && (
+                <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={() => setDayLabelWarningIndex(null)} />
+              )}
+            </div>
             {days.length > 1 && (
               <button onClick={() => removeDay(activeDayIndex)} className="text-xs" style={{ color: "var(--danger)" }}>
                 Remove day
@@ -910,7 +1306,13 @@ export default function CreateRoutine() {
                           icon: <MagnifyingGlass size={16} />,
                           onSelect: () => {
                             saveReturnScroll();
-                            navigate(`/exercise/${ex.exercise.id}`);
+                            // Coaching flow: the client's own history/chart,
+                            // not the admin's — see ExerciseDetail's forUserId
+                            // handling.
+                            navigate(
+                              forUserId ? `/exercise/${ex.exercise.id}?forUserId=${forUserId}` : `/exercise/${ex.exercise.id}`,
+                              forUserId ? { state: { forUserName } } : undefined
+                            );
                           },
                         },
                         {
@@ -934,29 +1336,65 @@ export default function CreateRoutine() {
                 )}
                 {!isCollapsed && (
                   <>
-                    <textarea
-                      placeholder="Notes (e.g. pause 1s at bottom)"
-                      value={ex.notes}
-                      onChange={(e) => updateExerciseNotes(activeDayIndex, exIndex, e.target.value)}
-                      onInput={(e) => resizeTextarea(e.currentTarget)}
-                      ref={resizeTextarea}
-                      rows={1}
-                      className="gt-plain-textarea w-full mb-1.5 p-0 text-[13px] outline-none resize-none overflow-hidden"
-                      style={{ border: "none", background: "transparent", color: "var(--color-neutral-400)" }}
-                    />
+                    <div className="relative">
+                      <textarea
+                        placeholder="Notes (e.g. pause 1s at bottom)"
+                        value={ex.notes}
+                        onChange={(e) => updateExerciseNotes(activeDayIndex, exIndex, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (isAtCharLimit(ex.notes.length, NOTES_MAX_LENGTH, e)) setNotesWarningKey(`${activeDayIndex}-${exIndex}`);
+                        }}
+                        onInput={(e) => resizeTextarea(e.currentTarget)}
+                        ref={resizeTextarea}
+                        rows={1}
+                        maxLength={NOTES_MAX_LENGTH}
+                        className="gt-plain-textarea w-full mb-1.5 px-3 py-2.5 rounded-xl text-[13px] outline-none resize-none overflow-hidden"
+                        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}
+                      />
+                      {notesWarningKey === `${activeDayIndex}-${exIndex}` && (
+                        <InlineFieldWarning message={`${NOTES_MAX_LENGTH} character limit`} onDone={() => setNotesWarningKey(null)} />
+                      )}
+                    </div>
                     <div className="flex flex-col gap-1">
-                      {ex.sets.map((s, setIndex) => (
-                        <RoutineSetRow
-                          key={setIndex}
-                          index={setIndex}
-                          set={s}
-                          weightUnit={weightUnit}
-                          equipment={ex.exercise.equipment}
-                          deletable={ex.sets.length > 1}
-                          onChange={(patch) => updateSet(activeDayIndex, exIndex, setIndex, patch)}
-                          onDelete={() => removeSetFromExercise(activeDayIndex, exIndex, setIndex)}
-                        />
-                      ))}
+                      {(setDragOrder?.exIndex === exIndex ? setDragOrder.order : ex.sets.map((_, i) => i)).map((setIndex) => {
+                        const s = ex.sets[setIndex];
+                        const isDraggingThisSet = draggingSet?.exIndex === exIndex && draggingSet.setIndex === setIndex;
+                        const e1rm = clientRepMaxes.get(ex.exercise.id);
+                        const rpe = e1rm != null && s.fixedWeight ? estimateRPE(Number(s.fixedWeight), s.targetReps, e1rm) : null;
+                        // 1-based position among non-warmup sets only — warmups never
+                        // occupy "set 1" regardless of how many precede this one.
+                        const workingNumber = ex.sets.slice(0, setIndex + 1).filter((x) => !x.isWarmup).length;
+                        return (
+                          <div
+                            key={setIndex}
+                            ref={(el) => {
+                              const key = `${exIndex}-${setIndex}`;
+                              if (el) setRowRefs.current.set(key, el);
+                              else setRowRefs.current.delete(key);
+                            }}
+                            style={{
+                              // Deliberately never set via React once dragging — see
+                              // handleSetDragPointerDown, same rAF-direct-DOM-transform
+                              // reasoning as the exercise-level drag above.
+                              position: isDraggingThisSet ? "relative" : undefined,
+                              zIndex: isDraggingThisSet ? 10 : undefined,
+                              transition: isDraggingThisSet ? "none" : "transform 0.15s ease",
+                            }}
+                          >
+                            <RoutineSetRow
+                              displayNumber={workingNumber}
+                              set={s}
+                              weightUnit={weightUnit}
+                              equipment={ex.exercise.equipment}
+                              deletable={ex.sets.length > 1}
+                              onChange={(patch) => updateSet(activeDayIndex, exIndex, setIndex, patch)}
+                              onDelete={() => removeSetFromExercise(activeDayIndex, exIndex, setIndex)}
+                              onDragPointerDown={(e) => handleSetDragPointerDown(exIndex, setIndex, e)}
+                              rpe={rpe}
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                     <button
                       onClick={() => addSetToExercise(activeDayIndex, exIndex)}
@@ -976,7 +1414,14 @@ export default function CreateRoutine() {
             onClick={() => {
               saveDraft(addingExerciseDraftKey, { dayIndex: activeDayIndex });
               navigate("/workout/library/pick", {
-                state: { returnTo: location.pathname, excludeIds: activeDay.exercises.map((ex) => ex.exercise.id) },
+                // Include the query string too, not just the bare path — this
+                // page's own ?forUserId=... (the admin "build a client's
+                // split" flow, see CreateRoutine's top-level comment) was
+                // getting silently dropped on the round trip through the
+                // picker otherwise, so the eventual save fell back to
+                // creating the routine under the ADMIN's own account instead
+                // of the client's.
+                state: { returnTo: location.pathname + location.search, excludeIds: activeDay.exercises.map((ex) => ex.exercise.id) },
               });
             }}
             className="w-full h-11 rounded-full text-sm flex items-center justify-center gap-1.5"
@@ -1016,6 +1461,10 @@ export default function CreateRoutine() {
         </div>
       )}
 
+      {importOpen && forUserId && (
+        <ImportSplitSheet forUserName={forUserName} forUserId={forUserId} onPick={handleImportPick} onClose={() => setImportOpen(false)} />
+      )}
+
       {createPortal(
         <div className="fixed left-4 right-4 bottom-4 z-30 max-w-lg mx-auto">
           <button onClick={handleSave} disabled={saving} className="btn-primary w-full h-[52px] text-[15px] shadow-lg">
@@ -1026,5 +1475,169 @@ export default function CreateRoutine() {
       )}
       {dialog}
     </div>
+  );
+}
+
+// Bottom-sheet source/list picker for "Import an existing split" (admin
+// coaching flow only). Picking a source fetches that source's custom splits;
+// picking a split just hands the full ProgramDetail back to the caller,
+// which copies it into the builder — nothing is assigned here directly.
+function ImportSplitSheet({
+  forUserId,
+  forUserName,
+  onPick,
+  onClose,
+}: {
+  forUserId: string;
+  forUserName: string | null;
+  onPick: (program: ProgramDetail) => void;
+  onClose: () => void;
+}) {
+  const { weightUnit } = useUserUnits();
+  const [source, setSource] = useState<"mine" | "theirs" | null>(null);
+  const [list, setList] = useState<Array<{ id: string; name: string; description: string | null; createdAt: string }> | null>(null);
+  const [loadingProgram, setLoadingProgram] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  // Tapping a split now previews its days/exercises first, rather than
+  // importing it blind — "Use this split" is a separate, deliberate step.
+  const [preview, setPreview] = useState<ProgramDetail | null>(null);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!source) return;
+    setList(null);
+    setListError(null);
+    const fetchList = source === "mine" ? getPrograms().then((ps) => ps.filter((p) => p.type === "custom")) : getAdminUserPrograms(forUserId);
+    fetchList.then(setList).catch((e) => setListError((e as Error).message));
+  }, [source, forUserId]);
+
+  async function previewProgram(id: string) {
+    setLoadingProgram(true);
+    try {
+      const program = await getProgram(id);
+      setPreview(program);
+    } catch (e) {
+      setListError((e as Error).message);
+    } finally {
+      setLoadingProgram(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg mx-auto flex flex-col gap-3 pb-4 px-4 animate-gt-sheet max-h-[85vh] overflow-y-auto"
+        style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}
+      >
+        <div className="w-9 h-1 rounded-full mx-auto mt-3 mb-1" style={{ background: "var(--color-neutral-700)" }} />
+        <div className="flex items-center justify-between">
+          <span className="text-base font-semibold">{preview ? preview.name : source ? "Choose a split" : "Import from"}</span>
+          <button onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+            <X size={14} weight="bold" />
+          </button>
+        </div>
+
+        {preview && (
+          <div className="flex flex-col gap-3 pb-1">
+            <button onClick={() => setPreview(null)} className="text-xs self-start" style={{ color: "var(--color-neutral-500)" }}>
+              ← Back
+            </button>
+            {preview.description && (
+              <span className="text-sm" style={{ color: "var(--color-neutral-400)" }}>
+                {preview.description}
+              </span>
+            )}
+            <div className="flex flex-col gap-3">
+              {(preview.weeks[0]?.days ?? []).map((day) => (
+                <div key={day.id} className="rounded-2xl p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-neutral-900)" }}>
+                  <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                    {day.label || `Day ${day.dayNumber}`}
+                  </span>
+                  <div className="flex flex-col gap-2">
+                    {(day.exerciseSlots ?? []).map((slot) => (
+                      <div key={slot.id} className="flex items-center gap-2.5">
+                        <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
+                          <EntityImage name={slot.exercise?.name ?? "Exercise"} imageUrl={slot.exercise?.imageUrl} thumbPath={slot.exercise?.thumbPath} demoImageUrl={slot.exercise?.demoImageUrl} />
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm truncate">{slot.exercise?.name ?? "Exercise"}</div>
+                          <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                            {slot.sets.length} set{slot.sets.length === 1 ? "" : "s"}
+                            {slot.sets[0]?.targetReps != null ? ` · ${slot.sets[0].targetReps} reps` : ""}
+                            {slot.sets[0]?.fixedWeight != null ? ` · ${toDisplayWeight(slot.sets[0].fixedWeight, weightUnit)}${weightUnit}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button onClick={() => onPick(preview)} className="btn-primary w-full h-11 text-sm mt-1">
+              Use this split
+            </button>
+          </div>
+        )}
+
+        {!preview && !source && (
+          <div className="flex flex-col gap-2 pb-1">
+            <button onClick={() => setSource("mine")} className="w-full h-12 rounded-xl text-sm font-semibold text-left px-4" style={{ background: "var(--color-neutral-900)" }}>
+              One of my splits
+            </button>
+            <button onClick={() => setSource("theirs")} className="w-full h-12 rounded-xl text-sm font-semibold text-left px-4" style={{ background: "var(--color-neutral-900)" }}>
+              One of {forUserName ?? "their"}'s splits
+            </button>
+          </div>
+        )}
+
+        {!preview && source && (
+          <div className="flex flex-col gap-2 pb-1">
+            <button onClick={() => setSource(null)} className="text-xs self-start mb-1" style={{ color: "var(--color-neutral-500)" }}>
+              ← Back
+            </button>
+            {listError && (
+              <p className="text-sm" style={{ color: "var(--danger)" }}>
+                {listError}
+              </p>
+            )}
+            {!list && !listError && (
+              <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
+                Loading…
+              </p>
+            )}
+            {list && list.length === 0 && (
+              <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
+                {source === "mine" ? "You have no splits yet." : `${forUserName ?? "This client"} has no splits yet.`}
+              </p>
+            )}
+            {list?.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => previewProgram(p.id)}
+                disabled={loadingProgram}
+                className="w-full rounded-xl text-left px-4 py-3 flex flex-col gap-0.5"
+                style={{ background: "var(--color-neutral-900)" }}
+              >
+                <span className="text-sm font-semibold">{p.name}</span>
+                {p.description && (
+                  <span className="text-xs truncate" style={{ color: "var(--color-neutral-500)" }}>
+                    {p.description}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body
   );
 }

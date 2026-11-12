@@ -1,8 +1,10 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
-import { hashPassword } from "../lib/auth";
+import { createSessionToken, hashPassword, IMPERSONATOR_COOKIE_NAME, readCookie, SESSION_COOKIE_NAME } from "../lib/auth";
 import { computeDuplicateClusters } from "../lib/exerciseDedupe";
+import { computeExerciseHistory, computeRepMaxes } from "./progress";
+import { listUserSessions } from "./sessions";
 
 export const adminRouter = Router();
 
@@ -120,6 +122,7 @@ adminRouter.get(
       where: { id: req.params.id },
       include: {
         inviteUsed: { include: { createdBy: { select: { id: true, email: true, handle: true, name: true } } } },
+        bodybuildingProgram: { select: { id: true, name: true, createdAt: true } },
         _count: { select: { followers: true, following: true, bodyMetrics: true, invitesCreated: true } },
       },
     });
@@ -151,6 +154,7 @@ adminRouter.get(
       visibility: user.visibility,
       isAdmin: user.isAdmin,
       isPremium: user.isPremium,
+      premiumTrack: user.premiumTrack,
       experienceLevel: user.experienceLevel,
       createdAt: user.createdAt,
       hasPassword: user.passwordHash != null,
@@ -163,6 +167,7 @@ adminRouter.get(
       bodyMetricCount: user._count.bodyMetrics,
       invitesCreatedCount: user._count.invitesCreated,
       invitedBy: user.inviteUsed?.createdBy ?? null,
+      bodybuildingProgram: user.bodybuildingProgram,
       recentSessions: recentSessions.map((s) => ({
         id: s.id,
         date: s.date,
@@ -189,17 +194,138 @@ adminRouter.patch(
   })
 );
 
-// PATCH /api/admin/users/:id/premium — { isPremium } only, same shape as the
-// /admin toggle above. There's no payment flow yet, so this is the only way
-// an account becomes premium right now — an admin grants it by hand.
+const PREMIUM_TRACKS = ["bodybuilding", "powerlifting", "both"] as const;
+
+// PATCH /api/admin/users/:id/premium — { isPremium, track? }. There's no
+// payment flow yet, so this is the only way an account becomes premium right
+// now — an admin grants it by hand, and has to decide which single Plan
+// Builder program the account gets at the same time (gates WorkoutHub's Plan
+// Builder sheet — see premiumTrack's schema comment). `track` is required
+// when turning premium ON for an account that doesn't already have one;
+// optional otherwise, which lets this same route also just change an
+// existing premium user's track without touching isPremium.
 adminRouter.patch(
   "/users/:id/premium",
   asyncHandler(async (req, res) => {
-    const { isPremium } = req.body as { isPremium?: boolean };
+    const { isPremium, track } = req.body as { isPremium?: boolean; track?: string };
     if (typeof isPremium !== "boolean") return res.status(400).json({ error: "isPremium must be a boolean" });
+    if (track !== undefined && !PREMIUM_TRACKS.includes(track as (typeof PREMIUM_TRACKS)[number])) {
+      return res.status(400).json({ error: `track must be one of ${PREMIUM_TRACKS.join(", ")}` });
+    }
 
-    const user = await prisma.user.update({ where: { id: req.params.id }, data: { isPremium } });
-    res.json({ id: user.id, isPremium: user.isPremium });
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) return res.status(404).json({ error: "User not found" });
+
+    if (isPremium && !track && !target.premiumTrack) {
+      return res.status(400).json({ error: "track is required when granting premium for the first time" });
+    }
+
+    const user = await prisma.user.update({
+      where: { id: req.params.id },
+      data: { isPremium, premiumTrack: track ?? target.premiumTrack },
+    });
+    res.json({ id: user.id, isPremium: user.isPremium, premiumTrack: user.premiumTrack });
+  })
+);
+
+// POST /api/admin/users/:id/bodybuilding-program — { programId } assigns (or,
+// with programId: null, clears) this user's active Bodybuilding coaching
+// split. One at a time, "replace" semantics (same as Power Split's single
+// open block) — the Program itself isn't touched or deleted, just pointed
+// to or un-pointed from the User row, so whatever was previously assigned
+// still exists as a normal (now unassigned) routine on that account.
+adminRouter.post(
+  "/users/:id/bodybuilding-program",
+  asyncHandler(async (req, res) => {
+    const { programId } = req.body as { programId?: string | null };
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) return res.status(404).json({ error: "User not found" });
+
+    if (programId) {
+      const program = await prisma.program.findUnique({ where: { id: programId } });
+      if (!program || program.userId !== target.id) {
+        return res.status(400).json({ error: "Program not found for this user" });
+      }
+      // The block's clock starts the moment it actually becomes someone's
+      // active plan, not at creation time — re-assigning the same program
+      // (e.g. a no-op save) never resets it once it's already running.
+      if (program.blockWeeks != null && program.blockStartedAt == null) {
+        await prisma.program.update({ where: { id: program.id }, data: { blockStartedAt: new Date() } });
+      }
+    }
+
+    const oldValue = target.bodybuildingProgramId;
+    const updated = await prisma.user.update({
+      where: { id: target.id },
+      data: { bodybuildingProgramId: programId ?? null },
+      include: { bodybuildingProgram: { select: { id: true, name: true, createdAt: true } } },
+    });
+    if (oldValue !== updated.bodybuildingProgramId) {
+      await prisma.adminAuditLog.create({
+        data: {
+          adminId: req.user!.id,
+          targetUserId: target.id,
+          field: "bodybuildingProgramId",
+          oldValue,
+          newValue: updated.bodybuildingProgramId,
+        },
+      });
+    }
+
+    res.json({ id: updated.id, bodybuildingProgram: updated.bodybuildingProgram });
+  })
+);
+
+// GET /api/admin/users/:id/programs — this user's own custom routines, for
+// the "Create split" flow's "choose one of their existing splits" option.
+// Only "custom" type — "531"/block programs are %TM-based and don't map onto
+// the plain days/exercises/sets editor CreateRoutine's import uses.
+adminRouter.get(
+  "/users/:id/programs",
+  asyncHandler(async (req, res) => {
+    const programs = await prisma.program.findMany({
+      where: { userId: req.params.id, type: "custom", deletedAt: null },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, name: true, description: true, createdAt: true },
+    });
+    res.json(programs);
+  })
+);
+
+// GET /api/admin/users/:id/rep-maxes?exerciseIds=a,b,c — this user's own
+// PRs (same shape as the self-service /progress/rep-maxes), for the
+// coaching split builder's RPE display: a coach typing a weight/reps for a
+// client needs that client's own e1RM for the exercise, not their own.
+adminRouter.get(
+  "/users/:id/rep-maxes",
+  asyncHandler(async (req, res) => {
+    const idsParam = typeof req.query.exerciseIds === "string" ? req.query.exerciseIds : "";
+    const exerciseIds = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
+    res.json(await computeRepMaxes(req.params.id, exerciseIds));
+  })
+);
+
+// GET /api/admin/users/:id/exercise-history/:exerciseId — this user's own
+// per-session history for one exercise (same shape as the self-service
+// /progress/exercise-history/:exerciseId), for the coaching split builder's
+// "View in library" menu item: a coach looking at an exercise from a
+// client's split wants THEIR history/chart, not the coach's own.
+adminRouter.get(
+  "/users/:id/exercise-history/:exerciseId",
+  asyncHandler(async (req, res) => {
+    res.json(await computeExerciseHistory(req.params.id, req.params.exerciseId));
+  })
+);
+
+// GET /api/admin/users/:id/sessions?programId= — lets an admin view a
+// client's logged workouts for one coaching split (weeks-done counts, Block
+// Health completion) without impersonating them. Same shape as the
+// self-service GET /sessions, just scoped to the target user.
+adminRouter.get(
+  "/users/:id/sessions",
+  asyncHandler(async (req, res) => {
+    const { programId } = req.query as { programId?: string };
+    res.json(await listUserSessions(req.params.id, { programId }));
   })
 );
 
@@ -296,6 +422,43 @@ adminRouter.post(
     });
 
     res.json({ ok: true });
+  })
+);
+
+// POST /api/admin/users/:id/impersonate — "view as this user": lets an admin
+// see the app exactly as a client sees it (e.g. to check a newly-assigned
+// split renders correctly) without knowing or resetting their password.
+// Stashes the admin's own current session token in a second cookie so
+// /api/auth/return-to-admin can restore it later, then swaps the main
+// session cookie to a freshly-minted token for the target user.
+adminRouter.post(
+  "/users/:id/impersonate",
+  asyncHandler(async (req, res) => {
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) return res.status(404).json({ error: "User not found" });
+    if (target.isAdmin) return res.status(400).json({ error: "Can't impersonate another admin" });
+
+    const adminToken = readCookie(req.headers.cookie, SESSION_COOKIE_NAME);
+    if (!adminToken) return res.status(401).json({ error: "Not logged in" });
+
+    await prisma.adminAuditLog.create({
+      data: { adminId: req.user!.id, targetUserId: target.id, field: "impersonate", oldValue: null, newValue: "(viewed as this user)" },
+    });
+
+    res.cookie(IMPERSONATOR_COOKIE_NAME, adminToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+    res.cookie(SESSION_COOKIE_NAME, createSessionToken(target.id), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
+    res.json({ authenticated: true, user: { id: target.id, email: target.email, handle: target.handle, name: target.name, isAdmin: target.isAdmin } });
   })
 );
 

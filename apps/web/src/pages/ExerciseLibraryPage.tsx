@@ -26,6 +26,8 @@ import { EquipmentFilterSheet } from "../components/EquipmentFilterSheet";
 import { saveReturnScroll, consumeReturnScroll, hasPendingReturnScroll } from "../lib/returnScroll";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
+import { NAME_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 
 interface ExerciseForm {
   id: string | null;
@@ -123,6 +125,7 @@ function ExerciseFormCard({
   onPhotoChange: (file: File | undefined) => void;
 }) {
   const { t, tRaw } = useT();
+  const nameWarning = useCharLimitWarning(form.name, NAME_MAX_LENGTH);
   return (
     <div className="rounded-[18px] p-3.5 flex flex-col gap-3 animate-gt-rise" style={{ background: "var(--color-surface)" }}>
       <div className="flex items-center gap-3">
@@ -134,13 +137,18 @@ function ExerciseFormCard({
           <input type="file" accept="image/*" className="hidden" onChange={(e) => onPhotoChange(e.target.files?.[0])} />
         </label>
       </div>
-      <input
-        value={form.name}
-        onChange={(e) => setForm({ ...form, name: e.target.value })}
-        placeholder={t("library.exerciseName")}
-        className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
-        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-      />
+      <div className="relative">
+        <input
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          onKeyDown={nameWarning.onKeyDown}
+          maxLength={NAME_MAX_LENGTH}
+          placeholder={t("library.exerciseName")}
+          className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
+          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+        />
+        {nameWarning.warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={nameWarning.dismiss} />}
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <select
           value={form.category}

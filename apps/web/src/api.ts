@@ -106,7 +106,9 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
 
 // ---- Auth ----
 export type AuthUser = { id: string; email: string; handle: string | null; name: string; isAdmin: boolean };
-export const getAuthStatus = () => request<{ authenticated: boolean; user?: AuthUser }>("/auth/me");
+export type ImpersonatedBy = { name: string; handle: string | null; email: string };
+export const getAuthStatus = () =>
+  request<{ authenticated: boolean; user?: AuthUser; impersonatedBy?: ImpersonatedBy | null }>("/auth/me");
 export const login = (email: string, password: string) =>
   request<{ authenticated: boolean; user: AuthUser }>("/auth/login", {
     method: "POST",
@@ -118,6 +120,8 @@ export const signup = (input: { email: string; password: string; inviteCode: str
     body: JSON.stringify({ ...input, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   });
 export const logout = () => request<{ authenticated: boolean }>("/auth/logout", { method: "POST" });
+export const returnToAdmin = () =>
+  request<{ authenticated: boolean; user: AuthUser }>("/auth/return-to-admin", { method: "POST" });
 
 // ---- Exercises ----
 export const getExercises = (params?: string | { search?: string; muscleGroup?: string; equipment?: string }) => {
@@ -354,6 +358,11 @@ export const favoriteProgram = (id: string) => request<void>(`/programs/${id}/fa
 export const unfavoriteProgram = (id: string) => request<void>(`/programs/${id}/favorite`, { method: "DELETE" });
 
 export interface ProgramDetail extends Program {
+  // Coaching "block" option (type: "custom" only) — see Program.blockWeeks's
+  // schema comment. null = flat/indefinite, today's default for every
+  // non-Bodybuilding-coaching split.
+  blockWeeks: number | null;
+  blockStartedAt: string | null;
   weeks: Array<{
     id: string;
     weekNumber: number;
@@ -427,14 +436,23 @@ export interface CustomRoutineDay {
   activities?: Array<{ activityId: string; targetDurationSec?: number | null }>;
 }
 
-export const createCustomProgram = (body: { name: string; description?: string; days: CustomRoutineDay[] }) =>
-  request<ProgramDetail>("/programs/custom", { method: "POST", body: JSON.stringify(body) });
+export const createCustomProgram = (body: {
+  name: string;
+  description?: string;
+  days: CustomRoutineDay[];
+  // Admin-only — see routes/programs.ts POST /custom. Builds the routine
+  // under this user's account instead of the caller's own; silently ignored
+  // server-side if the caller isn't an admin.
+  userId?: string;
+  // Coaching "block" option — see Program.blockWeeks's schema comment.
+  blockWeeks?: number | null;
+}) => request<ProgramDetail>("/programs/custom", { method: "POST", body: JSON.stringify(body) });
 
 export const duplicateProgram = (id: string) => request<Program>(`/programs/${id}/duplicate`, { method: "POST" });
 
 export const updateCustomProgram = (
   id: string,
-  body: { name: string; description?: string; days: CustomRoutineDay[] }
+  body: { name: string; description?: string; days: CustomRoutineDay[]; blockWeeks?: number | null }
 ) => request<ProgramDetail>(`/programs/${id}/custom`, { method: "PUT", body: JSON.stringify(body) });
 
 export const addDayToProgram = (programId: string, day: CustomRoutineDay) =>
@@ -606,7 +624,10 @@ export const createSession = (body: {
 
 export const getSession = (id: string) => request<SessionDto>(`/sessions/${id}`);
 
-export const listSessions = () => request<SessionDto[]>("/sessions");
+export const listSessions = (opts?: { programId?: string }) => {
+  const q = opts?.programId ? `?programId=${encodeURIComponent(opts.programId)}` : "";
+  return request<SessionDto[]>(`/sessions${q}`);
+};
 
 export interface SessionMediaDto {
   id: string;
@@ -988,8 +1009,16 @@ export interface UserDto {
   visibility: "public" | "private";
   isAdmin: boolean;
   isPremium: boolean;
+  // "bodybuilding" | "powerlifting" | null — which Plan Builder program this
+  // account is on, set by an admin when granting premium. Gates which card
+  // WorkoutHub's Plan Builder sheet shows.
+  premiumTrack: "bodybuilding" | "powerlifting" | "both" | null;
   experienceLevel: "beginner" | "intermediate" | "advanced";
   xp: number;
+  // Coaching (Bodybuilding section) — the Program id currently assigned as
+  // this user's active bodybuilding split, if any. See routes/admin.ts's
+  // /bodybuilding-program and BodybuildingHub.tsx.
+  bodybuildingProgramId: string | null;
 }
 
 export const getUser = () => request<UserDto>("/user");
@@ -1309,8 +1338,40 @@ export interface AdminUserDto {
 export const getAdminUsers = () => request<AdminUserDto[]>("/admin/users");
 export const setUserAdmin = (id: string, isAdmin: boolean) =>
   request<{ id: string; isAdmin: boolean }>(`/admin/users/${id}/admin`, { method: "PATCH", body: JSON.stringify({ isAdmin }) });
-export const setUserPremium = (id: string, isPremium: boolean) =>
-  request<{ id: string; isPremium: boolean }>(`/admin/users/${id}/premium`, { method: "PATCH", body: JSON.stringify({ isPremium }) });
+export type PremiumTrack = "bodybuilding" | "powerlifting" | "both";
+export const setUserPremium = (id: string, isPremium: boolean, track?: PremiumTrack) =>
+  request<{ id: string; isPremium: boolean; premiumTrack: PremiumTrack | null }>(`/admin/users/${id}/premium`, {
+    method: "PATCH",
+    body: JSON.stringify({ isPremium, track }),
+  });
+
+// This user's own custom routines — the coaching "Create split" flow's
+// "choose one of their existing splits" import source.
+export const getAdminUserPrograms = (id: string) =>
+  request<Array<{ id: string; name: string; description: string | null; createdAt: string }>>(`/admin/users/${id}/programs`);
+
+// Read-only session history for a client's coaching split — lets an admin
+// view their bodybuilding weeks/sheet/health screens (via forUserId, same
+// pages the client sees) without impersonating them.
+export const getAdminUserSessions = (id: string, opts?: { programId?: string }) => {
+  const q = opts?.programId ? `?programId=${encodeURIComponent(opts.programId)}` : "";
+  return request<SessionDto[]>(`/admin/users/${id}/sessions${q}`);
+};
+
+// This client's own PRs (same shape as self-service getRepMaxes) — the
+// coaching split builder's RPE display reads `oneRM` per exercise off this
+// to estimate how hard a prescribed weight/reps will land for them.
+export const getAdminUserRepMaxes = (id: string, exerciseIds: string[]) =>
+  exerciseIds.length
+    ? request<RepMaxRow[]>(`/admin/users/${id}/rep-maxes?exerciseIds=${exerciseIds.map(encodeURIComponent).join(",")}`)
+    : Promise.resolve<RepMaxRow[]>([]);
+
+// This client's own per-session exercise history (same shape as
+// self-service getExerciseHistory) — ExerciseDetail reads this instead when
+// opened with ?forUserId=... from the coaching split builder's "View in
+// library" menu item, so the coach sees the client's history, not their own.
+export const getAdminUserExerciseHistory = (id: string, exerciseId: string) =>
+  request<ExerciseHistoryRow[]>(`/admin/users/${id}/exercise-history/${exerciseId}`);
 
 export interface AdminUserDetailDto {
   id: string;
@@ -1326,6 +1387,7 @@ export interface AdminUserDetailDto {
   visibility: "public" | "private";
   isAdmin: boolean;
   isPremium: boolean;
+  premiumTrack: PremiumTrack | null;
   experienceLevel: "beginner" | "intermediate" | "advanced";
   createdAt: string;
   hasPassword: boolean;
@@ -1339,8 +1401,18 @@ export interface AdminUserDetailDto {
   invitesCreatedCount: number;
   invitedBy: { id: string; email: string; handle: string | null; name: string | null } | null;
   recentSessions: Array<{ id: string; date: string; finishedAt: string | null; name: string | null; entryCount: number }>;
+  bodybuildingProgram: { id: string; name: string; createdAt: string } | null;
 }
 export const getAdminUser = (id: string) => request<AdminUserDetailDto>(`/admin/users/${id}`);
+
+// Assigns (programId: string) or clears (programId: null) a user's active
+// Bodybuilding coaching split — see routes/admin.ts for the "replace, don't
+// stack" semantics.
+export const setUserBodybuildingProgram = (id: string, programId: string | null) =>
+  request<{ id: string; bodybuildingProgram: { id: string; name: string; createdAt: string } | null }>(
+    `/admin/users/${id}/bodybuilding-program`,
+    { method: "POST", body: JSON.stringify({ programId }) }
+  );
 
 export interface AdminEditableFields {
   name?: string | null;
@@ -1372,6 +1444,12 @@ export const getAdminAuditLog = (id: string) => request<AdminAuditLogDto[]>(`/ad
 // available option when someone's locked out.
 export const resetUserPassword = (id: string, newPassword: string) =>
   request<{ ok: true }>(`/admin/users/${id}/reset-password`, { method: "POST", body: JSON.stringify({ newPassword }) });
+
+// "View as this user" — swaps the admin's session for the target user's so
+// the app can be checked from their point of view (e.g. a newly-assigned
+// split). Pairs with returnToAdmin() above to restore the admin session.
+export const impersonateUser = (id: string) =>
+  request<{ authenticated: boolean; user: AuthUser }>(`/admin/users/${id}/impersonate`, { method: "POST" });
 
 // Proposed groups of likely-duplicate library exercises, for an admin to
 // browse before deciding what (if anything) to hide or delete — purely

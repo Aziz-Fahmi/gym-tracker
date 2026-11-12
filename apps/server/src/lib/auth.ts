@@ -6,6 +6,12 @@
 import crypto from "crypto";
 
 export const SESSION_COOKIE_NAME = "gym_session";
+// Set alongside (never instead of) the main session cookie while an admin
+// is impersonating another account — holds the ADMIN's own still-valid
+// session token, so "Return to admin" just swaps the main cookie back
+// without a real re-login. See routes/admin.ts's /impersonate and
+// routes/auth.ts's /return-to-admin.
+export const IMPERSONATOR_COOKIE_NAME = "gym_impersonator";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days — personal device, avoid re-login constantly
 
 const SCRYPT_N = 16384;

@@ -1,5 +1,6 @@
 import { CSSProperties, useState } from "react";
 import { Toast } from "./Toast";
+import { isInvalidNumberKey } from "../lib/inputLimits";
 
 // A plain <input type="number" value={n}> gets stuck on 0: once the state
 // hits 0, React renders the DOM value back to "0" (not empty) on every
@@ -63,6 +64,9 @@ export function KgInput({
         max={max}
         value={display}
         onChange={handleChange}
+        onKeyDown={(e) => {
+          if (isInvalidNumberKey(e)) e.preventDefault();
+        }}
         onBlur={() => setRaw(null)}
         placeholder={placeholder}
         className={className}

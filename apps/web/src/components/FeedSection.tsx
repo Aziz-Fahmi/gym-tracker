@@ -436,7 +436,7 @@ function FeedCardShell({
           }}
           className="flex flex-col items-start gap-0.5 text-left -mt-1.5"
         >
-          <p className="text-sm leading-snug">
+          <p className="text-sm leading-snug line-clamp-3">
             <span className="font-semibold">{previewComment.user.name || (previewComment.user.handle ? `@${previewComment.user.handle}` : "User")}</span>{" "}
             <span style={{ color: "var(--color-neutral-300)" }}>{previewComment.text}</span>
           </p>

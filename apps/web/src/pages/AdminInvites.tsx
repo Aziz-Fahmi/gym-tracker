@@ -5,6 +5,8 @@ import { BackButton } from "../components/BackButton";
 import { useConfirm } from "../components/ConfirmDialog";
 import { shareInviteLink } from "../lib/inviteShare";
 import { useT } from "../i18n/I18nContext";
+import { NAME_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 
 const inputStyle = { background: "var(--color-neutral-900)", border: "1px solid var(--color-divider)" };
 
@@ -17,6 +19,7 @@ export default function AdminInvites() {
   const [creating, setCreating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const noteWarning = useCharLimitWarning(inviteNote, NAME_MAX_LENGTH);
 
   useEffect(() => {
     getInvites()
@@ -72,13 +75,18 @@ export default function AdminInvites() {
       )}
 
       <div className="flex gap-2">
-        <input
-          value={inviteNote}
-          onChange={(e) => setInviteNote(e.target.value)}
-          placeholder={t("account.notePlaceholder")}
-          className="flex-1 min-w-0 h-[42px] px-3.5 rounded-[14px] text-sm outline-none"
-          style={inputStyle}
-        />
+        <div className="relative flex-1 min-w-0">
+          <input
+            value={inviteNote}
+            onChange={(e) => setInviteNote(e.target.value)}
+            onKeyDown={noteWarning.onKeyDown}
+            maxLength={NAME_MAX_LENGTH}
+            placeholder={t("account.notePlaceholder")}
+            className="w-full h-[42px] px-3.5 rounded-[14px] text-sm outline-none"
+            style={inputStyle}
+          />
+          {noteWarning.warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={noteWarning.dismiss} />}
+        </div>
         <button onClick={handleCreateInvite} disabled={creating} className="btn-primary h-[42px] px-4 text-sm shrink-0 flex items-center gap-1.5">
           <Plus size={15} weight="bold" />
           {creating ? t("account.creatingInvite") : t("account.newInvite")}

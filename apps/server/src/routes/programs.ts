@@ -202,10 +202,19 @@ programsRouter.delete(
 programsRouter.post(
   "/custom",
   asyncHandler(async (req, res) => {
-    const { name, description, days } = req.body as {
+    const { name, description, days, userId: targetUserId, blockWeeks } = req.body as {
       name: string;
       description?: string;
       days: CustomDayInput[];
+      // Admin-only: build this routine under a different user's account
+      // instead of the caller's own — the Bodybuilding coaching flow (an
+      // admin building a client's split from CreateRoutine). Silently
+      // ignored for a non-admin caller rather than erroring, since the
+      // regular routine-creation flow never sends this field at all.
+      userId?: string;
+      // Coaching "block" option — see Program.blockWeeks's schema comment.
+      // null/undefined = flat/indefinite (today's behavior).
+      blockWeeks?: number | null;
     };
 
     if (!name || !Array.isArray(days) || days.length === 0) {
@@ -217,15 +226,24 @@ programsRouter.post(
     if (days.some((d) => d.exercises.some((ex) => !Array.isArray(ex.sets) || ex.sets.length === 0))) {
       return res.status(400).json({ error: "every exercise needs at least one set" });
     }
+    if (blockWeeks != null && (!Number.isInteger(blockWeeks) || blockWeeks < 1 || blockWeeks > 52)) {
+      return res.status(400).json({ error: "blockWeeks must be an integer between 1 and 52" });
+    }
 
-    const user = req.user!;
+    const caller = req.user!;
+    let ownerId = caller.id;
+    if (targetUserId && caller.isAdmin) {
+      const target = await prisma.user.findUnique({ where: { id: targetUserId } });
+      if (!target) return res.status(404).json({ error: "Target user not found" });
+      ownerId = target.id;
+    }
 
-    if (await findDuplicateProgramName(user.id, name)) {
+    if (await findDuplicateProgramName(ownerId, name)) {
       return res.status(409).json({ error: `A routine named "${name.trim()}" already exists` });
     }
 
     const program = await prisma.program.create({
-      data: { userId: user.id, name: name.trim(), type: "custom", description: description ?? null },
+      data: { userId: ownerId, name: name.trim(), type: "custom", description: description ?? null, blockWeeks: blockWeeks ?? null },
     });
 
     await createCustomWeek(program.id, days);
@@ -305,10 +323,11 @@ programsRouter.post(
 programsRouter.put(
   "/:id/custom",
   asyncHandler(async (req, res) => {
-    const { name, description, days } = req.body as {
+    const { name, description, days, blockWeeks } = req.body as {
       name: string;
       description?: string;
       days: CustomDayInput[];
+      blockWeeks?: number | null;
     };
 
     if (!name || !Array.isArray(days) || days.length === 0) {
@@ -320,9 +339,18 @@ programsRouter.put(
     if (days.some((d) => d.exercises.some((ex) => !Array.isArray(ex.sets) || ex.sets.length === 0))) {
       return res.status(400).json({ error: "every exercise needs at least one set" });
     }
+    if (blockWeeks != null && (!Number.isInteger(blockWeeks) || blockWeeks < 1 || blockWeeks > 52)) {
+      return res.status(400).json({ error: "blockWeeks must be an integer between 1 and 52" });
+    }
 
     const user = req.user!;
-    const existing = await Owned.program(req.params.id, user.id);
+    // Admin override — same reasoning as GET /:id: an admin building/editing
+    // a client's coaching split from the admin panel isn't the program's
+    // owner, but needs to be able to save over it, not just view it.
+    let existing = await Owned.program(req.params.id, user.id);
+    if (!existing && user.isAdmin) {
+      existing = await prisma.program.findFirst({ where: { id: req.params.id, deletedAt: null } });
+    }
     if (!existing) return res.status(404).json({ error: "Program not found" });
     if (existing.type !== "custom") {
       return res.status(400).json({ error: "Only custom routines can be edited" });
@@ -335,7 +363,7 @@ programsRouter.put(
     await deleteProgramStructure(req.params.id);
     await prisma.program.update({
       where: { id: req.params.id },
-      data: { name: name.trim(), description: description ?? null },
+      data: { name: name.trim(), description: description ?? null, blockWeeks: blockWeeks ?? null },
     });
     await createCustomWeek(req.params.id, days);
 
@@ -732,7 +760,10 @@ programsRouter.get(
     const user = req.user!;
     const owner = await prisma.program.findFirst({ where: { id: req.params.id, deletedAt: null }, select: { userId: true } });
     if (!owner) return res.status(404).json({ error: "Program not found" });
-    const visible = owner.userId === user.id || (await canView(user.id, owner.userId));
+    // Admin override — needed for the coaching "Create split" flow's import
+    // step, which fetches a CLIENT's full program to copy into the builder
+    // and otherwise has no reason to follow/be visible to every client.
+    const visible = owner.userId === user.id || user.isAdmin || (await canView(user.id, owner.userId));
     if (!visible) return res.status(404).json({ error: "Program not found" });
 
     const program = await prisma.program.findUnique({

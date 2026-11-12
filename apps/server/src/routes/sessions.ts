@@ -155,27 +155,41 @@ async function attachProgramDayLabels<
 // Tailscale. `hasMedia` tells the client which sessions have a photo worth
 // fetching; GET /sessions/media fetches the actual bytes separately, lazily,
 // off the critical path of the main list rendering.
+// Shared by the self-service list route below and admin.ts's read-only
+// "view a client's bodybuilding weeks/sheet/health without impersonating"
+// endpoint — same shape, just scoped to an arbitrary userId instead of
+// always req.user.id, with an optional programId filter (used to pull only
+// the sessions linked to one coaching split instead of someone's whole
+// history).
+export async function listUserSessions(
+  userId: string,
+  opts?: { from?: string; to?: string; programId?: string }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any[]> {
+  const sessions = await prisma.workoutSession.findMany({
+    where: {
+      userId,
+      deletedAt: null,
+      programId: opts?.programId,
+      date: {
+        gte: opts?.from ? new Date(opts.from) : undefined,
+        lte: opts?.to ? new Date(opts.to) : undefined,
+      },
+    },
+    orderBy: { date: "desc" },
+    include: sessionInclude,
+  });
+
+  const withLabels = await attachProgramDayLabels(sessions);
+  return withLabels.map((s) => ({ ...s, hasMedia: s.mediaUrl != null, mediaUrl: null, mediaType: null, media: null }));
+}
+
 sessionsRouter.get(
   "/",
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    const { from, to } = req.query as Record<string, string | undefined>;
-
-    const sessions = await prisma.workoutSession.findMany({
-      where: {
-        userId: user.id,
-        deletedAt: null,
-        date: {
-          gte: from ? new Date(from) : undefined,
-          lte: to ? new Date(to) : undefined,
-        },
-      },
-      orderBy: { date: "desc" },
-      include: sessionInclude,
-    });
-
-    const withLabels = await attachProgramDayLabels(sessions);
-    res.json(withLabels.map((s) => ({ ...s, hasMedia: s.mediaUrl != null, mediaUrl: null, mediaType: null, media: null })));
+    const { from, to, programId } = req.query as Record<string, string | undefined>;
+    res.json(await listUserSessions(user.id, { from, to, programId }));
   })
 );
 

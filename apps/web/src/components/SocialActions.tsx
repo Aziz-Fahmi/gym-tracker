@@ -3,6 +3,9 @@ import { createPortal } from "react-dom";
 import { ThumbsUp, ChatCircle, Trash } from "@phosphor-icons/react";
 import { CommentAuthor, CommentDto, deleteComment, getComments, PostTarget, postComment, toggleLike } from "../api";
 import { useConfirm } from "./ConfirmDialog";
+import { resizeTextarea } from "../pages/ActiveSession";
+import { COMMENT_MAX_LENGTH, isAtCharLimit } from "../lib/inputLimits";
+import { InlineFieldWarning } from "./Toast";
 
 function timeAgo(iso: string): string {
   const sec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -122,6 +125,7 @@ export function CommentsSheet({
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [commentWarning, setCommentWarning] = useState(false);
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
@@ -221,17 +225,40 @@ export function CommentsSheet({
         className="flex items-center gap-2 p-3 shrink-0"
         style={{ borderTop: "1px solid var(--color-neutral-800)", paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
       >
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handlePost();
-          }}
-          placeholder="Add a comment…"
-          className="flex-1 h-10 px-3.5 rounded-full text-sm outline-none"
-          style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-        />
-        <button onClick={handlePost} disabled={!text.trim() || posting} className="btn-primary h-10 px-4 text-sm disabled:opacity-40">
+        {/* The rounded/overflow-hidden clip lives on an INNER wrapper, not
+            this outer one — InlineFieldWarning is absolutely positioned
+            above the field, and a clipping ancestor would crop it off
+            entirely since it renders outside that ancestor's own bounds. */}
+        <div className="relative flex-1 min-w-0">
+          <div className="rounded-[20px] overflow-hidden" style={{ background: "var(--color-neutral-900)" }}>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                // Plain Enter posts (matches the old single-line input's
+                // behavior); Shift+Enter inserts a real newline for a longer
+                // comment instead of submitting early.
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handlePost();
+                  return;
+                }
+                if (isAtCharLimit(text.length, COMMENT_MAX_LENGTH, e)) setCommentWarning(true);
+              }}
+              onInput={(e) => resizeTextarea(e.currentTarget)}
+              ref={resizeTextarea}
+              rows={1}
+              maxLength={COMMENT_MAX_LENGTH}
+              placeholder="Add a comment…"
+              className="gt-plain-textarea w-full px-3.5 py-2.5 text-sm outline-none resize-none block"
+              style={{ background: "transparent", color: "var(--color-text)", maxHeight: 88, overflowY: "auto", boxSizing: "border-box" }}
+            />
+          </div>
+          {commentWarning && (
+            <InlineFieldWarning message={`${COMMENT_MAX_LENGTH} character limit`} onDone={() => setCommentWarning(false)} />
+          )}
+        </div>
+        <button onClick={handlePost} disabled={!text.trim() || posting} className="btn-primary h-10 px-4 text-sm disabled:opacity-40 shrink-0">
           Post
         </button>
       </div>

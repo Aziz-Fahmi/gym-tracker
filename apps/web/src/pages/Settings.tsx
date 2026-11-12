@@ -4,6 +4,7 @@ import { CaretRight, UserCircle, UsersThree, Moon, FileCsv, SlidersHorizontal, T
 import { BackButton } from "../components/BackButton";
 import { getUser, logout } from "../api";
 import { useT } from "../i18n/I18nContext";
+import { useConfirm } from "../components/ConfirmDialog";
 
 const ITEMS = [
   { to: "/settings/account", labelKey: "settings.account", descKey: "settings.accountDesc", icon: UserCircle },
@@ -18,6 +19,7 @@ const ITEMS = [
 
 export default function Settings() {
   const { t } = useT();
+  const { confirm, dialog } = useConfirm();
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
@@ -27,6 +29,8 @@ export default function Settings() {
   }, []);
 
   async function handleLogout() {
+    const ok = await confirm(t("settings.confirmLogout"), t("settings.logout"));
+    if (!ok) return;
     try {
       await logout();
     } finally {
@@ -83,6 +87,7 @@ export default function Settings() {
       <button onClick={handleLogout} className="w-full h-[50px] rounded-full text-[15px] font-semibold" style={{ border: "1px solid var(--color-neutral-800)", color: "var(--danger)" }}>
         {t("settings.logout")}
       </button>
+      {dialog}
     </div>
   );
 }

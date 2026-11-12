@@ -21,6 +21,8 @@ import { EmptyState } from "../components/FeedSection";
 import { useConfirm } from "../components/ConfirmDialog";
 import { ACTIVITY_ICON_KEYS, ACTIVITY_ICON_LIBRARY, getActivityIcon } from "../lib/activityIcons";
 import { useT } from "../i18n/I18nContext";
+import { NAME_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
+import { InlineFieldWarning } from "../components/Toast";
 
 // Navigating into a started activity's detail page is a real route change,
 // so this page unmounts — without this, coming back from it always lands
@@ -107,6 +109,7 @@ function ActivityFormCard({
 }) {
   const { t } = useT();
   const [photoBusy, setPhotoBusy] = useState(false);
+  const nameWarning = useCharLimitWarning(form.name, NAME_MAX_LENGTH);
 
   async function handleAddPhotos(files: FileList) {
     setPhotoBusy(true);
@@ -121,14 +124,19 @@ function ActivityFormCard({
   return (
     <div className="mx-4 rounded-[18px] p-3.5 flex flex-col gap-3 animate-gt-rise" style={{ background: "var(--color-surface)" }}>
       <div className="text-sm font-semibold">{form.id ? t("activities.editActivity") : t("activities.newActivity")}</div>
-      <input
-        autoFocus
-        value={form.name}
-        onChange={(e) => setForm({ ...form, name: e.target.value })}
-        placeholder={t("activities.activityName")}
-        className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
-        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-      />
+      <div className="relative">
+        <input
+          autoFocus
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          onKeyDown={nameWarning.onKeyDown}
+          maxLength={NAME_MAX_LENGTH}
+          placeholder={t("activities.activityName")}
+          className="w-full h-[46px] px-4 rounded-[14px] text-[15px] outline-none"
+          style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+        />
+        {nameWarning.warning && <InlineFieldWarning message={`${NAME_MAX_LENGTH} character limit`} onDone={nameWarning.dismiss} />}
+      </div>
       <div className="flex flex-col gap-1.5">
         <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
           {t("activities.icon")}

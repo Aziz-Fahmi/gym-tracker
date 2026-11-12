@@ -92,13 +92,15 @@ progressRouter.get("/last-best-set/:exerciseId", asyncHandler(async (req, res) =
 // ~L1117-1136). A session is a PR if its best estimated 1RM beats every
 // session before it chronologically (not just the previous one), matching
 // `x.pr = x.best > run + .01; if (x.pr) run = x.best`.
-progressRouter.get("/exercise-history/:exerciseId", asyncHandler(async (req, res) => {
-  const user = req.user!;
-
+// Shared by the self-service /exercise-history route below and admin.ts's
+// coaching-flow equivalent (GET /admin/users/:id/exercise-history/:exerciseId)
+// — same per-session history rows, just computed for whichever userId the
+// caller is allowed to ask about.
+export async function computeExerciseHistory(userId: string, exerciseId: string) {
   const entries = await prisma.workoutExerciseEntry.findMany({
     where: {
-      exerciseId: req.params.exerciseId,
-      session: { userId: user.id, status: "completed", deletedAt: null },
+      exerciseId,
+      session: { userId, status: "completed", deletedAt: null },
     },
     include: { sets: true, session: true },
     orderBy: { session: { date: "asc" } },
@@ -148,27 +150,26 @@ progressRouter.get("/exercise-history/:exerciseId", asyncHandler(async (req, res
     return { ...r, isPR };
   });
 
-  res.json(withPR);
+  return withPR;
+}
+
+progressRouter.get("/exercise-history/:exerciseId", asyncHandler(async (req, res) => {
+  const user = req.user!;
+  res.json(await computeExerciseHistory(user.id, req.params.exerciseId));
 }));
 
-// GET /api/progress/rep-maxes?exerciseIds=a,b,c — per-exercise PRs for the
-// Profile page's PR table: an estimated 1RM (Epley, best across all logged
-// sets) plus *actual* 3RM/5RM — the heaviest weight ever lifted for a set of
-// at least 3 (or 5) reps, not a formula estimate, since those numbers are
-// meant to be literally "what you can load for a triple/five" rather than a
-// theoretical single-rep max.
-progressRouter.get("/rep-maxes", asyncHandler(async (req, res) => {
-  const user = req.user!;
-  const idsParam = typeof req.query.exerciseIds === "string" ? req.query.exerciseIds : "";
-  const exerciseIds = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
-  if (!exerciseIds.length) return res.json([]);
+// Shared by the self-service /rep-maxes route below and admin.ts's
+// coaching-flow equivalent (GET /admin/users/:id/rep-maxes) — same PRs,
+// just computed for whichever userId the caller is allowed to ask about.
+export async function computeRepMaxes(userId: string, exerciseIds: string[]) {
+  if (!exerciseIds.length) return [];
 
   const sets = await prisma.setLog.findMany({
     where: {
       isWarmup: false,
       isDone: true, // a logged-but-not-completed attempt (e.g. a missed heavy single) shouldn't count as a PR
       weight: { gt: 0 },
-      entry: { exerciseId: { in: exerciseIds }, session: { userId: user.id, status: "completed", deletedAt: null } },
+      entry: { exerciseId: { in: exerciseIds }, session: { userId, status: "completed", deletedAt: null } },
     },
     include: { entry: true },
   });
@@ -180,7 +181,7 @@ progressRouter.get("/rep-maxes", asyncHandler(async (req, res) => {
     byExercise.set(s.entry.exerciseId, list);
   }
 
-  const result = exerciseIds.map((exerciseId) => {
+  return exerciseIds.map((exerciseId) => {
     const list = byExercise.get(exerciseId) ?? [];
     // A logged `reps: 0` row (e.g. a mis-tapped AMRAP, or a set edited down
     // to nothing) feeds Epley's formula as if it were a true single — the
@@ -206,8 +207,19 @@ progressRouter.get("/rep-maxes", asyncHandler(async (req, res) => {
       fiveRM,
     };
   });
+}
 
-  res.json(result);
+// GET /api/progress/rep-maxes?exerciseIds=a,b,c — per-exercise PRs for the
+// Profile page's PR table: an estimated 1RM (Epley, best across all logged
+// sets) plus *actual* 3RM/5RM — the heaviest weight ever lifted for a set of
+// at least 3 (or 5) reps, not a formula estimate, since those numbers are
+// meant to be literally "what you can load for a triple/five" rather than a
+// theoretical single-rep max.
+progressRouter.get("/rep-maxes", asyncHandler(async (req, res) => {
+  const user = req.user!;
+  const idsParam = typeof req.query.exerciseIds === "string" ? req.query.exerciseIds : "";
+  const exerciseIds = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
+  res.json(await computeRepMaxes(user.id, exerciseIds));
 }));
 
 // GET /api/progress/strength-growth?days=90 — per-exercise estimated-1RM

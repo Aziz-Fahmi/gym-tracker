@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, HeartStraight, Info, Lightning, Minus, Plus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
+import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, HeartStraight, Info, Lightning, Lock, Minus, Plus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { EntityImage } from "../components/EntityImage";
@@ -12,6 +12,7 @@ import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettin
 import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
 import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
 import { DAY_FOCUS, getPersistedDay, getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
+import { usePremiumStatus } from "../lib/premium";
 import { safeSetItem } from "../lib/safeStorage";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
@@ -68,6 +69,8 @@ export default function PowerSplitHub() {
   const prefill = (location.state as { prefillMaxes?: PrefillMaxes } | null)?.prefillMaxes ?? null;
   const prefillOverrides = (location.state as { prefillOverrides?: PsOverride[] } | null)?.prefillOverrides ?? null;
 
+  const { isPremium, premiumTrack, loading: premiumLoading } = usePremiumStatus();
+  const [isAdmin, setIsAdmin] = useState(false);
   const [blocks, setBlocks] = useState<PsBlockSummary[] | null>(null);
   const [history, setHistory] = useState<PsHistoryEntry[]>([]);
   const [openBlockDetail, setOpenBlockDetail] = useState<PsBlock | null>(null);
@@ -83,6 +86,9 @@ export default function PowerSplitHub() {
       .then(setBlocks)
       .catch(() => setBlocks([]));
     getPowerSplitHistory().then(setHistory).catch(() => {});
+    getUser()
+      .then((u) => setIsAdmin(u.isAdmin))
+      .catch(() => {});
     if (!localStorage.getItem(ONBOARDING_SEEN_KEY)) setOnboardingOpen(true);
   }, []);
 
@@ -149,13 +155,31 @@ export default function PowerSplitHub() {
         </button>
       </div>
 
-      {blocks === null && (
+      {premiumLoading ? (
         <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
           Loading…
         </p>
-      )}
+      ) : !isPremium || (!isAdmin && premiumTrack !== "powerlifting" && premiumTrack !== "both") ? (
+        <div className="flex flex-col items-center text-center gap-3 rounded-2xl p-6 mt-6" style={{ background: "var(--color-surface)" }}>
+          <span className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)", color: "var(--neon)" }}>
+            <Lock size={22} />
+          </span>
+          <span className="text-base font-semibold">Premium feature</span>
+          <span className="text-sm leading-snug" style={{ color: "var(--color-neutral-400)" }}>
+            {isPremium
+              ? "Your premium account is on the Bodybuilding track, not Powerlifting Split — ask me to switch it if that's what you want instead."
+              : "Upgrade to premium to generate your own powerlifting split."}
+          </span>
+        </div>
+      ) : (
+        <>
+          {blocks === null && (
+            <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
+              Loading…
+            </p>
+          )}
 
-      {blocks !== null && !showSetup && (
+          {blocks !== null && !showSetup && (
         <div className="flex flex-col gap-3">
           {openBlock && (
             <div
@@ -307,17 +331,19 @@ export default function PowerSplitHub() {
         </div>
       )}
 
-      {showSetup && (
-        <SetupForm
-          nextBlockNumber={(blocks?.length ?? 0) + 1}
-          prefill={prefill}
-          prefillOverrides={prefillOverrides}
-          onCancel={() => setShowSetup(false)}
-          onCreated={(id) => navigate(`/workout/power-split/${id}`)}
-        />
-      )}
+          {showSetup && (
+            <SetupForm
+              nextBlockNumber={(blocks?.length ?? 0) + 1}
+              prefill={prefill}
+              prefillOverrides={prefillOverrides}
+              onCancel={() => setShowSetup(false)}
+              onCreated={(id) => navigate(`/workout/power-split/${id}`)}
+            />
+          )}
 
-      {onboardingOpen && <OnboardingSheet onClose={closeOnboarding} />}
+          {onboardingOpen && <OnboardingSheet onClose={closeOnboarding} />}
+        </>
+      )}
     </div>
   );
 }

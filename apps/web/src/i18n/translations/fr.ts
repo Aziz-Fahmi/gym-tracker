@@ -45,6 +45,7 @@ const fr: Partial<TranslationDict> = {
     about: "À propos",
     aboutDesc: "Version et confidentialité",
     logout: "Déconnexion",
+    confirmLogout: "Se déconnecter de votre compte ?",
   },
   parameters: {
     title: "Paramètres",
