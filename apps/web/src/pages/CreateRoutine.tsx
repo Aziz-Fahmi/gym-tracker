@@ -1145,7 +1145,13 @@ export default function CreateRoutine() {
         <BackButton variant="plain" />
         <div className="relative flex items-center gap-1.5">
           <div className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-            {editId ? "Edit Split" : forUserId ? `Split for ${forUserName ?? "client"}` : "New Split"}
+            {editId
+              ? forUserId
+                ? `Edit ${forUserName ?? "client"}'s Bodybuilding split`
+                : "Edit Split"
+              : forUserId
+                ? `Bodybuilding split for ${forUserName ?? "client"}`
+                : "New Split"}
           </div>
           <button
             onClick={() => setShowInfo((v) => !v)}
