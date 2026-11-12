@@ -43,7 +43,7 @@ export default function BodybuildingWeeksPage() {
     >
       <Nav />
       <div className="flex items-center gap-2 pt-3">
-        <BackButton variant="plain" to={`/workout/bodybuilding${qs}`} />
+        <BackButton variant="plain" to={forUserId ? `/settings/admin/users/${forUserId}` : "/workout"} />
         <div className="flex-1 flex flex-col min-w-0">
           <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
             Bodybuilding

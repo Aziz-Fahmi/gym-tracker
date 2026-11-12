@@ -139,32 +139,45 @@ export default function BodybuildingWeekPage() {
           {activeDay && (
             <div className="flex flex-col gap-2.5">
               {(activeDay.exerciseSlots ?? []).map((slot) => (
-                <div key={slot.id} className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-surface)" }}>
+                <div key={slot.id} className="rounded-2xl p-3.5 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
                   <div className="flex items-center gap-2.5">
                     <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
                       <EntityImage name={slot.exercise?.name ?? "Exercise"} imageUrl={slot.exercise?.imageUrl} thumbPath={slot.exercise?.thumbPath} demoImageUrl={slot.exercise?.demoImageUrl} />
                     </span>
-                    <div className="flex-1 min-w-0 text-sm font-semibold truncate">{slot.exercise?.name ?? "Exercise"}</div>
+                    <div className="flex-1 min-w-0 text-[14px] font-semibold truncate">{slot.exercise?.name ?? "Exercise"}</div>
                   </div>
                   {slot.notes && (
-                    <p className="text-xs rounded-xl px-2.5 py-2" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+                    <p className="text-xs rounded-xl px-2.5 py-2" style={{ background: "var(--color-surface)", color: "var(--color-neutral-400)" }}>
                       {slot.notes}
                     </p>
                   )}
-                  <div className="flex flex-col gap-1 pl-1">
+                  <div className="flex items-center gap-2 px-2.5 text-[10px] font-semibold" style={{ color: "var(--color-neutral-600)" }}>
+                    <span className="w-14 shrink-0">{slot.exercise?.isTimed ? "Time" : "Reps"}</span>
+                    <span className="flex-1">Weight</span>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
                     {(() => {
                       let workingNumber = 0;
                       return slot.sets.map((set) => {
                         if (!set.isWarmup) workingNumber++;
                         return (
-                          <div key={set.id} className="flex items-center gap-2 text-xs" style={{ color: "var(--color-neutral-400)" }}>
-                            <span className="w-4 text-center font-semibold" style={{ color: set.isWarmup ? "var(--color-accent)" : set.isDropset ? "var(--danger)" : "var(--color-neutral-500)" }}>
+                          <div
+                            key={set.id}
+                            className="flex items-center gap-2 rounded-xl px-2.5 py-2"
+                            style={{ background: set.isWarmup ? "transparent" : "var(--color-surface)" }}
+                          >
+                            <span
+                              className="text-xs w-14 shrink-0 whitespace-nowrap"
+                              style={{ color: set.isWarmup ? "var(--color-accent)" : set.isDropset ? "var(--danger)" : "var(--color-neutral-500)" }}
+                            >
                               {set.isWarmup ? "W" : set.isDropset ? "D" : workingNumber}
                             </span>
-                            <span>
+                            <span className="flex-1 text-sm font-semibold whitespace-nowrap">
                               {slot.exercise?.isTimed ? formatSeconds(set.targetReps ?? 0) : `${set.targetReps ?? "-"} reps`}
-                              {set.fixedWeight != null ? ` · ${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : ""}
-                              {set.isAmrap ? " · AMRAP" : ""}
+                              {set.isAmrap ? " (AMRAP)" : ""}
+                            </span>
+                            <span className="text-xs whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
+                              {set.fixedWeight != null ? `${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : "-"}
                             </span>
                           </div>
                         );

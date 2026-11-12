@@ -41,6 +41,16 @@ export default function BodybuildingHub() {
   const loading = isReadOnly ? planLoading : premiumLoading || selfCheckLoading;
   const gated = !isReadOnly && (!isPremium || (!isAdmin && premiumTrack !== "bodybuilding" && premiumTrack !== "both"));
 
+  // A block plan has its own Weeks list (same role as Power Split's) — this
+  // Hub screen would just be a redundant extra tap in front of it, so skip
+  // straight there. Flat plans (blockWeeks == null) have no weeks to list,
+  // so they stay on this screen.
+  useEffect(() => {
+    if (!loading && !gated && program?.blockWeeks != null) {
+      navigate(`/workout/bodybuilding/weeks${qs}`, { replace: true, ...navState });
+    }
+  }, [loading, gated, program?.blockWeeks, qs]);
+
   const days = program?.weeks[0]?.days ?? [];
   const blockWeek =
     program?.blockWeeks != null && program.blockStartedAt

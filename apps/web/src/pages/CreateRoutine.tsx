@@ -479,6 +479,7 @@ export default function CreateRoutine() {
   const [replacingExercise, setReplacingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
   const [movingExercise, setMovingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
   const [editingRestFor, setEditingRestFor] = useState<{ dayIndex: number; exIndex: number } | null>(null);
+  const [editingActivityTimeFor, setEditingActivityTimeFor] = useState<{ dayIndex: number; aIndex: number } | null>(null);
   // Which exercise's notes box is showing the "character limit reached"
   // nudge, keyed by "dayIndex-exIndex" since several of these boxes exist at
   // once across the routine.
@@ -1538,27 +1539,13 @@ export default function CreateRoutine() {
                   <div key={a.activity.id} className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl" style={{ background: "var(--color-neutral-900)" }}>
                     <Icon size={16} style={{ color: "var(--color-accent)" }} />
                     <span className="flex-1 text-sm font-medium">{a.activity.name}</span>
-                    <div className="flex items-center h-8 rounded-lg" style={{ background: "var(--color-neutral-800)" }}>
-                      <button
-                        onClick={() => updateActivityTargetTime(activeDayIndex, aIndex, Math.max(0, (a.targetDurationSec ?? 0) - 300))}
-                        aria-label="Less target time"
-                        className="w-6 h-full flex items-center justify-center"
-                        style={{ color: "var(--color-neutral-400)" }}
-                      >
-                        <Minus size={11} />
-                      </button>
-                      <span className="w-12 text-center text-xs font-semibold">
-                        {a.targetDurationSec ? `${Math.round(a.targetDurationSec / 60)} min` : "—"}
-                      </span>
-                      <button
-                        onClick={() => updateActivityTargetTime(activeDayIndex, aIndex, (a.targetDurationSec ?? 0) + 300)}
-                        aria-label="More target time"
-                        className="w-6 h-full flex items-center justify-center"
-                        style={{ color: "var(--color-neutral-400)" }}
-                      >
-                        <Plus size={11} />
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => setEditingActivityTimeFor({ dayIndex: activeDayIndex, aIndex })}
+                      className="h-8 px-3 rounded-lg text-xs font-semibold shrink-0"
+                      style={{ background: "var(--color-neutral-800)", color: a.targetDurationSec ? "var(--color-text)" : "var(--color-neutral-500)" }}
+                    >
+                      {a.targetDurationSec ? `${Math.round(a.targetDurationSec / 60)} min` : "Set time"}
+                    </button>
                     <button onClick={() => removeActivityFromDay(activeDayIndex, aIndex)} className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
                       ×
                     </button>
@@ -1628,6 +1615,29 @@ export default function CreateRoutine() {
               thresholdId="rest-time"
               onDone={(v) => handleSaveRest(exercise.id, v)}
               onCancel={() => setEditingRestFor(null)}
+            />
+          );
+        })()}
+
+      {editingActivityTimeFor &&
+        (() => {
+          const activity = days[editingActivityTimeFor.dayIndex]?.activities[editingActivityTimeFor.aIndex];
+          if (!activity) return null;
+          return (
+            <NumberWheelPicker
+              title={`Target time — ${activity.activity.name}`}
+              unitLabel="min"
+              min={0}
+              max={120}
+              step={1}
+              major={5}
+              initialValue={activity.targetDurationSec ? Math.round(activity.targetDurationSec / 60) : 10}
+              thresholdId="activity-target-time"
+              onDone={(v) => {
+                updateActivityTargetTime(editingActivityTimeFor.dayIndex, editingActivityTimeFor.aIndex, v > 0 ? v * 60 : null);
+                setEditingActivityTimeFor(null);
+              }}
+              onCancel={() => setEditingActivityTimeFor(null)}
             />
           );
         })()}
