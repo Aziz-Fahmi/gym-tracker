@@ -540,6 +540,17 @@ export default function CreateRoutine() {
     setDraggingExIndex(null);
   }, [activeDayIndex]);
 
+  // `restoredAddingExercise` is only meant to steer this one mount (which day
+  // to land back on) — clear it right away so backing out of the picker
+  // without picking anything doesn't leave it sitting in sessionStorage,
+  // which would make every future visit to this edit page wrongly think
+  // it's mid-round-trip and skip the real server fetch (see the save-draft
+  // effect above).
+  useEffect(() => {
+    if (restoredAddingExercise) clearDraft(addingExerciseDraftKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Picks up exercises handed back by the dedicated picker route
   // (/workout/library/pick), the same system the live workout uses — see the
   // "Add exercises" button below, which navigates there instead of opening
@@ -559,10 +570,16 @@ export default function CreateRoutine() {
 
   // Survives a hard refresh (new-routine flow) or the exercise-picker round
   // trip (edit flow, gated at restore time above) — see restoredRoutine.
+  // Skipped while the server fetch is still in flight (edit flow) — saving
+  // here before it resolves would snapshot the still-blank placeholder
+  // state, and a later round trip would then restore THAT instead of the
+  // real split (what happened to BOK's split: "Add exercises" tapped before
+  // the fetch finished wrote a blank draft that every reload kept restoring).
   useEffect(() => {
+    if (loading) return;
     saveDraft(routineDraftKey, { name, description, days, blockWeeks });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routineDraftKey, name, description, days, blockWeeks]);
+  }, [routineDraftKey, name, description, days, blockWeeks, loading]);
 
   // Coaching flow only — whenever the set of exercises actually used in the
   // split changes, (re-)fetch the client's PRs for exactly those exercises,
