@@ -50,6 +50,15 @@ export default function ExercisePickerPage() {
 
   const restoredDraft = loadDraft<Draft>(DRAFT_KEY);
   const [exercises, setExercises] = useState<Exercise[]>([]);
+  // Every exercise object ever seen across searches, keyed by id — `exercises`
+  // itself gets REPLACED by each new search (so a previous query's results
+  // are gone from it), but a selection made under one search term needs to
+  // still resolve when `handleAdd`/`pickOne` fire after the user has since
+  // searched for something else. Without this, selecting across more than
+  // one search term silently dropped the earlier picks: `selectedIds` still
+  // had them, but `exercises.filter(e => selectedIds.includes(e.id))` could
+  // no longer find their full Exercise objects in the now-different list.
+  const knownExercisesRef = useRef(new Map<string, Exercise>());
   const [query, setQuery] = useState(restoredDraft?.query ?? "");
   const [selectedIds, setSelectedIds] = useState<string[]>(restoredDraft?.selectedIds ?? []);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +112,10 @@ export default function ExercisePickerPage() {
 
   useEffect(() => {
     getExercises({ search: query || undefined })
-      .then(setExercises)
+      .then((result) => {
+        setExercises(result);
+        for (const ex of result) knownExercisesRef.current.set(ex.id, ex);
+      })
       .catch((e) => setError(e.message));
   }, [query]);
 
@@ -157,8 +169,11 @@ export default function ExercisePickerPage() {
     clearDraft(DRAFT_KEY);
     // Full objects, not just ids — so a consumer like ActiveSession can add
     // them straight away without a second getExercises() round trip just to
-    // resolve what was already sitting right here.
-    const pickedExercises = exercises.filter((e) => selectedIds.includes(e.id));
+    // resolve what was already sitting right here. Resolved from the
+    // accumulated map (not the current `exercises` list) so picks made under
+    // an earlier search term aren't lost once the list has moved on — see
+    // knownExercisesRef's own comment.
+    const pickedExercises = selectedIds.map((id) => knownExercisesRef.current.get(id)).filter((e): e is Exercise => !!e);
     navigate(returnTo, { replace: true, state: { pickedExerciseIds: selectedIds, pickedExercises, meta } });
   }
 

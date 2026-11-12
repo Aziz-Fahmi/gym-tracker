@@ -3,6 +3,7 @@ import { Barbell, FileText } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { ProgramDetail } from "../api";
+import { formatSeconds } from "../lib/sets";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
@@ -33,8 +34,13 @@ export default function BodybuildingSheetPage() {
       <Nav />
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" to={`/workout/bodybuilding/week/${weekNumber}${qs}`} />
-        <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          {program?.blockWeeks != null ? `Week ${weekNumber}` : program?.name ?? "Plan"}
+        <div className="flex-1 flex flex-col min-w-0">
+          <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
+            Bodybuilding
+          </span>
+          <span className="text-xl font-semibold truncate" style={{ fontFamily: "var(--font-display)" }}>
+            {program?.blockWeeks != null ? `Week ${weekNumber}` : program?.name ?? "Plan"}
+          </span>
         </div>
       </div>
 
@@ -98,13 +104,19 @@ function DayTable({
       <div className="px-3.5 py-2.5 text-sm font-semibold" style={{ background: "var(--color-neutral-900)" }}>
         {label}
       </div>
-      <table className="w-full text-xs">
+      <table className="w-full text-xs" style={{ tableLayout: "fixed" }}>
+        <colgroup>
+          <col style={{ width: "40%" }} />
+          <col style={{ width: "18%" }} />
+          <col style={{ width: "22%" }} />
+          <col style={{ width: "20%" }} />
+        </colgroup>
         <thead>
           <tr style={{ color: "var(--color-neutral-500)" }}>
-            <th className="text-left font-medium px-3.5 py-2">Exercise</th>
-            <th className="text-center font-medium px-2 py-2">Set</th>
-            <th className="text-center font-medium px-2 py-2">Reps</th>
-            <th className="text-center font-medium px-2 py-2">Weight</th>
+            <th className="text-left font-medium px-2.5 py-2">Exercise</th>
+            <th className="text-center font-medium px-1 py-2">Set</th>
+            <th className="text-center font-medium px-1 py-2">Reps</th>
+            <th className="text-center font-medium px-1 py-2">Weight</th>
           </tr>
         </thead>
         <tbody>
@@ -115,18 +127,18 @@ function DayTable({
               return (
                 <tr key={set.id} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
                   {i === 0 ? (
-                    <td className="px-3.5 py-2 font-medium truncate max-w-[120px]" rowSpan={slot.sets.length}>
+                    <td className="px-2.5 py-2 font-medium leading-tight" style={{ wordBreak: "break-word" }} rowSpan={slot.sets.length}>
                       {slot.exercise?.name ?? "Exercise"}
                     </td>
                   ) : null}
-                  <td className="text-center px-2 py-2" style={{ color: set.isWarmup ? "var(--color-accent)" : set.isDropset ? "var(--danger)" : "var(--color-neutral-400)" }}>
+                  <td className="text-center px-1 py-2" style={{ color: set.isWarmup ? "var(--color-accent)" : set.isDropset ? "var(--danger)" : "var(--color-neutral-400)" }}>
                     {set.isWarmup ? "W" : set.isDropset ? "D" : workingNumber}
                   </td>
-                  <td className="text-center px-2 py-2">
-                    {set.targetReps ?? "-"}
+                  <td className="text-center px-1 py-2">
+                    {slot.exercise?.isTimed ? formatSeconds(set.targetReps ?? 0) : (set.targetReps ?? "-")}
                     {set.isAmrap ? " (AMRAP)" : ""}
                   </td>
-                  <td className="text-center px-2 py-2">{set.fixedWeight != null ? `${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : "-"}</td>
+                  <td className="text-center px-1 py-2">{set.fixedWeight != null ? `${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : "-"}</td>
                 </tr>
               );
             });

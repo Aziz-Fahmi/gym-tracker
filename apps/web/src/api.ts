@@ -166,6 +166,12 @@ export const unfavoriteExercise = (id: string) => request<void>(`/exercises/${id
 export const getExerciseRestDefaults = () => request<Record<string, number>>("/exercises/rest-defaults");
 export const setExerciseRestDefault = (exerciseId: string, seconds: number) =>
   request<{ exerciseId: string; seconds: number }>(`/exercises/${exerciseId}/rest-default`, { method: "PUT", body: JSON.stringify({ seconds }) });
+// Coaching flow — sets the CLIENT's rest default, not the admin's own.
+export const setAdminUserExerciseRestDefault = (userId: string, exerciseId: string, seconds: number) =>
+  request<{ exerciseId: string; seconds: number }>(`/admin/users/${userId}/exercises/${exerciseId}/rest-default`, {
+    method: "PUT",
+    body: JSON.stringify({ seconds }),
+  });
 
 // Admin-only "tag for cleanup review" toggle, set via the Exercise Library
 // page's multi-select mode — see schema.prisma's Exercise.markedForRemoval.

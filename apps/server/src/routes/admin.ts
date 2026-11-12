@@ -317,6 +317,27 @@ adminRouter.get(
   })
 );
 
+// PUT /api/admin/users/:id/exercises/:exerciseId/rest-default — the admin
+// side of PUT /exercises/:id/rest-default: lets a coach set a client's
+// remembered rest time for an exercise while building their split, since the
+// self-service route always scopes to the caller's own account and would
+// otherwise set the ADMIN's rest default, not the client's.
+adminRouter.put(
+  "/users/:id/exercises/:exerciseId/rest-default",
+  asyncHandler(async (req, res) => {
+    const { seconds } = req.body as { seconds?: number };
+    if (typeof seconds !== "number" || seconds <= 0) {
+      return res.status(400).json({ error: "seconds must be a positive number" });
+    }
+    await prisma.exerciseRestDefault.upsert({
+      where: { userId_exerciseId: { userId: req.params.id, exerciseId: req.params.exerciseId } },
+      create: { userId: req.params.id, exerciseId: req.params.exerciseId, seconds },
+      update: { seconds },
+    });
+    res.json({ exerciseId: req.params.exerciseId, seconds });
+  })
+);
+
 // GET /api/admin/users/:id/sessions?programId= — lets an admin view a
 // client's logged workouts for one coaching split (weeks-done counts, Block
 // Health completion) without impersonating them. Same shape as the

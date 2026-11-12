@@ -20,3 +20,15 @@ export function estimateRPE(weight: number, reps: number, e1rm: number): number 
   const rir = repsToFailure - reps;
   return Math.max(0, Math.min(10, Math.round((10 - rir) * 2) / 2));
 }
+
+// A timed exercise's "reps" field (DraftSet.targetReps / ProgramSet.targetReps)
+// holds a count of SECONDS, not reps — same convention ActiveSession uses for
+// a timed exercise's logged hold (see its own local formatElapsed). Used
+// anywhere a planned/target duration needs to read as "0:45" instead of a
+// bare rep count: the routine builder, and every Bodybuilding plan-display
+// page (Hub preview, Day view, Sheet view).
+export function formatSeconds(totalSeconds: number): string {
+  const m = Math.floor(totalSeconds / 60);
+  const s = Math.round(totalSeconds % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}

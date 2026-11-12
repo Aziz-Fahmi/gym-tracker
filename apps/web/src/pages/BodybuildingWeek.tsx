@@ -5,6 +5,8 @@ import { BackButton } from "../components/BackButton";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
 import { startBodybuildingDayWorkout } from "../lib/bodybuildingStart";
+import { formatSeconds } from "../lib/sets";
+import { getActivityIcon } from "../lib/activityIcons";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
@@ -65,8 +67,13 @@ export default function BodybuildingWeekPage() {
       <Nav />
       <div className="flex items-center gap-2 pt-3">
         <BackButton variant="plain" to={program?.blockWeeks != null ? `/workout/bodybuilding/weeks${qs}` : `/workout/bodybuilding${qs}`} />
-        <div className="flex-1 flex items-center gap-1.5 text-xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-          {program?.blockWeeks != null ? `Week ${weekNumber}` : program?.name ?? "Plan"}
+        <div className="flex-1 flex flex-col min-w-0">
+          <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
+            Bodybuilding
+          </span>
+          <span className="text-xl font-semibold truncate" style={{ fontFamily: "var(--font-display)" }}>
+            {program?.blockWeeks != null ? `Week ${weekNumber}` : program?.name ?? "Plan"}
+          </span>
         </div>
       </div>
 
@@ -139,6 +146,11 @@ export default function BodybuildingWeekPage() {
                     </span>
                     <div className="flex-1 min-w-0 text-sm font-semibold truncate">{slot.exercise?.name ?? "Exercise"}</div>
                   </div>
+                  {slot.notes && (
+                    <p className="text-xs rounded-xl px-2.5 py-2" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+                      {slot.notes}
+                    </p>
+                  )}
                   <div className="flex flex-col gap-1 pl-1">
                     {(() => {
                       let workingNumber = 0;
@@ -150,7 +162,8 @@ export default function BodybuildingWeekPage() {
                               {set.isWarmup ? "W" : set.isDropset ? "D" : workingNumber}
                             </span>
                             <span>
-                              {set.targetReps ?? "-"} reps{set.fixedWeight != null ? ` · ${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : ""}
+                              {slot.exercise?.isTimed ? formatSeconds(set.targetReps ?? 0) : `${set.targetReps ?? "-"} reps`}
+                              {set.fixedWeight != null ? ` · ${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : ""}
                               {set.isAmrap ? " · AMRAP" : ""}
                             </span>
                           </div>
@@ -160,6 +173,22 @@ export default function BodybuildingWeekPage() {
                   </div>
                 </div>
               ))}
+              {(activeDay.activities ?? []).map((a) => {
+                const Icon = getActivityIcon(a.activity);
+                return (
+                  <div key={a.id} className="rounded-2xl p-3 flex items-center gap-2.5" style={{ background: "var(--color-surface)" }}>
+                    <span className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center" style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)" }}>
+                      <Icon size={16} />
+                    </span>
+                    <span className="flex-1 text-sm font-semibold">{a.activity.name}</span>
+                    {a.targetDurationSec != null && (
+                      <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                        {Math.round(a.targetDurationSec / 60)} min
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 

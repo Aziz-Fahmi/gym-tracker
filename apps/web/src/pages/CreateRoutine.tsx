@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Minus, Plus, ArrowsClockwise, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info, X } from "@phosphor-icons/react";
+import { Minus, Plus, ArrowsClockwise, CalendarBlank, Clock, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import {
   ActivityDto,
@@ -12,6 +12,8 @@ import {
   getProgram,
   getPrograms,
   ProgramDetail,
+  setAdminUserExerciseRestDefault,
+  setExerciseRestDefault,
   setUserBodybuildingProgram,
   updateCustomProgram,
 } from "../api";
@@ -28,7 +30,7 @@ import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { ClearButton } from "../components/ClearButton";
 import { toDisplayWeight, toStoredWeight, useUserUnits, WeightUnit } from "../lib/units";
-import { estimateRPE, sortWarmupFirst } from "../lib/sets";
+import { estimateRPE, formatSeconds, sortWarmupFirst } from "../lib/sets";
 import { NumberWheelPicker } from "../components/NumberWheelPicker";
 import { isAtCharLimit, NAME_MAX_LENGTH, NOTES_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
 import { InlineFieldWarning } from "../components/Toast";
@@ -58,8 +60,11 @@ function resizeTextarea(el: HTMLTextAreaElement | null) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
-function blankDraftSet(): DraftSet {
-  return { targetReps: 8, fixedWeight: "", isWarmup: false, isDropset: false, isAmrap: false };
+// `targetReps` doubles as a seconds count for a timed exercise (Plank, etc.)
+// — see lib/sets.ts's formatSeconds — so a fresh set's default needs to be a
+// sane hold time, not a sane rep count.
+function blankDraftSet(isTimed?: boolean): DraftSet {
+  return { targetReps: isTimed ? 30 : 8, fixedWeight: "", isWarmup: false, isDropset: false, isAmrap: false };
 }
 
 // 1 warmup + 3 working sets — a newly-added exercise used to start at 3 plain
@@ -67,8 +72,8 @@ function blankDraftSet(): DraftSet {
 // every single exercise added. This is also the shape a coach wants when
 // leaving a split for a client: something sane to start from rather than
 // three blank sets they have to configure from zero.
-function defaultDraftSets(): DraftSet[] {
-  return [{ ...blankDraftSet(), isWarmup: true }, blankDraftSet(), blankDraftSet(), blankDraftSet()];
+function defaultDraftSets(isTimed?: boolean): DraftSet[] {
+  return [{ ...blankDraftSet(isTimed), isWarmup: true }, blankDraftSet(isTimed), blankDraftSet(isTimed), blankDraftSet(isTimed)];
 }
 
 // A planned cardio/activity slot for the day (e.g. "Cycling, 20 min") — tracked
@@ -76,6 +81,7 @@ function defaultDraftSets(): DraftSet[] {
 // mixes into the set-based structure above.
 interface DraftActivity {
   activity: ActivityDto;
+  targetDurationSec?: number | null;
 }
 
 interface DraftDay {
@@ -109,9 +115,9 @@ function programToDraft(program: ProgramDetail): { name: string; description: st
                     isAmrap: s.isAmrap,
                   }))
               )
-            : defaultDraftSets(),
+            : defaultDraftSets(slot.exercise?.isTimed),
       })),
-    activities: (d.activities ?? []).map((a) => ({ activity: a.activity })),
+    activities: (d.activities ?? []).map((a) => ({ activity: a.activity, targetDurationSec: a.targetDurationSec ?? null })),
   }));
   return { name: program.name, description: program.description ?? "", days, blockWeeks: program.blockWeeks ?? null };
 }
@@ -120,11 +126,14 @@ function programToDraft(program: ProgramDetail): { name: string; description: st
 // routine day — deliberately simpler than ExercisePicker's multi-select
 // library browser since a routine only ever needs a handful of cardio slots,
 // each with its own target time entered right where it's picked.
-function ActivityPickerForDay({ onAdd, onCancel }: { onAdd: (activity: ActivityDto) => void; onCancel: () => void }) {
+function ActivityPickerForDay({ onAdd, onCancel }: { onAdd: (activity: ActivityDto, targetDurationSec: number | null) => void; onCancel: () => void }) {
   const [activities, setActivities] = useState<ActivityDto[]>([]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<ActivityDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Optional goal time for this activity — minutes in the UI, converted to
+  // seconds (ProgramDayActivity.targetDurationSec) on add. 0 = no target.
+  const [targetMinutes, setTargetMinutes] = useState(0);
 
   useEffect(() => {
     getActivities(query || undefined)
@@ -171,11 +180,31 @@ function ActivityPickerForDay({ onAdd, onCancel }: { onAdd: (activity: ActivityD
           </p>
         )}
       </div>
+      {selected && (
+        <div className="flex items-center justify-between px-1">
+          <span className="text-sm" style={{ color: "var(--color-neutral-400)" }}>
+            Target time (optional)
+          </span>
+          <div className="flex items-center h-9 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+            <button onClick={() => setTargetMinutes((m) => Math.max(0, m - 5))} aria-label="Less time" className="w-8 h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+              <Minus size={13} />
+            </button>
+            <span className="w-14 text-center text-sm font-semibold">{targetMinutes > 0 ? `${targetMinutes} min` : "—"}</span>
+            <button onClick={() => setTargetMinutes((m) => m + 5)} aria-label="More time" className="w-8 h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+              <Plus size={13} />
+            </button>
+          </div>
+        </div>
+      )}
       <div className="flex gap-2">
         <button onClick={onCancel} className="flex-1 h-10 rounded-full text-sm" style={{ border: "1px solid var(--color-divider)" }}>
           Cancel
         </button>
-        <button onClick={() => selected && onAdd(selected)} disabled={!selected} className="btn-primary flex-1 h-10 text-sm">
+        <button
+          onClick={() => selected && onAdd(selected, targetMinutes > 0 ? targetMinutes * 60 : null)}
+          disabled={!selected}
+          className="btn-primary flex-1 h-10 text-sm"
+        >
           Add activity
         </button>
       </div>
@@ -199,6 +228,7 @@ function RoutineSetRow({
   deletable,
   onDragPointerDown,
   rpe,
+  isTimed,
 }: {
   // Position among this exercise's non-warmup sets (1-based) — warmups
   // never occupy "set 1"; the first real working set is always "1"
@@ -215,14 +245,17 @@ function RoutineSetRow({
   // client, from their own e1RM for this exercise — null when there's no
   // target user, no logged history for it yet, or no weight entered.
   rpe: number | null;
+  // Hold-for-time move (Plank, etc.) — `targetReps` holds SECONDS instead of
+  // a rep count, see lib/sets.ts's formatSeconds.
+  isTimed?: boolean;
 }) {
-  const repsStep = 1;
+  const repsStep = isTimed ? 5 : 1;
   const isDumbbell = equipment?.toLowerCase() === "dumbbell";
   const weightStep = weightUnit === "kg" ? (isDumbbell ? 1 : 1.25) : 5;
   // Same reasoning as SetRow.tsx's repsMax — resistance-loaded equipment
   // tops out well under 50 reps a set, bodyweight/band/other can run higher.
   const LOW_MAX_REPS_EQUIPMENT = new Set(["dumbbell", "barbell", "machine", "cable", "kettlebell"]);
-  const repsMax = LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? 30 : 100;
+  const repsMax = isTimed ? 600 : LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? 30 : 100;
   const displayWeight = set.fixedWeight ? toDisplayWeight(Number(set.fixedWeight), weightUnit) : null;
   const [wheelField, setWheelField] = useState<"weight" | "reps" | null>(null);
   const [typeSheetOpen, setTypeSheetOpen] = useState(false);
@@ -316,10 +349,10 @@ function RoutineSetRow({
               className="flex-1 min-w-0 flex flex-col items-center"
             >
               <span className="w-full text-center text-[17px] font-semibold truncate" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
-                {set.targetReps}
+                {isTimed ? formatSeconds(set.targetReps) : set.targetReps}
               </span>
               <span className="text-[9px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-600)" }}>
-                reps
+                {isTimed ? "time" : "reps"}
               </span>
             </button>
             <button onClick={() => onChange({ targetReps: set.targetReps + repsStep })} aria-label="More reps" className="w-7 h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
@@ -365,12 +398,13 @@ function RoutineSetRow({
       )}
       {wheelField === "reps" && (
         <NumberWheelPicker
-          title="Target reps"
+          title={isTimed ? "Target hold time" : "Target reps"}
+          unitLabel={isTimed ? "sec" : undefined}
           min={0}
           max={repsMax}
-          thresholdId={LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? "reps-low" : "reps-high"}
-          step={1}
-          major={5}
+          thresholdId={isTimed ? "reps-timed" : LOW_MAX_REPS_EQUIPMENT.has(equipment?.toLowerCase() ?? "") ? "reps-low" : "reps-high"}
+          step={isTimed ? 5 : 1}
+          major={isTimed ? 60 : 5}
           initialValue={set.targetReps}
           onDone={(v) => {
             onChange({ targetReps: v });
@@ -443,6 +477,8 @@ export default function CreateRoutine() {
   const [days, setDays] = useState<DraftDay[]>(restoredRoutine?.days ?? [{ label: "Day 1", exercises: [], activities: [] }]);
   const [activeDayIndex, setActiveDayIndex] = useState(restoredAddingExercise?.dayIndex ?? 0);
   const [replacingExercise, setReplacingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
+  const [movingExercise, setMovingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
+  const [editingRestFor, setEditingRestFor] = useState<{ dayIndex: number; exIndex: number } | null>(null);
   // Which exercise's notes box is showing the "character limit reached"
   // nudge, keyed by "dayIndex-exIndex" since several of these boxes exist at
   // once across the routine.
@@ -614,21 +650,31 @@ export default function CreateRoutine() {
         const existingIds = new Set(d.exercises.map((ex) => ex.exercise.id));
         const additions = exercises
           .filter((ex) => !existingIds.has(ex.id))
-          .map((exercise) => ({ exercise, sets: defaultDraftSets(), notes: "" }));
+          .map((exercise) => ({ exercise, sets: defaultDraftSets(exercise.isTimed), notes: "" }));
         return { ...d, exercises: [...d.exercises, ...additions] };
       })
     );
   }
 
-  function addActivityToDay(activity: ActivityDto) {
+  function addActivityToDay(activity: ActivityDto, targetDurationSec: number | null) {
     setDays((prev) =>
       prev.map((d, i) => {
         if (i !== activeDayIndex) return d;
         if (d.activities.some((a) => a.activity.id === activity.id)) return d;
-        return { ...d, activities: [...d.activities, { activity }] };
+        return { ...d, activities: [...d.activities, { activity, targetDurationSec }] };
       })
     );
     setAddingActivity(false);
+  }
+
+  function updateActivityTargetTime(dayIndex: number, activityIndex: number, targetDurationSec: number | null) {
+    setDays((prev) =>
+      prev.map((d, i) =>
+        i === dayIndex
+          ? { ...d, activities: d.activities.map((a, j) => (j === activityIndex ? { ...a, targetDurationSec } : a)) }
+          : d
+      )
+    );
   }
 
   async function removeActivityFromDay(dayIndex: number, activityIndex: number) {
@@ -651,7 +697,7 @@ export default function CreateRoutine() {
               exercises: d.exercises.map((ex, j) => {
                 if (j !== exIndex) return ex;
                 const last = ex.sets[ex.sets.length - 1];
-                const newSet = last ? { ...last } : blankDraftSet();
+                const newSet = last ? { ...last } : blankDraftSet(ex.exercise.isTimed);
                 return { ...ex, sets: newSet.isWarmup ? sortWarmupFirst([...ex.sets, newSet]) : [...ex.sets, newSet] };
               }),
             }
@@ -715,7 +761,7 @@ export default function CreateRoutine() {
           ? {
               ...d,
               exercises: d.exercises.map((ex) =>
-                ex.sets[0]?.isWarmup ? ex : { ...ex, sets: [{ ...blankDraftSet(), isWarmup: true }, ...ex.sets] }
+                ex.sets[0]?.isWarmup ? ex : { ...ex, sets: [{ ...blankDraftSet(ex.exercise.isTimed), isWarmup: true }, ...ex.sets] }
               ),
             }
           : d
@@ -971,6 +1017,39 @@ export default function CreateRoutine() {
     window.addEventListener("pointercancel", onUp);
   }
 
+  // Moves an exercise slot (with all its sets/notes intact) from one day to
+  // another, instead of making the admin remove it and re-add it from
+  // scratch on the target day. Appended to the end of the target day's list,
+  // same spot a freshly "Add exercises"-ed one would land.
+  function moveExerciseToDay(fromDayIndex: number, exIndex: number, toDayIndex: number) {
+    setDays((prev) => {
+      const moving = prev[fromDayIndex]?.exercises[exIndex];
+      if (!moving) return prev;
+      return prev.map((d, i) => {
+        if (i === fromDayIndex) return { ...d, exercises: d.exercises.filter((_, j) => j !== exIndex) };
+        if (i === toDayIndex) return { ...d, exercises: [...d.exercises, moving] };
+        return d;
+      });
+    });
+    setMovingExercise(null);
+    setActiveDayIndex(toDayIndex);
+  }
+
+  // Rest time is an exercise-level default (ExerciseRestDefault), not part of
+  // the split's own data — same "last explicitly set wins everywhere this
+  // exercise appears" model live workouts already use. In the coaching flow
+  // this sets the CLIENT's default, not the admin's own.
+  async function handleSaveRest(exerciseId: string, seconds: number) {
+    try {
+      if (forUserId) await setAdminUserExerciseRestDefault(forUserId, exerciseId, seconds);
+      else await setExerciseRestDefault(exerciseId, seconds);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setEditingRestFor(null);
+    }
+  }
+
   async function removeExercise(dayIndex: number, exIndex: number) {
     const name = days[dayIndex]?.exercises[exIndex]?.exercise.name ?? "this exercise";
     const ok = await confirm(`Are you sure you want to remove ${name} from this day?`);
@@ -1028,6 +1107,7 @@ export default function CreateRoutine() {
           })),
           activities: d.activities.map((a) => ({
             activityId: a.activity.id,
+            targetDurationSec: a.targetDurationSec ?? undefined,
           })),
         })),
         blockWeeks: forUserId ? blockWeeks : null,
@@ -1305,6 +1385,11 @@ export default function CreateRoutine() {
                           label: "View in library",
                           icon: <MagnifyingGlass size={16} />,
                           onSelect: () => {
+                            // Reuses the "Add exercises" round-trip draft so
+                            // this return lands back on the same day instead
+                            // of resetting to Day 1 — see activeDayIndex's
+                            // own init above.
+                            saveDraft(addingExerciseDraftKey, { dayIndex: activeDayIndex });
                             saveReturnScroll();
                             // Coaching flow: the client's own history/chart,
                             // not the admin's — see ExerciseDetail's forUserId
@@ -1314,6 +1399,20 @@ export default function CreateRoutine() {
                               forUserId ? { state: { forUserName } } : undefined
                             );
                           },
+                        },
+                        ...(days.length > 1
+                          ? [
+                              {
+                                label: "Move to another day",
+                                icon: <CalendarBlank size={16} />,
+                                onSelect: () => setMovingExercise({ dayIndex: activeDayIndex, exIndex }),
+                              },
+                            ]
+                          : []),
+                        {
+                          label: "Set rest time",
+                          icon: <Clock size={16} />,
+                          onSelect: () => setEditingRestFor({ dayIndex: activeDayIndex, exIndex }),
                         },
                         {
                           label: "Remove exercise",
@@ -1391,6 +1490,7 @@ export default function CreateRoutine() {
                               onDelete={() => removeSetFromExercise(activeDayIndex, exIndex, setIndex)}
                               onDragPointerDown={(e) => handleSetDragPointerDown(exIndex, setIndex, e)}
                               rpe={rpe}
+                              isTimed={ex.exercise.isTimed}
                             />
                           </div>
                         );
@@ -1438,6 +1538,27 @@ export default function CreateRoutine() {
                   <div key={a.activity.id} className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl" style={{ background: "var(--color-neutral-900)" }}>
                     <Icon size={16} style={{ color: "var(--color-accent)" }} />
                     <span className="flex-1 text-sm font-medium">{a.activity.name}</span>
+                    <div className="flex items-center h-8 rounded-lg" style={{ background: "var(--color-neutral-800)" }}>
+                      <button
+                        onClick={() => updateActivityTargetTime(activeDayIndex, aIndex, Math.max(0, (a.targetDurationSec ?? 0) - 300))}
+                        aria-label="Less target time"
+                        className="w-6 h-full flex items-center justify-center"
+                        style={{ color: "var(--color-neutral-400)" }}
+                      >
+                        <Minus size={11} />
+                      </button>
+                      <span className="w-12 text-center text-xs font-semibold">
+                        {a.targetDurationSec ? `${Math.round(a.targetDurationSec / 60)} min` : "—"}
+                      </span>
+                      <button
+                        onClick={() => updateActivityTargetTime(activeDayIndex, aIndex, (a.targetDurationSec ?? 0) + 300)}
+                        aria-label="More target time"
+                        className="w-6 h-full flex items-center justify-center"
+                        style={{ color: "var(--color-neutral-400)" }}
+                      >
+                        <Plus size={11} />
+                      </button>
+                    </div>
                     <button onClick={() => removeActivityFromDay(activeDayIndex, aIndex)} className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
                       ×
                     </button>
@@ -1464,6 +1585,52 @@ export default function CreateRoutine() {
       {importOpen && forUserId && (
         <ImportSplitSheet forUserName={forUserName} forUserId={forUserId} onPick={handleImportPick} onClose={() => setImportOpen(false)} />
       )}
+
+      {movingExercise &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={() => setMovingExercise(null)}>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg mx-auto flex flex-col gap-1 p-2 pb-4 animate-gt-sheet"
+              style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0" }}
+            >
+              <div className="w-9 h-1 rounded-full mx-auto mt-1 mb-2" style={{ background: "var(--color-neutral-700)" }} />
+              <div className="text-sm font-semibold text-center pb-2">Move to which day?</div>
+              {days.map((d, i) =>
+                i === movingExercise.dayIndex ? null : (
+                  <button
+                    key={i}
+                    onClick={() => moveExerciseToDay(movingExercise.dayIndex, movingExercise.exIndex, i)}
+                    className="flex items-center gap-2.5 text-left px-3.5 py-3 rounded-2xl text-[15px]"
+                  >
+                    {d.label || `Day ${i + 1}`}
+                  </button>
+                )
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {editingRestFor &&
+        (() => {
+          const exercise = days[editingRestFor.dayIndex]?.exercises[editingRestFor.exIndex]?.exercise;
+          if (!exercise) return null;
+          return (
+            <NumberWheelPicker
+              title={`Rest time — ${exercise.name}`}
+              unitLabel="sec"
+              min={0}
+              max={600}
+              step={5}
+              major={60}
+              initialValue={90}
+              thresholdId="rest-time"
+              onDone={(v) => handleSaveRest(exercise.id, v)}
+              onCancel={() => setEditingRestFor(null)}
+            />
+          );
+        })()}
 
       {createPortal(
         <div className="fixed left-4 right-4 bottom-4 z-30 max-w-lg mx-auto">
