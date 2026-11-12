@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, Crown, Globe, Lock } from "@phosphor-icons/react";
+import { Barbell, Crown, Globe, Lock, Star } from "@phosphor-icons/react";
 import { AdminUserDto, getAdminUsers, getUser, setUserAdmin, UserDto } from "../api";
 import { BackButton } from "../components/BackButton";
 import { formatDateEU } from "../lib/dateFormat";
 import { useConfirm } from "../components/ConfirmDialog";
-import { useT } from "../i18n/I18nContext";
+import { TranslationKey, useT } from "../i18n/I18nContext";
 
 // Moved out of AccountSettings' inline "User directory" section — its own
 // page now, reached from the admin dashboard instead of a collapsible
@@ -27,6 +27,21 @@ export default function AdminUsers() {
       .then(setUsers)
       .catch((e) => setError((e as Error).message));
   }, []);
+
+  // Premium clients (the ones being actively coached) grouped first — most
+  // recently active one first within that group, since that's who's most
+  // likely to have new numbers worth checking in on. Everyone else keeps the
+  // original (join-date) order below them.
+  const { premiumUsers, otherUsers } = useMemo(() => {
+    const premium = (users ?? []).filter((u) => u.isPremium);
+    const other = (users ?? []).filter((u) => !u.isPremium);
+    premium.sort((a, b) => {
+      const at = a.lastWorkoutAt ? new Date(a.lastWorkoutAt).getTime() : 0;
+      const bt = b.lastWorkoutAt ? new Date(b.lastWorkoutAt).getTime() : 0;
+      return bt - at;
+    });
+    return { premiumUsers: premium, otherUsers: other };
+  }, [users]);
 
   async function handleToggleAdmin(target: AdminUserDto) {
     const next = !target.isAdmin;
@@ -70,62 +85,112 @@ export default function AdminUsers() {
         </p>
       )}
 
-      <div className="flex flex-col gap-2">
-        {users?.map((u) => {
-          const initial = (u.name || u.handle || u.email)[0]?.toUpperCase() ?? "?";
-          return (
-            <div
-              key={u.id}
-              onClick={() => navigate(`/settings/admin/users/${u.id}`)}
-              className="flex items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 cursor-pointer"
-              style={{ background: "var(--color-surface)" }}
-            >
-              {u.pictureUrl ? (
-                <img src={u.pictureUrl} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
-              ) : (
-                <span className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
-                  {initial}
-                </span>
-              )}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-semibold truncate">{u.name || u.handle || u.email}</span>
-                  {u.isAdmin && <Crown size={13} weight="fill" color="var(--neon)" />}
-                  {u.visibility === "public" ? <Globe size={12} color="var(--color-neutral-500)" /> : <Lock size={12} color="var(--color-neutral-500)" />}
-                </div>
-                <div className="text-[12px] truncate" style={{ color: "var(--color-neutral-500)" }}>
-                  {u.email}
-                  {u.handle && ` · @${u.handle}`}
-                </div>
-                <div className="flex items-center gap-2.5 mt-0.5 text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
-                  <span className="flex items-center gap-0.5">
-                    <Barbell size={11} weight="fill" /> {u.workoutCount}
-                  </span>
-                  <span>
-                    {u.followerCount} {t("account.followersShort")}
-                  </span>
-                  <span>{t("account.joinedOn").replace("{date}", formatDateEU(u.createdAt))}</span>
-                </div>
-              </div>
-              {me && u.id !== me.id && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleToggleAdmin(u);
-                  }}
-                  disabled={togglingId === u.id}
-                  aria-label={u.isAdmin ? t("account.revokeAdmin") : t("account.makeAdmin")}
-                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-                  style={{ background: "var(--color-neutral-900)" }}
-                >
-                  <Crown size={15} weight={u.isAdmin ? "fill" : "regular"} color={u.isAdmin ? "var(--neon)" : "var(--color-neutral-400)"} />
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {premiumUsers.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-semibold px-0.5 flex items-center gap-1.5" style={{ color: "var(--color-neutral-400)" }}>
+            <Star size={12} weight="fill" color="var(--neon)" />
+            Premium · {premiumUsers.length}
+          </span>
+          <div className="flex flex-col gap-2">
+            {premiumUsers.map((u) => (
+              <UserRow key={u.id} u={u} me={me} togglingId={togglingId} onOpen={() => navigate(`/settings/admin/users/${u.id}`)} onToggleAdmin={() => handleToggleAdmin(u)} t={t} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {otherUsers.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {premiumUsers.length > 0 && (
+            <span className="text-xs font-semibold px-0.5" style={{ color: "var(--color-neutral-400)" }}>
+              Everyone else · {otherUsers.length}
+            </span>
+          )}
+          <div className="flex flex-col gap-2">
+            {otherUsers.map((u) => (
+              <UserRow key={u.id} u={u} me={me} togglingId={togglingId} onOpen={() => navigate(`/settings/admin/users/${u.id}`)} onToggleAdmin={() => handleToggleAdmin(u)} t={t} />
+            ))}
+          </div>
+        </div>
+      )}
       {dialog}
+    </div>
+  );
+}
+
+const TRACK_LABEL: Record<string, string> = { bodybuilding: "Bodybuilding", powerlifting: "Powerlifting", both: "Both tracks" };
+
+function UserRow({
+  u,
+  me,
+  togglingId,
+  onOpen,
+  onToggleAdmin,
+  t,
+}: {
+  u: AdminUserDto;
+  me: UserDto | null;
+  togglingId: string | null;
+  onOpen: () => void;
+  onToggleAdmin: () => void;
+  t: (key: TranslationKey) => string;
+}) {
+  const initial = (u.name || u.handle || u.email)[0]?.toUpperCase() ?? "?";
+  return (
+    <div
+      onClick={onOpen}
+      className="flex items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 cursor-pointer"
+      style={{ background: "var(--color-surface)" }}
+    >
+      {u.pictureUrl ? (
+        <img src={u.pictureUrl} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
+      ) : (
+        <span className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+          {initial}
+        </span>
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span className="text-sm font-semibold truncate">{u.name || u.handle || u.email}</span>
+          {u.isAdmin && <Crown size={13} weight="fill" color="var(--neon)" />}
+          {u.visibility === "public" ? <Globe size={12} color="var(--color-neutral-500)" /> : <Lock size={12} color="var(--color-neutral-500)" />}
+        </div>
+        <div className="text-[12px] truncate" style={{ color: "var(--color-neutral-500)" }}>
+          {u.email}
+          {u.handle && ` · @${u.handle}`}
+        </div>
+        <div className="flex items-center gap-2.5 mt-0.5 text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+          <span className="flex items-center gap-0.5">
+            <Barbell size={11} weight="fill" /> {u.workoutCount}
+          </span>
+          <span>
+            {u.followerCount} {t("account.followersShort")}
+          </span>
+          <span>{t("account.joinedOn").replace("{date}", formatDateEU(u.createdAt))}</span>
+        </div>
+        {u.isPremium && u.premiumTrack && (
+          <span
+            className="inline-block mt-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+            style={{ background: "color-mix(in oklab, var(--neon) 18%, transparent)", color: "var(--neon)" }}
+          >
+            {TRACK_LABEL[u.premiumTrack] ?? u.premiumTrack}
+          </span>
+        )}
+      </div>
+      {me && u.id !== me.id && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleAdmin();
+          }}
+          disabled={togglingId === u.id}
+          aria-label={u.isAdmin ? t("account.revokeAdmin") : t("account.makeAdmin")}
+          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: "var(--color-neutral-900)" }}
+        >
+          <Crown size={15} weight={u.isAdmin ? "fill" : "regular"} color={u.isAdmin ? "var(--neon)" : "var(--color-neutral-400)"} />
+        </button>
+      )}
     </div>
   );
 }

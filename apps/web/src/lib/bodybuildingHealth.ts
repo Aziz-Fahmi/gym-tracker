@@ -2,95 +2,180 @@ import { ProgramDetail, SessionDto } from "../api";
 
 export type BbHealthStatus = "green" | "yellow" | "red" | "unknown";
 
-export interface BbWeekPoint {
+// One prescribed set vs what actually got logged for it — same role as
+// Power Split's SetCompliance, just without %TM/RIR (Bodybuilding sets are
+// literal reps/weight) and keyed by day label instead of a fixed 1-4 day id.
+export interface BbSetCompliance {
   weekNumber: number;
-  topWeightKg: number | null; // heaviest non-warmup set logged that week, null = nothing logged
-  setsLogged: number;
+  dayLabel: string;
+  exerciseName: string;
+  isTimed: boolean;
+  plannedReps: number;
+  plannedWeightKg: number | null; // null = free-choice weight, nothing to compare against
+  loggedReps: number | null; // null = never logged at all
+  loggedWeightKg: number | null;
+  met: boolean;
+  // Links back to the exact session/exercise/set this row came from, so the
+  // UI can deep-link straight to it — null for a prescribed set that was
+  // never logged at all.
+  sessionId: string | null;
+  exerciseId: string | null;
+  setId: string | null;
+}
+
+export interface BbWeekDetail {
+  weekNumber: number;
+  anyLogged: boolean;
+  sets: BbSetCompliance[];
+}
+
+// The one number a coach actually tracks week to week — the heaviest set
+// logged that week (falls back to whatever was planned if nothing logged).
+export interface BbTopSetPoint {
+  weekNumber: number;
+  plannedWeightKg: number | null;
+  actualWeightKg: number | null;
+  actualReps: number | null;
+  met: boolean;
 }
 
 export interface BbExerciseHealth {
   exerciseId: string;
   exerciseName: string;
+  isTimed: boolean;
   status: BbHealthStatus;
-  completionRate: number | null; // null = too early to judge (grace period)
+  completionRate: number | null; // null = too early to judge (grace period) or nothing logged yet
   metSets: number;
-  totalSets: number; // expected sets so far, across elapsed weeks
-  weeks: BbWeekPoint[];
+  totalSets: number;
+  weeks: BbWeekDetail[];
+  topSets: BbTopSetPoint[];
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const GRACE_MS = 3 * 24 * 60 * 60 * 1000;
 
-// How many whole weeks have elapsed since this plan started — same math
-// BodybuildingHub uses for "Week X of N", just not clamped to blockWeeks
-// here (health looks at everything logged, even a flat/indefinite plan).
 function weeksElapsed(startIso: string): number {
   return Math.max(1, Math.floor((Date.now() - new Date(startIso).getTime()) / WEEK_MS) + 1);
 }
 
-// Coach-facing completion snapshot: for each exercise in the plan's
-// template, how many of the non-warmup sets it should have accumulated by
-// now (template sets/week × elapsed weeks, capped at blockWeeks when set)
-// were actually logged against this program. Deliberately coarse — unlike
-// Power Split's per-set weight/rep compliance (which has a single prescribed
-// weight to compare against), a Bodybuilding exercise can recur with several
-// different rep/weight targets across its sets, so "logged a real non-warmup
-// set that day" is treated as meeting one expected set rather than trying to
-// match exact targets.
+function weekNumberForDate(dateIso: string, startIso: string): number {
+  return Math.max(1, Math.floor((new Date(dateIso).getTime() - new Date(startIso).getTime()) / WEEK_MS) + 1);
+}
+
+interface SlotRef {
+  dayId: string;
+  dayLabel: string;
+  exerciseId: string;
+  exerciseName: string;
+  isTimed: boolean;
+  sets: Array<{ setNumber: number; targetReps: number | null; fixedWeight: number | null }>;
+}
+
+// Coach-facing weekly compliance, same role as Power Split's
+// computeAccessoryHealth: for every exercise in the plan's (single, repeated)
+// template, how many of its prescribed sets actually got logged — matched
+// week by week against the exact completed session for that program day
+// (session.programDayId), so each week's numbers are real set-by-set
+// comparisons rather than a coarse "logged something that day" guess.
 export function computeBodybuildingHealth(program: ProgramDetail, sessions: SessionDto[]): BbExerciseHealth[] {
   const days = program.weeks[0]?.days ?? [];
   const startIso = program.blockStartedAt ?? program.createdAt;
   let elapsed = weeksElapsed(startIso);
   if (program.blockWeeks != null) elapsed = Math.min(elapsed, program.blockWeeks);
 
-  const linkedSessions = sessions.filter((s) => s.programId === program.id);
+  const linkedSessions = sessions.filter((s) => s.programId === program.id && s.status === "completed");
+  const tooEarly = linkedSessions.length === 0 && Date.now() - new Date(startIso).getTime() < GRACE_MS;
 
-  type Acc = { exerciseName: string; setsPerWeek: number; logged: Array<{ weekNumber: number; weight: number }> };
-  const byExercise = new Map<string, Acc>();
-
+  const slotsByExercise = new Map<string, SlotRef[]>();
   for (const day of days) {
     for (const slot of day.exerciseSlots ?? []) {
       if (!slot.exercise) continue;
-      const nonWarmup = slot.sets.filter((s) => !s.isWarmup).length;
-      if (nonWarmup === 0) continue;
-      const acc = byExercise.get(slot.exercise.id) ?? { exerciseName: slot.exercise.name, setsPerWeek: 0, logged: [] };
-      acc.setsPerWeek += nonWarmup;
-      byExercise.set(slot.exercise.id, acc);
-    }
-  }
-
-  for (const session of linkedSessions) {
-    const weekNumber = Math.max(1, Math.floor((new Date(session.date).getTime() - new Date(startIso).getTime()) / WEEK_MS) + 1);
-    for (const entry of session.entries) {
-      const acc = byExercise.get(entry.exerciseId);
-      if (!acc) continue;
-      for (const set of entry.sets) {
-        if (set.isWarmup || !set.isDone) continue;
-        acc.logged.push({ weekNumber, weight: set.weight });
-      }
-    }
-  }
-
-  const tooEarly = linkedSessions.length === 0 && Date.now() - new Date(startIso).getTime() < GRACE_MS;
-
-  return Array.from(byExercise.entries()).map(([exerciseId, acc]) => {
-    const totalSets = acc.setsPerWeek * elapsed;
-    const metSets = Math.min(totalSets, acc.logged.length);
-    const completionRate = tooEarly || totalSets === 0 ? null : metSets / totalSets;
-
-    const weeks: BbWeekPoint[] = Array.from({ length: elapsed }, (_, i) => {
-      const weekNumber = i + 1;
-      const inWeek = acc.logged.filter((l) => l.weekNumber === weekNumber);
-      return {
-        weekNumber,
-        topWeightKg: inWeek.length ? Math.max(...inWeek.map((l) => l.weight)) : null,
-        setsLogged: inWeek.length,
+      const nonWarmup = slot.sets.filter((s) => !s.isWarmup).slice().sort((a, b) => a.setNumber - b.setNumber);
+      if (nonWarmup.length === 0) continue;
+      const ref: SlotRef = {
+        dayId: day.id,
+        dayLabel: day.label || `Day ${day.dayNumber}`,
+        exerciseId: slot.exercise.id,
+        exerciseName: slot.exercise.name,
+        isTimed: slot.exercise.isTimed,
+        sets: nonWarmup.map((s) => ({ setNumber: s.setNumber, targetReps: s.targetReps, fixedWeight: s.fixedWeight })),
       };
+      const list = slotsByExercise.get(slot.exercise.id) ?? [];
+      list.push(ref);
+      slotsByExercise.set(slot.exercise.id, list);
+    }
+  }
+
+  const sessionByDayWeek = new Map<string, SessionDto>();
+  for (const s of linkedSessions) {
+    if (!s.programDayId) continue;
+    sessionByDayWeek.set(`${s.programDayId}:${weekNumberForDate(s.date, startIso)}`, s);
+  }
+
+  const result: BbExerciseHealth[] = [];
+  for (const [exerciseId, refs] of slotsByExercise) {
+    const exerciseName = refs[0].exerciseName;
+    const isTimed = refs[0].isTimed;
+
+    const weeks: BbWeekDetail[] = Array.from({ length: elapsed }, (_, i) => {
+      const weekNumber = i + 1;
+      const sets: BbSetCompliance[] = [];
+      for (const ref of refs) {
+        const session = sessionByDayWeek.get(`${ref.dayId}:${weekNumber}`);
+        const entry = session?.entries.find((e) => e.exerciseId === exerciseId);
+        const loggedWorking = entry ? entry.sets.filter((s) => !s.isWarmup).slice().sort((a, b) => a.setNumber - b.setNumber) : [];
+        ref.sets.forEach((plannedSet, i2) => {
+          const logged = loggedWorking[i2];
+          const loggedReps = logged?.isDone ? logged.reps : null;
+          const plannedReps = plannedSet.targetReps ?? 0;
+          sets.push({
+            weekNumber,
+            dayLabel: ref.dayLabel,
+            exerciseName,
+            isTimed,
+            plannedReps,
+            plannedWeightKg: plannedSet.fixedWeight,
+            loggedReps,
+            loggedWeightKg: logged?.isDone ? logged.weight : null,
+            met: loggedReps != null && loggedReps >= plannedReps,
+            sessionId: logged && session ? session.id : null,
+            exerciseId: logged ? exerciseId : null,
+            setId: logged?.id ?? null,
+          });
+        });
+      }
+      return { weekNumber, anyLogged: sets.some((s) => s.loggedReps != null), sets };
     });
 
+    const loggedWeeks = weeks.filter((w) => w.anyLogged);
+    const allSets = loggedWeeks.flatMap((w) => w.sets);
+    const metSets = allSets.filter((s) => s.met).length;
+    const completionRate = tooEarly || allSets.length === 0 ? null : metSets / allSets.length;
     const status: BbHealthStatus =
       completionRate == null ? "unknown" : completionRate >= 0.8 ? "green" : completionRate >= 0.5 ? "yellow" : "red";
 
-    return { exerciseId, exerciseName: acc.exerciseName, status, completionRate, metSets, totalSets, weeks };
+    const topSets: BbTopSetPoint[] = weeks
+      .filter((w) => w.sets.length > 0)
+      .map((w) => {
+        const score = (s: BbSetCompliance) => s.loggedWeightKg ?? s.plannedWeightKg ?? -1;
+        const heaviest = w.sets.reduce((best, s) => (score(s) > score(best) ? s : best));
+        return {
+          weekNumber: w.weekNumber,
+          plannedWeightKg: heaviest.plannedWeightKg,
+          actualWeightKg: heaviest.loggedWeightKg,
+          actualReps: heaviest.loggedReps,
+          met: heaviest.met,
+        };
+      });
+
+    result.push({ exerciseId, exerciseName, isTimed, status, completionRate, metSets, totalSets: allSets.length, weeks, topSets });
+  }
+
+  // Exercises with something logged float to the front — same reasoning as
+  // Power Split's accessory list: early in a block, most exercises simply
+  // haven't been reached yet and shouldn't crowd out ones worth looking at.
+  return result.sort((a, b) => {
+    if ((a.totalSets > 0) !== (b.totalSets > 0)) return a.totalSets > 0 ? -1 : 1;
+    return a.exerciseName.localeCompare(b.exerciseName);
   });
 }

@@ -1334,6 +1334,7 @@ export interface AdminUserDto {
   visibility: "public" | "private";
   isAdmin: boolean;
   isPremium: boolean;
+  premiumTrack: string | null;
   createdAt: string;
   hasPassword: boolean;
   workoutCount: number;

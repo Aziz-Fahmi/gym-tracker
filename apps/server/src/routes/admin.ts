@@ -32,6 +32,7 @@ adminRouter.get(
         visibility: true,
         isAdmin: true,
         isPremium: true,
+        premiumTrack: true,
         createdAt: true,
         passwordHash: true,
         _count: {
@@ -100,6 +101,7 @@ adminRouter.get(
         visibility: u.visibility,
         isAdmin: u.isAdmin,
         isPremium: u.isPremium,
+        premiumTrack: u.premiumTrack,
         createdAt: u.createdAt,
         hasPassword: u.passwordHash != null,
         workoutCount: workoutCountById.get(u.id) ?? 0,
