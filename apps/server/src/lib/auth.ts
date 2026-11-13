@@ -5,13 +5,22 @@
 
 import crypto from "crypto";
 
-export const SESSION_COOKIE_NAME = "gym_session";
+// Suffixed per environment: dev and prod are reached through the same
+// Tailscale/Funnel hostname (just different ports), and cookies are never
+// port-scoped — without this, impersonating a client on prod (or just being
+// logged in at all) would also silently log you in as them on dev in the
+// same browser, since both would read/write the identical cookie name and
+// verify it with the identical SESSION_SECRET. Giving each environment its
+// own cookie name keeps their sessions fully independent, same as their
+// separate ports/DB/uploads.
+const ENV_SUFFIX = process.env.APP_ENV === "development" ? "_dev" : "";
+export const SESSION_COOKIE_NAME = `gym_session${ENV_SUFFIX}`;
 // Set alongside (never instead of) the main session cookie while an admin
 // is impersonating another account — holds the ADMIN's own still-valid
 // session token, so "Return to admin" just swaps the main cookie back
 // without a real re-login. See routes/admin.ts's /impersonate and
 // routes/auth.ts's /return-to-admin.
-export const IMPERSONATOR_COOKIE_NAME = "gym_impersonator";
+export const IMPERSONATOR_COOKIE_NAME = `gym_impersonator${ENV_SUFFIX}`;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days — personal device, avoid re-login constantly
 
 const SCRYPT_N = 16384;
