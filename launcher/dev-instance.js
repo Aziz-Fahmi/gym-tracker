@@ -103,6 +103,18 @@ async function start(onOutput) {
     process.stdout.write(text);
     onOutput?.(text);
   };
+
+  // A prior dev instance left running on these ports would otherwise keep
+  // answering requests with its OLD code while the new build's server
+  // silently fails to bind (EADDRINUSE) and dies — the caller sees a
+  // "successful" start (the port is open) but is actually still talking to
+  // the stale process. Always clear the ports first, same as prod's deploy.
+  const [backendUp, frontendUp] = await Promise.all([isPortOpen(SERVER_PORT), isPortOpen(WEB_PORT)]);
+  if (backendUp || frontendUp) {
+    log(`Stopping existing dev instance before rebuilding ...\n`);
+    await Promise.all([killPort(SERVER_PORT), killPort(WEB_PORT)]);
+  }
+
   log(`Building dev instance (separate from production's dist/) ...\n`);
   // Builds synchronously (waits for completion) so the app never starts
   // against a half-built dist-dev — unlike production's reduced-downtime

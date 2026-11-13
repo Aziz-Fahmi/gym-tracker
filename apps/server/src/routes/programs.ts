@@ -62,16 +62,15 @@ interface CustomDayInput {
   activities?: Array<{ activityId: string; targetDurationSec?: number | null }>;
 }
 
-// Creates one day (with its exercise slots and sets) under an existing week —
-// shared by routine creation/replacement and the "append a day" endpoint.
-async function createDay(weekId: string, dayNumber: number, day: CustomDayInput) {
-  const createdDay = await prisma.programDay.create({
-    data: { weekId, dayNumber, label: day.label },
-  });
-
+// Inserts a day's exercise slots/sets/activities under an already-existing
+// (empty) ProgramDay row — shared by creating a brand-new day and by
+// re-populating an existing one after its old content was cleared (see
+// updateDayContent below), so a day's content always gets built the same way
+// regardless of whether the ProgramDay row itself is new or being reused.
+async function populateDayContent(dayId: string, day: CustomDayInput) {
   for (const [slotIndex, ex] of day.exercises.entries()) {
     const slot = await prisma.programExerciseSlot.create({
-      data: { dayId: createdDay.id, orderIndex: slotIndex, exerciseId: ex.exerciseId, notes: ex.notes ?? null },
+      data: { dayId, orderIndex: slotIndex, exerciseId: ex.exerciseId, notes: ex.notes ?? null },
     });
 
     for (const [i, set] of ex.sets.entries()) {
@@ -95,11 +94,36 @@ async function createDay(weekId: string, dayNumber: number, day: CustomDayInput)
 
   for (const [i, act] of (day.activities ?? []).entries()) {
     await prisma.programDayActivity.create({
-      data: { dayId: createdDay.id, activityId: act.activityId, orderIndex: i, targetDurationSec: act.targetDurationSec ?? null },
+      data: { dayId, activityId: act.activityId, orderIndex: i, targetDurationSec: act.targetDurationSec ?? null },
     });
   }
+}
 
+// Creates one day (with its exercise slots and sets) under an existing week —
+// shared by routine creation/replacement and the "append a day" endpoint.
+async function createDay(weekId: string, dayNumber: number, day: CustomDayInput) {
+  const createdDay = await prisma.programDay.create({
+    data: { weekId, dayNumber, label: day.label },
+  });
+  await populateDayContent(createdDay.id, day);
   return createdDay;
+}
+
+// Replaces an existing day's exercises/sets/activities in place, keeping its
+// ProgramDay.id (and dayNumber/weekId) stable. This is what lets an already-
+// completed WorkoutSession.programDayId — a bare, un-related string, see
+// schema.prisma — stay valid after a coach edits the split: the day a client
+// already logged against keeps the same id even though its content changed,
+// instead of silently turning into an orphaned reference that makes the
+// logged session look "freeform" (see computeBodybuildingHealth /
+// computePowerSplitHealth, which match sessions to days by this id).
+async function updateDayContent(dayId: string, dayNumber: number, day: CustomDayInput) {
+  const slots = await prisma.programExerciseSlot.findMany({ where: { dayId }, select: { id: true } });
+  await prisma.programSet.deleteMany({ where: { slotId: { in: slots.map((s) => s.id) } } });
+  await prisma.programExerciseSlot.deleteMany({ where: { dayId } });
+  await prisma.programDayActivity.deleteMany({ where: { dayId } });
+  await populateDayContent(dayId, day);
+  await prisma.programDay.update({ where: { id: dayId }, data: { dayNumber, label: day.label } });
 }
 
 // Creates week 1 plus all its days/slots/sets for a custom routine — shared by
@@ -131,25 +155,6 @@ async function createWeek(programId: string, week: BlockWeekInput) {
   for (const [dayIndex, day] of week.days.entries()) {
     await createDay(createdWeek.id, dayIndex + 1, day);
   }
-}
-
-// Deletes every week/day/slot/set under a program, leaving the Program row itself intact.
-async function deleteProgramStructure(programId: string) {
-  const weeks = await prisma.programWeek.findMany({ where: { programId }, select: { id: true } });
-  const weekIds = weeks.map((w) => w.id);
-  const dayRows = await prisma.programDay.findMany({ where: { weekId: { in: weekIds } }, select: { id: true } });
-  const dayIds = dayRows.map((d) => d.id);
-  const slotRows = await prisma.programExerciseSlot.findMany({
-    where: { dayId: { in: dayIds } },
-    select: { id: true },
-  });
-  const slotIds = slotRows.map((s) => s.id);
-
-  await prisma.programSet.deleteMany({ where: { slotId: { in: slotIds } } });
-  await prisma.programExerciseSlot.deleteMany({ where: { dayId: { in: dayIds } } });
-  await prisma.programDayActivity.deleteMany({ where: { dayId: { in: dayIds } } });
-  await prisma.programDay.deleteMany({ where: { weekId: { in: weekIds } } });
-  await prisma.programWeek.deleteMany({ where: { programId } });
 }
 
 // GET /api/programs
@@ -360,12 +365,44 @@ programsRouter.put(
       return res.status(409).json({ error: `A routine named "${name.trim()}" already exists` });
     }
 
-    await deleteProgramStructure(req.params.id);
     await prisma.program.update({
       where: { id: req.params.id },
       data: { name: name.trim(), description: description ?? null, blockWeeks: blockWeeks ?? null },
     });
-    await createCustomWeek(req.params.id, days);
+
+    // Upsert week 1's days in place by dayNumber instead of deleting and
+    // recreating the whole structure — a full delete+recreate used to hand
+    // out fresh ids to every day, including ones the edit never touched,
+    // which silently orphaned any already-completed WorkoutSession pointing
+    // at the old day (see updateDayContent's comment for the full story).
+    let week = await prisma.programWeek.findFirst({ where: { programId: req.params.id, weekNumber: 1 } });
+    if (!week) {
+      week = await prisma.programWeek.create({ data: { programId: req.params.id, weekNumber: 1, isDeload: false, label: null } });
+    }
+    const existingDays = await prisma.programDay.findMany({ where: { weekId: week.id } });
+
+    for (const [i, day] of days.entries()) {
+      const dayNumber = i + 1;
+      const match = existingDays.find((d) => d.dayNumber === dayNumber);
+      if (match) {
+        await updateDayContent(match.id, dayNumber, day);
+      } else {
+        await createDay(week.id, dayNumber, day);
+      }
+    }
+
+    // Any existing day beyond the new day count was dropped by this edit —
+    // delete it (and its nested slots/sets/activities) same as a full
+    // structure wipe would have.
+    const removedDays = existingDays.filter((d) => d.dayNumber > days.length);
+    if (removedDays.length) {
+      const removedIds = removedDays.map((d) => d.id);
+      const removedSlots = await prisma.programExerciseSlot.findMany({ where: { dayId: { in: removedIds } }, select: { id: true } });
+      await prisma.programSet.deleteMany({ where: { slotId: { in: removedSlots.map((s) => s.id) } } });
+      await prisma.programExerciseSlot.deleteMany({ where: { dayId: { in: removedIds } } });
+      await prisma.programDayActivity.deleteMany({ where: { dayId: { in: removedIds } } });
+      await prisma.programDay.deleteMany({ where: { id: { in: removedIds } } });
+    }
 
     const full = await prisma.program.findUnique({
       where: { id: req.params.id },
