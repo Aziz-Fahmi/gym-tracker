@@ -1,0 +1,312 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Barbell, CaretRight, HeartStraight, Lightning, Lock, MagicWand } from "@phosphor-icons/react";
+import { BackButton } from "../components/BackButton";
+import { Nav } from "../components/Nav";
+import { SegmentBar } from "../components/SegmentBar";
+import { getProgram, getPowerSplitBlock, getUser, listPowerSplitBlocks, listSessions, ProgramDetail, PsBlock, PsBlockSummary, SessionDto } from "../api";
+import { computeBodybuildingHealth } from "../lib/bodybuildingHealth";
+import { usePremiumStatus } from "../lib/premium";
+import { DAY_FOCUS, getPersistedDay, getPersistedWeek } from "../lib/powerSplitDisplay";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const LIFT_FIELDS: { key: "squat" | "bench" | "deadlift" | "ohp"; abbr: string; half: keyof PsBlockSummary["maxes"] }[] = [
+  { key: "squat", abbr: "Sq", half: "squatHalf" },
+  { key: "bench", abbr: "Bn", half: "benchHalf" },
+  { key: "deadlift", abbr: "Dl", half: "deadliftHalf" },
+  { key: "ohp", abbr: "OH", half: "ohpHalf" },
+];
+
+// One screen, two track banners — reached from WorkoutHub's "Plan Builder"
+// card (every premium user now goes here first, including "both"-track
+// accounts who used to skip straight to two separate hub cards). Each
+// banner is one of three states: locked (this account's premiumTrack
+// doesn't cover it), empty (covered, but no plan built yet — a coach hasn't
+// gotten to it), or live (the same mini block-view card each Hub already
+// shows — Week X of Y, current day, Block Health), so this is really just
+// "see both at a glance" in front of the two real Hub screens, not a
+// replacement for them.
+export default function PlanBuilder() {
+  const navigate = useNavigate();
+  const hasFloatingBar = useActiveWorkoutBar();
+  const { isPremium, premiumTrack, loading: premiumLoading } = usePremiumStatus();
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [bbProgramId, setBbProgramId] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    getUser()
+      .then((u) => {
+        setIsAdmin(u.isAdmin);
+        setBbProgramId(u.bodybuildingProgramId);
+      })
+      .catch(() => setBbProgramId(null));
+  }, []);
+
+  const [psBlocks, setPsBlocks] = useState<PsBlockSummary[] | null>(null);
+  useEffect(() => {
+    listPowerSplitBlocks()
+      .then(setPsBlocks)
+      .catch(() => setPsBlocks([]));
+  }, []);
+  const psOpenBlock = psBlocks?.find((b) => !b.closedAt) ?? null;
+
+  const [psDetail, setPsDetail] = useState<PsBlock | null>(null);
+  useEffect(() => {
+    if (!psOpenBlock) {
+      setPsDetail(null);
+      return;
+    }
+    getPowerSplitBlock(psOpenBlock.id)
+      .then(setPsDetail)
+      .catch(() => {});
+  }, [psOpenBlock?.id]);
+
+  const psWeekInfo = useMemo(() => {
+    if (!psDetail) return null;
+    const persisted = getPersistedWeek(psDetail.id);
+    const idx = persisted != null ? psDetail.weeks.findIndex((w) => w.weekNumber === persisted) : -1;
+    const pos = idx === -1 ? 1 : idx + 1;
+    return { pos, total: psDetail.weeks.length };
+  }, [psDetail]);
+  const psCurrentDay = psDetail ? getPersistedDay(psDetail.id) ?? 1 : null;
+
+  const [bbProgram, setBbProgram] = useState<ProgramDetail | null>(null);
+  const [bbSessions, setBbSessions] = useState<SessionDto[]>([]);
+  useEffect(() => {
+    if (!bbProgramId) return;
+    Promise.all([getProgram(bbProgramId), listSessions({ programId: bbProgramId })])
+      .then(([p, s]) => {
+        setBbProgram(p);
+        setBbSessions(s);
+      })
+      .catch(() => {});
+  }, [bbProgramId]);
+
+  const bbDays = bbProgram?.weeks[0]?.days ?? [];
+  const bbBlockWeek =
+    bbProgram?.blockWeeks != null && bbProgram.blockStartedAt
+      ? Math.min(bbProgram.blockWeeks, Math.floor((Date.now() - new Date(bbProgram.blockStartedAt).getTime()) / WEEK_MS) + 1)
+      : null;
+  const bbStartIso = bbProgram?.blockStartedAt ?? bbProgram?.createdAt ?? null;
+  const bbDoneDayIdsThisWeek =
+    bbProgram && bbStartIso && bbBlockWeek != null
+      ? (() => {
+          const start = new Date(bbStartIso).getTime() + (bbBlockWeek - 1) * WEEK_MS;
+          const end = start + WEEK_MS;
+          return new Set(
+            bbSessions
+              .filter((s) => s.status === "completed" && s.programDayId && new Date(s.date).getTime() >= start && new Date(s.date).getTime() < end)
+              .map((s) => s.programDayId)
+          );
+        })()
+      : null;
+  const bbCurrentDay = bbDoneDayIdsThisWeek ? bbDays.find((d) => !bbDoneDayIdsThisWeek.has(d.id)) ?? bbDays[0] ?? null : null;
+
+  const bbWeeklyCompliance = useMemo((): number | null => {
+    if (!bbProgram) return null;
+    const health = computeBodybuildingHealth(bbProgram, bbSessions);
+    const maxWeeks = Math.max(0, ...health.map((h) => h.weeks.length));
+    let lastRate: number | null = null;
+    for (let i = 0; i < maxWeeks; i++) {
+      let met = 0;
+      let total = 0;
+      for (const h of health) {
+        const w = h.weeks[i];
+        if (!w) continue;
+        total += w.sets.length;
+        met += w.sets.filter((s) => s.met).length;
+      }
+      if (total > 0) lastRate = met / total;
+    }
+    return lastRate;
+  }, [bbProgram, bbSessions]);
+
+  const canPowerlifting = isAdmin || premiumTrack === "powerlifting" || premiumTrack === "both";
+  const canBodybuilding = isAdmin || premiumTrack === "bodybuilding" || premiumTrack === "both";
+
+  const loading = premiumLoading || bbProgramId === undefined || psBlocks === null;
+
+  return (
+    <div
+      className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-5 animate-gt-page`}
+      style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
+    >
+      <Nav />
+      <div className="flex items-center gap-3 pt-3">
+        <BackButton variant="plain" />
+        <div className="flex-1 text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
+          Plan Builder
+        </div>
+      </div>
+
+      {!isPremium && !isAdmin ? (
+        <TrackBanner icon={<MagicWand size={18} weight="duotone" />} tint="var(--neon)" title="Plan Builder" locked onOpen={() => {}}>
+          <p className="text-xs leading-snug px-3.5 pb-3.5" style={{ color: "var(--color-neutral-400)" }}>
+            Upgrade to premium to get a coached Powerlifting Split or Bodybuilding plan.
+          </p>
+        </TrackBanner>
+      ) : loading ? (
+        <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
+          Loading…
+        </p>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <TrackBanner
+            icon={<Lightning size={18} weight="duotone" />}
+            tint="var(--neon)"
+            title="Powerlifting Split"
+            locked={!canPowerlifting}
+            onOpen={() => navigate("/workout/power-split")}
+          >
+            {!canPowerlifting ? (
+              <LockedBody text="Your premium account is on the Bodybuilding track." />
+            ) : !psOpenBlock ? (
+              <EmptyBody text="No split started yet — tap to begin one." />
+            ) : (
+              <div className="flex flex-col gap-2.5 px-3.5 pb-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+                    Block {psOpenBlock.blockNumber}
+                    {psWeekInfo ? ` · Week ${psWeekInfo.pos} of ${psWeekInfo.total}` : ""}
+                  </span>
+                </div>
+                {psWeekInfo && <SegmentBar total={psWeekInfo.total} filled={psWeekInfo.pos} dimCurrent />}
+                {psCurrentDay != null && (
+                  <div className="flex items-center justify-between rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+                    <span className="text-xs font-semibold">Day {psCurrentDay} of 4</span>
+                    <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                      {DAY_FOCUS[psCurrentDay]}
+                    </span>
+                  </div>
+                )}
+                <div className="grid grid-cols-4 gap-1.5">
+                  {LIFT_FIELDS.map((l) => (
+                    <div key={l.key} className="flex flex-col items-center gap-0.5 rounded-xl py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+                      <span className="text-[10px] font-medium" style={{ color: "var(--color-neutral-500)" }}>
+                        {l.abbr}
+                      </span>
+                      <span className="text-[12px] font-semibold">{psOpenBlock.maxes[l.half] / 2}kg</span>
+                    </div>
+                  ))}
+                </div>
+                <HealthRow onClick={() => navigate(`/workout/power-split/${psOpenBlock.id}/health`)} />
+              </div>
+            )}
+          </TrackBanner>
+
+          <TrackBanner
+            icon={<Barbell size={18} weight="duotone" />}
+            tint="#a78bfa"
+            title="Bodybuilding"
+            locked={!canBodybuilding}
+            onOpen={() => navigate("/workout/bodybuilding")}
+          >
+            {!canBodybuilding ? (
+              <LockedBody text="Your premium account is on the Powerlifting track." />
+            ) : !bbProgram ? (
+              <EmptyBody text="I haven't built your plan yet — check back after we talk." />
+            ) : (
+              <div className="flex flex-col gap-2.5 px-3.5 pb-3.5">
+                <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+                  {bbProgram.name}
+                  {bbBlockWeek != null ? ` · Week ${bbBlockWeek} of ${bbProgram.blockWeeks}` : ""}
+                </span>
+                {bbBlockWeek != null && <SegmentBar total={bbProgram.blockWeeks as number} filled={bbBlockWeek} dimCurrent />}
+                {bbCurrentDay != null && (
+                  <div className="flex items-center justify-between rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+                    <span className="text-xs font-semibold">
+                      Day {bbCurrentDay.dayNumber} of {bbDays.length}
+                    </span>
+                    <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                      {bbWeeklyCompliance != null ? `${Math.round(bbWeeklyCompliance * 100)}% on target` : `${(bbCurrentDay.exerciseSlots ?? []).length} exercises`}
+                    </span>
+                  </div>
+                )}
+                <HealthRow onClick={() => navigate("/workout/bodybuilding/health")} />
+              </div>
+            )}
+          </TrackBanner>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TrackBanner({
+  icon,
+  tint,
+  title,
+  locked,
+  onOpen,
+  children,
+}: {
+  icon: React.ReactNode;
+  tint: string;
+  title: string;
+  locked: boolean;
+  onOpen: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="rounded-2xl overflow-hidden"
+      style={{
+        background: locked
+          ? "var(--color-neutral-900)"
+          : `linear-gradient(135deg, color-mix(in oklab, ${tint} 14%, var(--color-neutral-900)), var(--color-neutral-900))`,
+        opacity: locked ? 0.75 : 1,
+      }}
+    >
+      <button onClick={onOpen} disabled={locked} className="w-full flex items-center gap-3 p-3.5 text-left">
+        <span
+          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: locked ? "var(--color-neutral-800)" : `color-mix(in oklab, ${tint} 20%, transparent)`, color: locked ? "var(--color-neutral-500)" : tint }}
+        >
+          {locked ? <Lock size={16} /> : icon}
+        </span>
+        <span className="flex-1 text-sm font-semibold">{title}</span>
+        {!locked && <CaretRight size={14} color="var(--color-neutral-600)" />}
+      </button>
+      {children}
+    </div>
+  );
+}
+
+function HealthRow({ onClick }: { onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+      <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
+        <HeartStraight size={14} weight="fill" />
+      </span>
+      <span className="flex-1 text-xs font-semibold">Block Health</span>
+      <CaretRight size={13} color="var(--color-neutral-600)" />
+    </button>
+  );
+}
+
+function LockedBody({ text }: { text: string }) {
+  return (
+    <p className="text-xs leading-snug px-3.5 pb-3.5" style={{ color: "var(--color-neutral-500)" }}>
+      {text}
+    </p>
+  );
+}
+
+// The "nothing here yet" state — covered by premiumTrack, but no plan has
+// actually been built. A gently floating barbell instead of a flat line of
+// text, since this is the one place in the whole flow where "you have
+// nothing" is the entire message — it earns a little life.
+function EmptyBody({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col items-center text-center gap-2 px-3.5 pb-4 pt-1">
+      <span className="w-11 h-11 rounded-full flex items-center justify-center animate-gt-empty-float" style={{ background: "var(--color-neutral-850, var(--color-bg))", color: "var(--color-neutral-500)" }}>
+        <Barbell size={20} weight="duotone" />
+      </span>
+      <span className="text-xs leading-snug" style={{ color: "var(--color-neutral-500)" }}>
+        {text}
+      </span>
+    </div>
+  );
+}

@@ -374,6 +374,22 @@ input::-webkit-inner-spin-button {
   animation: gtBlobFloat 14s ease-in-out infinite alternate;
 }
 
+/* "Nothing here yet" empty states (see PlanBuilder.tsx) — a gentle bob +
+   tilt loop, distinct from the celebration bounce above: this one never
+   settles, since there's nothing to settle into. */
+@keyframes gtEmptyFloat {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(4deg);
+  }
+}
+.animate-gt-empty-float {
+  animation: gtEmptyFloat 2.6s ease-in-out infinite;
+}
+
 /* The post-finish "+N XP" counter and its level-progress fill — see
    XpGain.tsx. The bar fill is a plain width transition (not a keyframe) so
    the "from" width can be set per-instance in JS and still animate. */

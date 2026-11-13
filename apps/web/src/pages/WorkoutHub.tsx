@@ -61,42 +61,20 @@ export default function WorkoutHub() {
           delay="0s"
         />
 
-        {/* One program per premium account by default, gated by premiumTrack
-            (see its schema comment) — but a "both" track account gets two
-            separate cards instead of one combined "Plan Builder" card, same
-            as if each hub were its own standalone premium feature. */}
-        {isPremium && premiumTrack && premiumTrack !== "both" && (
+        {/* One card regardless of track — Plan Builder itself (PlanBuilder.tsx)
+            shows both the Powerlifting and Bodybuilding banners side by
+            side, each locked/empty/live depending on this account's
+            premiumTrack and whether a plan's actually been built yet. */}
+        {isPremium && (
           <NavCard
-            onClick={() => navigate(premiumTrack === "bodybuilding" ? "/workout/bodybuilding" : "/workout/power-split")}
+            onClick={() => navigate("/workout/plans")}
             icon={<MagicWand size={20} weight="bold" color="#0a0a0a" />}
             circle={<MagicWand size={30} weight="fill" color="var(--neon)" />}
             title={<span className="flex items-center gap-1.5">Plan Builder <PremiumBadge compact /></span>}
-            sub={premiumTrack === "bodybuilding" ? "Bodybuilding coaching" : "Powerlifting split"}
+            sub={premiumTrack === "both" ? "Powerlifting & Bodybuilding" : premiumTrack === "bodybuilding" ? "Bodybuilding coaching" : "Powerlifting split"}
             variant="premium"
             delay="0.04s"
           />
-        )}
-        {isPremium && premiumTrack === "both" && (
-          <>
-            <NavCard
-              onClick={() => navigate("/workout/power-split")}
-              icon={<MagicWand size={20} weight="bold" color="#0a0a0a" />}
-              circle={<MagicWand size={30} weight="fill" color="var(--neon)" />}
-              title={<span className="flex items-center gap-1.5">Powerlifting Split <PremiumBadge compact /></span>}
-              sub="Powerlifting split"
-              variant="premium"
-              delay="0.04s"
-            />
-            <NavCard
-              onClick={() => navigate("/workout/bodybuilding")}
-              icon={<MagicWand size={20} weight="bold" color="#0a0a0a" />}
-              circle={<MagicWand size={30} weight="fill" color="var(--neon)" />}
-              title={<span className="flex items-center gap-1.5">Bodybuilding <PremiumBadge compact /></span>}
-              sub="Bodybuilding coaching"
-              variant="premium"
-              delay="0.08s"
-            />
-          </>
         )}
 
         <NavCard
