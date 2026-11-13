@@ -65,7 +65,10 @@ export default function BodybuildingHub() {
           );
         })()
       : null;
-  const daysDoneThisWeek = doneDayIdsThisWeek ? days.filter((d) => doneDayIdsThisWeek.has(d.id)).length : null;
+  // The one "current day" row the card shows, same role as Power Split's
+  // "Day X of 4" — the first day this week not yet done, or Day 1 if the
+  // week is fresh or every day's already done.
+  const currentDay = doneDayIdsThisWeek ? days.find((d) => !doneDayIdsThisWeek.has(d.id)) ?? days[0] ?? null : null;
 
   // Weekly compliance trend across the whole plan — same signal Block
   // Health shows per exercise, rolled up into one line so it fits on this
@@ -159,20 +162,16 @@ export default function BodybuildingHub() {
 
             {blockWeek != null && <SegmentBar total={program.blockWeeks as number} filled={blockWeek} dimCurrent />}
 
-            {daysDoneThisWeek != null && days.length > 0 && (
+            {currentDay != null && (
               <div className="flex items-center justify-between rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
                 <span className="text-xs font-semibold">
-                  {daysDoneThisWeek}/{days.length} days done this week
+                  Day {currentDay.dayNumber} of {days.length}
                 </span>
-                <div className="flex gap-1">
-                  {days.map((d) => (
-                    <span
-                      key={d.id}
-                      className="w-4 h-1.5 rounded-full"
-                      style={{ background: doneDayIdsThisWeek?.has(d.id) ? "var(--neon)" : "var(--color-neutral-700)" }}
-                    />
-                  ))}
-                </div>
+                <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                  {currentDay.label && currentDay.label !== `Day ${currentDay.dayNumber}`
+                    ? currentDay.label
+                    : `${(currentDay.exerciseSlots ?? []).length} exercises`}
+                </span>
               </div>
             )}
 
@@ -191,16 +190,22 @@ export default function BodybuildingHub() {
             </button>
           </div>
 
-          <div className="flex flex-col gap-2 opacity-80">
-            {days.map((day) => (
-              <div key={day.id} className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between" style={{ background: "var(--color-surface)" }}>
-                <span className="text-sm font-medium">{day.label || `Day ${day.dayNumber}`}</span>
-                <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                  {(day.exerciseSlots ?? []).length} exercise{(day.exerciseSlots ?? []).length === 1 ? "" : "s"}
-                </span>
-              </div>
-            ))}
-          </div>
+          {/* Flat plans (no block length) have no Weeks list to open, so
+              their days stay listed here — block plans show only the
+              current-block card above, same as Power Split's Hub never
+              listing every day on its own screen. */}
+          {blockWeek == null && (
+            <div className="flex flex-col gap-2 opacity-80">
+              {days.map((day) => (
+                <div key={day.id} className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between" style={{ background: "var(--color-surface)" }}>
+                  <span className="text-sm font-medium">{day.label || `Day ${day.dayNumber}`}</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    {(day.exerciseSlots ?? []).length} exercise{(day.exerciseSlots ?? []).length === 1 ? "" : "s"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <EmptyState
