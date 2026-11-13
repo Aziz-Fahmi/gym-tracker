@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CaretRight, HeartStraight, Lock, UsersThree } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
@@ -6,9 +6,12 @@ import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
 import { getUser } from "../api";
 import { SegmentBar } from "../components/SegmentBar";
+import { computeBodybuildingHealth } from "../lib/bodybuildingHealth";
 import { usePremiumStatus } from "../lib/premium";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Entry point for the coached Bodybuilding section — reached from
 // WorkoutHub's Plan Builder sheet (self-service), or from AdminUserDetail's
@@ -17,16 +20,18 @@ import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
 // doesn't generate their own plan here, I build and attach one to them via
 // AdminUserDetail's "Create split"/"tap to edit" (CreateRoutine's forUserId
 // handling) and track their progress from here, the same relationship as an
-// in-person coach. This page is the summary card; Weeks/Day/Sheet/Health are
-// separate screens (same structure as Power Split's Hub/Weeks/Block/Sheet/
-// Health), reached from the buttons below.
+// in-person coach. This page is the summary card, same role as
+// PowerSplitHub's: shows the current block (week progress, days-done,
+// compliance trend) right here, tapping it is what goes to Weeks — it does
+// NOT auto-redirect there, same reasoning as Power Split never auto-jumping
+// into a block's Day view.
 export default function BodybuildingHub() {
   const navigate = useNavigate();
   const hasFloatingBar = useActiveWorkoutBar();
   const { isPremium, premiumTrack, loading: premiumLoading } = usePremiumStatus();
   const [isAdmin, setIsAdmin] = useState(false);
   const [selfCheckLoading, setSelfCheckLoading] = useState(true);
-  const { program, loading: planLoading, error, forUserId, forUserName, isReadOnly } = useBodybuildingPlan();
+  const { program, sessions, loading: planLoading, error, forUserId, forUserName, isReadOnly } = useBodybuildingPlan();
 
   useEffect(() => {
     getUser()
@@ -38,29 +43,51 @@ export default function BodybuildingHub() {
   const qs = forUserId ? `?forUserId=${forUserId}` : "";
   const navState = forUserName ? { state: { forUserName } } : undefined;
 
-  const dataLoading = isReadOnly ? planLoading : premiumLoading || selfCheckLoading;
+  const loading = isReadOnly ? planLoading : premiumLoading || selfCheckLoading;
   const gated = !isReadOnly && (!isPremium || (!isAdmin && premiumTrack !== "bodybuilding" && premiumTrack !== "both"));
-  const redirectingToWeeks = !dataLoading && !gated && program?.blockWeeks != null;
-  // Folded into `loading` so the Hub body never paints on the frame where we
-  // already know we're about to navigate away — only the redirect effect
-  // below, not this render, should be the thing that's visible.
-  const loading = dataLoading || redirectingToWeeks;
-
-  // A block plan has its own Weeks list (same role as Power Split's) — this
-  // Hub screen would just be a redundant extra tap in front of it, so skip
-  // straight there. Flat plans (blockWeeks == null) have no weeks to list,
-  // so they stay on this screen.
-  useEffect(() => {
-    if (redirectingToWeeks) {
-      navigate(`/workout/bodybuilding/weeks${qs}`, { replace: true, ...navState });
-    }
-  }, [redirectingToWeeks, qs]);
 
   const days = program?.weeks[0]?.days ?? [];
   const blockWeek =
     program?.blockWeeks != null && program.blockStartedAt
-      ? Math.min(program.blockWeeks, Math.floor((Date.now() - new Date(program.blockStartedAt).getTime()) / (7 * 24 * 60 * 60 * 1000)) + 1)
+      ? Math.min(program.blockWeeks, Math.floor((Date.now() - new Date(program.blockStartedAt).getTime()) / WEEK_MS) + 1)
       : null;
+
+  const startIso = program?.blockStartedAt ?? program?.createdAt ?? null;
+  const doneDayIdsThisWeek =
+    program && startIso && blockWeek != null
+      ? (() => {
+          const start = new Date(startIso).getTime() + (blockWeek - 1) * WEEK_MS;
+          const end = start + WEEK_MS;
+          return new Set(
+            sessions
+              .filter((s) => s.status === "completed" && s.programDayId && new Date(s.date).getTime() >= start && new Date(s.date).getTime() < end)
+              .map((s) => s.programDayId)
+          );
+        })()
+      : null;
+  const daysDoneThisWeek = doneDayIdsThisWeek ? days.filter((d) => doneDayIdsThisWeek.has(d.id)).length : null;
+
+  // Weekly compliance trend across the whole plan — same signal Block
+  // Health shows per exercise, rolled up into one line so it fits on this
+  // summary card without needing to open Block Health first.
+  const weeklyCompliance = useMemo(() => {
+    if (!program) return [];
+    const health = computeBodybuildingHealth(program, sessions);
+    const maxWeeks = Math.max(0, ...health.map((h) => h.weeks.length));
+    const points: { weekNumber: number; rate: number }[] = [];
+    for (let i = 0; i < maxWeeks; i++) {
+      let met = 0;
+      let total = 0;
+      for (const h of health) {
+        const w = h.weeks[i];
+        if (!w) continue;
+        total += w.sets.length;
+        met += w.sets.filter((s) => s.met).length;
+      }
+      if (total > 0) points.push({ weekNumber: i + 1, rate: met / total });
+    }
+    return points;
+  }, [program, sessions]);
 
   return (
     <div
@@ -116,42 +143,53 @@ export default function BodybuildingHub() {
             )}
           </div>
 
-          <button
-            onClick={() => navigate(`/workout/bodybuilding/health${qs}`, navState)}
-            className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left"
-            style={{ background: "var(--color-neutral-900)" }}
-          >
-            <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
-              <HeartStraight size={14} weight="fill" />
-            </span>
-            <span className="flex-1 text-xs font-semibold">Block Health</span>
-            <CaretRight size={13} color="var(--color-neutral-600)" />
-          </button>
-
-          <button
-            onClick={() =>
-              navigate(program.blockWeeks != null ? `/workout/bodybuilding/weeks${qs}` : `/workout/bodybuilding/week/1${qs}`, navState)
-            }
-            className="flex flex-col gap-2.5 p-3.5 rounded-2xl text-left"
+          <div
+            className="rounded-2xl p-3.5 flex flex-col gap-3"
             style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 14%, var(--color-neutral-900)), var(--color-neutral-900))" }}
           >
-            {blockWeek != null ? (
-              <>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-400)" }}>
-                    Week {blockWeek} of {program.blockWeeks}
-                  </span>
-                  <CaretRight size={14} color="var(--color-neutral-600)" />
+            <button
+              onClick={() =>
+                navigate(program.blockWeeks != null ? `/workout/bodybuilding/weeks${qs}` : `/workout/bodybuilding/week/1${qs}`, navState)
+              }
+              className="flex items-center justify-between text-left"
+            >
+              <span className="text-sm font-semibold">{blockWeek != null ? `Week ${blockWeek} of ${program.blockWeeks}` : "Open this week's plan"}</span>
+              <CaretRight size={14} color="var(--color-neutral-600)" />
+            </button>
+
+            {blockWeek != null && <SegmentBar total={program.blockWeeks as number} filled={blockWeek} dimCurrent />}
+
+            {daysDoneThisWeek != null && days.length > 0 && (
+              <div className="flex items-center justify-between rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+                <span className="text-xs font-semibold">
+                  {daysDoneThisWeek}/{days.length} days done this week
+                </span>
+                <div className="flex gap-1">
+                  {days.map((d) => (
+                    <span
+                      key={d.id}
+                      className="w-4 h-1.5 rounded-full"
+                      style={{ background: doneDayIdsThisWeek?.has(d.id) ? "var(--neon)" : "var(--color-neutral-700)" }}
+                    />
+                  ))}
                 </div>
-                <SegmentBar total={program.blockWeeks as number} filled={blockWeek} dimCurrent />
-              </>
-            ) : (
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold">Open this week's plan</span>
-                <CaretRight size={14} color="var(--color-neutral-600)" />
               </div>
             )}
-          </button>
+
+            {weeklyCompliance.length > 1 && <CompliancePulse points={weeklyCompliance} />}
+
+            <button
+              onClick={() => navigate(`/workout/bodybuilding/health${qs}`, navState)}
+              className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+              style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
+            >
+              <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
+                <HeartStraight size={14} weight="fill" />
+              </span>
+              <span className="flex-1 text-xs font-semibold">Block Health</span>
+              <CaretRight size={13} color="var(--color-neutral-600)" />
+            </button>
+          </div>
 
           <div className="flex flex-col gap-2 opacity-80">
             {days.map((day) => (
@@ -171,6 +209,41 @@ export default function BodybuildingHub() {
           text={isReadOnly ? "I haven't built this client's bodybuilding plan yet." : "I'll set up your bodybuilding plan here once we've talked — check back after that."}
         />
       )}
+    </div>
+  );
+}
+
+// Tiny weekly-compliance line, compact enough for the Hub's summary card —
+// Block Health has the real per-exercise detail; this is just "how's it
+// trending overall" at a glance.
+function CompliancePulse({ points }: { points: { weekNumber: number; rate: number }[] }) {
+  const WIDTH = 280;
+  const HEIGHT = 40;
+  const PAD = { top: 8, right: 10, bottom: 10, left: 10 };
+  const innerW = WIDTH - PAD.left - PAD.right;
+  const innerH = HEIGHT - PAD.top - PAD.bottom;
+  const x = (i: number) => PAD.left + (points.length > 1 ? (i / (points.length - 1)) * innerW : innerW / 2);
+  const y = (rate: number) => PAD.top + innerH - rate * innerH;
+  const path = points.map((p, i) => `${i === 0 ? "M" : "L"}${x(i)},${y(p.rate)}`).join(" ");
+  const last = points[points.length - 1];
+  const colorFor = (rate: number) => (rate >= 0.8 ? "var(--neon)" : rate >= 0.5 ? "#e8b84b" : "var(--danger)");
+
+  return (
+    <div className="rounded-xl px-3 py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+      <div className="flex items-center justify-between mb-0.5">
+        <span className="text-[10px] font-medium" style={{ color: "var(--color-neutral-500)" }}>
+          Compliance trend
+        </span>
+        <span className="text-[10px] font-semibold" style={{ color: colorFor(last.rate) }}>
+          {Math.round(last.rate * 100)}% this week
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label="Weekly compliance trend">
+        <path d={path} fill="none" stroke="var(--neon)" strokeWidth={2} />
+        {points.map((p, i) => (
+          <circle key={p.weekNumber} cx={x(i)} cy={y(p.rate)} r={2.5} fill={colorFor(p.rate)} />
+        ))}
+      </svg>
     </div>
   );
 }
