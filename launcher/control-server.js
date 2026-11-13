@@ -21,15 +21,19 @@
 
 const http = require("http");
 const fs = require("fs");
+const net = require("net");
 const { exec, spawn } = require("child_process");
 const path = require("path");
 const devInstance = require("./dev-instance");
 
 const PORT = 4999;
-const APP_URL = "https://bratan.taila30b39.ts.net:5173/";
+const PROD_APP_URL = "https://bratan.taila30b39.ts.net:5173/";
+const DEV_APP_URL = "https://bratan.taila30b39.ts.net:5174/"; // same host, dev's own port — vite preview binds 0.0.0.0 same as prod (vite.config.ts), reachable the same way over Tailscale
 const ROOT = path.join(__dirname, ".."); // this file lives in launcher/, project root is one level up
 const DEPLOY_STATE_PATH = path.join(__dirname, ".deploy-state.json");
+const DEV_BUILD_STATE_PATH = path.join(__dirname, ".dev-build-state.json");
 const MAX_BUILD_OUTPUT = 20000; // chars kept per instance — a tail, not a full log
+const METRICS_REFRESH_MS = 60000; // DB size / uploads folder size / active users are too expensive to recompute on every ~4s dashboard poll
 
 // Tiny hand-rolled .env reader — avoids depending on the `dotenv` package
 // resolving correctly from this folder (launcher/ isn't its own npm
@@ -59,9 +63,174 @@ function checkBasicAuth(req) {
   return providedPassword === password;
 }
 
+// Same shape as readAppPassword, generalized to any .env key — used to grab
+// each environment's own DATABASE_URL so the metrics below talk to the
+// right database (gymtracker vs gymtracker_dev) regardless of which one
+// this process itself happens to be configured for.
+function readEnvVar(envPath, varName) {
+  try {
+    const contents = fs.readFileSync(envPath, "utf-8");
+    const pattern = new RegExp(`^\\s*${varName}\\s*=\\s*(.*)\\s*$`);
+    for (const line of contents.split("\n")) {
+      const match = line.match(pattern);
+      if (match) return match[1].trim().replace(/^["']|["']$/g, "");
+    }
+  } catch (e) {
+    console.error(`Could not read ${varName} from ${envPath}:`, e.message);
+  }
+  return null;
+}
+
+const PROD_DB_URL = readEnvVar(path.join(ROOT, "apps", "server", ".env"), "DATABASE_URL");
+const DEV_DB_URL = readEnvVar(path.join(ROOT, "apps", "server", ".env.development"), "DATABASE_URL");
+const PROD_UPLOADS_DIR = path.join(ROOT, "apps", "server", "media", "uploads");
+const DEV_UPLOADS_DIR = path.join(ROOT, "apps", "server", "media", "uploads-dev");
+
+// Each environment gets its own PrismaClient pointed at its own database —
+// this reads directly from Postgres rather than going through either app's
+// own API, so these metrics still work even when an instance's own server
+// is stopped (only the database itself needs to be up, which it always is).
+function makePrismaClient(url) {
+  if (!url) return null;
+  try {
+    const { PrismaClient } = require("@prisma/client");
+    return new PrismaClient({ datasources: { db: { url } } });
+  } catch (e) {
+    console.error("Could not construct PrismaClient:", e.message);
+    return null;
+  }
+}
+const prodPrisma = makePrismaClient(PROD_DB_URL);
+const devPrisma = makePrismaClient(DEV_DB_URL);
+
+async function getDbSizeBytes(prisma) {
+  if (!prisma) return null;
+  try {
+    const rows = await prisma.$queryRawUnsafe("SELECT pg_database_size(current_database()) AS size");
+    return Number(rows[0].size);
+  } catch (e) {
+    console.error("getDbSizeBytes failed:", e.message);
+    return null;
+  }
+}
+
+async function getFolderSizeBytes(dirPath) {
+  let total = 0;
+  async function walk(p) {
+    let entries;
+    try {
+      entries = await fs.promises.readdir(p, { withFileTypes: true });
+    } catch {
+      return; // folder doesn't exist yet — 0 bytes, not an error
+    }
+    await Promise.all(
+      entries.map(async (entry) => {
+        const full = path.join(p, entry.name);
+        if (entry.isDirectory()) return walk(full);
+        try {
+          const stat = await fs.promises.stat(full);
+          total += stat.size;
+        } catch {
+          // file disappeared mid-walk — ignore, not worth failing the whole scan over
+        }
+      })
+    );
+  }
+  await walk(dirPath);
+  return total;
+}
+
+// "Active" = logged a completed workout or activity in the last 24h — same
+// signal admin.ts's user list already uses for "last active", just rolled
+// up into a count instead of a per-user timestamp. There's no session
+// table (logins are stateless signed cookies), so this is the closest real
+// proxy to "who's actually using it right now" available without adding
+// new instrumentation.
+async function getActiveUsers24h(prisma) {
+  if (!prisma) return null;
+  try {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [sessions, activities] = await Promise.all([
+      prisma.workoutSession.findMany({ where: { status: "completed", deletedAt: null, date: { gte: since } }, select: { userId: true }, distinct: ["userId"] }),
+      prisma.activityLog.findMany({ where: { status: "completed", deletedAt: null, sessionId: null, date: { gte: since } }, select: { userId: true }, distinct: ["userId"] }),
+    ]);
+    return new Set([...sessions.map((s) => s.userId), ...activities.map((a) => a.userId)]).size;
+  } catch (e) {
+    console.error("getActiveUsers24h failed:", e.message);
+    return null;
+  }
+}
+
+// TCP connect time to a local port — "network" in the sense that's actually
+// meaningful here: is the service responsive, and how fast. Real bandwidth/
+// traffic-volume tracking doesn't exist anywhere in this app (would mean
+// instrumenting every request) and isn't part of this pass.
+function measureLatencyMs(port) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const socket = new net.Socket();
+    socket.setTimeout(800);
+    socket.once("connect", () => {
+      const ms = Date.now() - start;
+      socket.destroy();
+      resolve(ms);
+    });
+    socket.once("timeout", () => {
+      socket.destroy();
+      resolve(null);
+    });
+    socket.once("error", () => resolve(null));
+    socket.connect(port, "127.0.0.1");
+  });
+}
+
+// Refreshed on a slow timer, not on every dashboard poll (~4s) — a DB size
+// query and a full uploads-folder walk are too expensive to run that often.
+const metricsCache = {
+  prod: { dbSizeBytes: null, uploadsSizeBytes: null, activeUsers24h: null, updatedAt: null },
+  dev: { dbSizeBytes: null, uploadsSizeBytes: null, activeUsers24h: null, updatedAt: null },
+};
+
+async function refreshMetrics(key, prisma, uploadsDir) {
+  try {
+    const [dbSizeBytes, uploadsSizeBytes, activeUsers24h] = await Promise.all([
+      getDbSizeBytes(prisma),
+      getFolderSizeBytes(uploadsDir),
+      getActiveUsers24h(prisma),
+    ]);
+    metricsCache[key] = { dbSizeBytes, uploadsSizeBytes, activeUsers24h, updatedAt: Date.now() };
+  } catch (e) {
+    console.error(`refreshMetrics(${key}) failed:`, e.message);
+  }
+}
+
+function startMetricsRefreshLoop() {
+  const run = () => {
+    refreshMetrics("prod", prodPrisma, PROD_UPLOADS_DIR);
+    refreshMetrics("dev", devPrisma, DEV_UPLOADS_DIR);
+  };
+  run();
+  setInterval(run, METRICS_REFRESH_MS);
+}
+
+function readDevBuildState() {
+  try {
+    return JSON.parse(fs.readFileSync(DEV_BUILD_STATE_PATH, "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeDevBuildState(state) {
+  try {
+    fs.writeFileSync(DEV_BUILD_STATE_PATH, JSON.stringify(state, null, 2));
+  } catch (e) {
+    console.error("Could not write dev build state:", e.message);
+  }
+}
+
 function isPortOpen(port) {
   return new Promise((resolve) => {
-    const net = require("net");
     const socket = new net.Socket();
     socket.setTimeout(500);
     socket.once("connect", () => {
@@ -301,6 +470,7 @@ async function deployDev() {
   await runTracked("dev", async (onOutput) => {
     await devInstance.stop();
     await devInstance.start(onOutput);
+    writeDevBuildState({ finishedAt: Date.now() });
   });
 }
 
@@ -318,30 +488,48 @@ function dashboardPage() {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Gym Tracker Control Center</title>
   <style>
+    :root {
+      --color-bg: #0a0a0a;
+      --color-surface: #161616;
+      --color-text: #f4f4f0;
+      --color-neutral-500: #8a8a86;
+      --color-neutral-800: #2e2e2c;
+      --color-neutral-900: #1e1e1d;
+      --neon: #e2ff1a;
+      --danger: oklch(0.66 0.2 25);
+      --amber: #e8b84b;
+      --font-display: "Saira", ui-sans-serif, system-ui, sans-serif;
+    }
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, sans-serif; background: #0f172a; color: #f1f5f9; padding: 20px 16px 40px; max-width: 640px; margin: 0 auto; }
-    h1 { font-size: 1.3rem; margin: 4px 0 20px; }
-    .card { background: #1e293b; border-radius: 16px; padding: 16px; margin-bottom: 16px; }
+    body { font-family: var(--font-display); background: var(--color-bg); color: var(--color-text); padding: 20px 16px 40px; max-width: 640px; margin: 0 auto; }
+    h1 { font-size: 1.4rem; font-weight: 700; margin: 4px 0 20px; letter-spacing: -0.01em; }
+    .card { background: var(--color-surface); border: 1px solid var(--color-neutral-800); border-radius: 20px; padding: 16px; margin-bottom: 16px; }
     .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
-    .dot.up { background: #22c55e; }
-    .dot.down { background: #ef4444; }
-    .title { font-weight: 700; font-size: 1.05rem; flex: 1; }
-    .sub { color: #94a3b8; font-size: 0.82rem; margin: 2px 0; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-neutral-500); flex-shrink: 0; }
+    .dot.up { background: var(--neon); box-shadow: 0 0 8px color-mix(in oklab, var(--neon) 60%, transparent); }
+    .dot.down { background: var(--danger); }
+    .title { font-weight: 700; font-size: 1.08rem; flex: 1; }
+    .sub { color: var(--color-neutral-500); font-size: 0.82rem; margin: 2px 0; }
+    .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0; }
+    .stat { background: var(--color-neutral-900); border-radius: 12px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .stat .val { font-size: 0.86rem; font-weight: 700; }
+    .stat .lbl { font-size: 0.66rem; color: var(--color-neutral-500); text-transform: uppercase; letter-spacing: 0.02em; }
     .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-    button { flex: 1; min-width: 86px; padding: 10px 14px; border-radius: 10px; border: none; font-weight: 600; font-size: 0.88rem; color: white; background: #2563eb; cursor: pointer; }
-    button.stop { background: #dc2626; }
-    button.restart { background: #d97706; }
+    button { flex: 1; min-width: 86px; padding: 11px 14px; border-radius: 12px; border: none; font-weight: 700; font-size: 0.88rem; font-family: inherit; color: var(--color-text); background: var(--color-neutral-800); cursor: pointer; }
+    button.restart { background: var(--neon); color: #0a0a0a; }
+    button.stop { background: color-mix(in oklab, var(--danger) 85%, black); color: white; }
     button:disabled { opacity: 0.5; cursor: default; }
-    a.link { color: #60a5fa; text-decoration: none; font-size: 0.85rem; }
-    .badge { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 6px; }
-    .badge.ok { background: #14532d; color: #86efac; }
-    .badge.fail { background: #7f1d1d; color: #fca5a5; }
-    .badge.running { background: #78350f; color: #fde68a; }
-    .badge.behind { background: #78350f; color: #fde68a; }
-    pre { background: #0b1220; border-radius: 10px; padding: 10px; font-size: 0.72rem; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin-top: 10px; display: none; }
+    a.link { color: var(--neon); text-decoration: none; font-size: 0.82rem; font-weight: 600; }
+    a.applink { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; }
+    .badge { display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 6px; }
+    .badge.ok { background: color-mix(in oklab, var(--neon) 20%, transparent); color: var(--neon); }
+    .badge.fail { background: color-mix(in oklab, var(--danger) 25%, transparent); color: var(--danger); }
+    .badge.running { background: color-mix(in oklab, var(--amber) 25%, transparent); color: var(--amber); }
+    .badge.behind { background: color-mix(in oklab, var(--amber) 25%, transparent); color: var(--amber); }
+    pre { background: #000; border: 1px solid var(--color-neutral-800); border-radius: 12px; padding: 10px; font-size: 0.72rem; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin-top: 10px; display: none; color: var(--color-neutral-500); }
     pre.show { display: block; }
-    .toggle { font-size: 0.78rem; color: #94a3b8; background: none; border: none; padding: 0; margin-top: 8px; text-decoration: underline; flex: none; }
+    .toggle { font-size: 0.78rem; color: var(--color-neutral-500); background: none; border: none; padding: 0; margin-top: 8px; text-decoration: underline; flex: none; font-family: inherit; }
+    .footer-sub { color: var(--color-neutral-500); font-size: 0.8rem; }
   </style>
 </head>
 <body>
@@ -350,17 +538,23 @@ function dashboardPage() {
   <script>
     const state = { prodLogOpen: false, devLogOpen: false };
 
-    function fmtTime(ts) {
-      if (!ts) return "never";
-      const d = new Date(ts);
-      return d.toLocaleString();
-    }
     function fmtAgo(ts) {
       if (!ts) return "";
       const s = Math.round((Date.now() - ts) / 1000);
       if (s < 60) return s + "s ago";
       if (s < 3600) return Math.round(s / 60) + "m ago";
-      return Math.round(s / 3600) + "h ago";
+      if (s < 86400) return Math.round(s / 3600) + "h ago";
+      return Math.round(s / 86400) + "d ago";
+    }
+    function fmtBytes(n) {
+      if (n == null) return "—";
+      if (n < 1024) return n + " B";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+      if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+      return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+    }
+    function fmtMs(n) {
+      return n == null ? "—" : n + "ms";
     }
 
     function instanceCard(key, label, data, currentCommit) {
@@ -374,17 +568,26 @@ function dashboardPage() {
       else if (build.success === true) badge = '<span class="badge ok">Last build OK</span>';
       else if (build.success === false) badge = '<span class="badge fail">Last build FAILED</span>';
 
-      let behindBadge = "";
-      if (key === "prod" && data.deployedCommit && currentCommit && data.deployedCommit.hash !== currentCommit.hash) {
-        behindBadge = '<span class="badge behind">Behind latest commit</span>';
+      // "Last update" — prod tracks the deployed commit (hash + message);
+      // dev has no commit concept of its own (it's just whatever's on disk
+      // when you last hit Rebuild), so it only tracks a timestamp.
+      let lastUpdateLine = "";
+      if (key === "prod") {
+        let behindBadge = "";
+        if (data.deployedCommit && currentCommit && data.deployedCommit.hash !== currentCommit.hash) {
+          behindBadge = '<span class="badge behind">Behind latest commit</span>';
+        }
+        lastUpdateLine = data.deployedCommit
+          ? '<div class="sub">Last update: ' + data.deployedCommit.hash + ' — ' + escapeHtml(data.deployedCommit.message) + ' (' + fmtAgo(data.deployedCommit.deployedAt) + ')' + behindBadge + '</div>'
+          : '<div class="sub">Last update unknown (deploy once via this dashboard to start tracking)</div>';
+      } else {
+        lastUpdateLine = data.lastBuild
+          ? '<div class="sub">Last update: ' + fmtAgo(data.lastBuild.finishedAt) + '</div>'
+          : '<div class="sub">Last update unknown (rebuild once via this dashboard to start tracking)</div>';
       }
 
-      let commitLine = "";
-      if (key === "prod") {
-        commitLine = data.deployedCommit
-          ? '<div class="sub">Deployed: ' + data.deployedCommit.hash + ' — ' + escapeHtml(data.deployedCommit.message) + ' (' + fmtAgo(data.deployedCommit.deployedAt) + ')' + behindBadge + '</div>'
-          : '<div class="sub">Deployed commit unknown (deploy once via this dashboard to start tracking)</div>';
-      }
+      const totalStorage = (data.dbSizeBytes ?? 0) + (data.uploadsSizeBytes ?? 0);
+      const storageVal = data.dbSizeBytes == null && data.uploadsSizeBytes == null ? "—" : fmtBytes(totalStorage);
 
       const logOpen = key === "prod" ? state.prodLogOpen : state.devLogOpen;
       const logText = build.output || (build.status === "idle" ? "No build run yet this session." : "");
@@ -394,13 +597,18 @@ function dashboardPage() {
           '<div class="card-head"><span class="dot ' + dotClass + '"></span><span class="title">' + label + '</span>' + badge + '</div>' +
           '<div class="sub">Backend :' + (key === "prod" ? 4000 : 4001) + ' ' + (data.backendUp ? "up" : "down") + ' · Frontend :' + (key === "prod" ? 5173 : 5174) + ' ' + (data.frontendUp ? "up" : "down") + '</div>' +
           '<div class="sub">Status: ' + statusText + '</div>' +
-          commitLine +
-          (build.finishedAt ? '<div class="sub">Last action finished ' + fmtAgo(build.finishedAt) + '</div>' : '') +
+          lastUpdateLine +
+          '<div class="stat-grid">' +
+            '<div class="stat"><span class="val">' + (data.activeUsers24h ?? "—") + '</span><span class="lbl">Active 24h</span></div>' +
+            '<div class="stat"><span class="val">' + storageVal + '</span><span class="lbl">Storage</span></div>' +
+            '<div class="stat"><span class="val">' + fmtMs(data.latencyMs) + '</span><span class="lbl">Ping</span></div>' +
+          '</div>' +
           '<div class="row">' +
             '<button onclick="act(\\'' + key + '\\',\\'start\\')">Start</button>' +
             '<button class="restart" onclick="act(\\'' + key + '\\',\\'restart\\')">' + (key === "prod" ? "Deploy" : "Rebuild") + '</button>' +
             '<button class="stop" onclick="act(\\'' + key + '\\',\\'stop\\')">Stop</button>' +
           '</div>' +
+          '<a class="link applink" href="' + data.appUrl + '" target="_blank">Open ' + label.toLowerCase() + ' app →</a><br/>' +
           '<button class="toggle" onclick="toggleLog(\\'' + key + '\\')">' + (logOpen ? "Hide" : "Show") + ' build output</button>' +
           '<pre class="' + (logOpen ? "show" : "") + '">' + escapeHtml(logText) + '</pre>' +
         '</div>';
@@ -418,8 +626,7 @@ function dashboardPage() {
         el.innerHTML =
           instanceCard("prod", "Production", data.prod, data.currentCommit) +
           instanceCard("dev", "Dev", data.dev, data.currentCommit) +
-          '<p class="sub">Current working-tree commit: ' + (data.currentCommit ? data.currentCommit.hash + ' — ' + escapeHtml(data.currentCommit.message) : "unknown") + '</p>' +
-          '<p><a class="link" href="${APP_URL}">Open production app →</a></p>';
+          '<p class="footer-sub">Current working-tree commit: ' + (data.currentCommit ? data.currentCommit.hash + ' — ' + escapeHtml(data.currentCommit.message) : "unknown") + '</p>';
       } catch (e) {
         document.getElementById("app").innerHTML = '<p class="sub">Could not reach control server: ' + e.message + '</p>';
       }
@@ -461,17 +668,35 @@ const server = http.createServer(async (req, res) => {
 
   // ---- JSON API used by the dashboard's own JS ----
   if (url === "/api/status") {
-    const [prodBackend, prodFrontend, dev, currentCommit] = await Promise.all([
+    const [prodBackend, prodFrontend, dev, currentCommit, prodLatencyMs, devLatencyMs] = await Promise.all([
       isPortOpen(4000),
       isPortOpen(5173),
       devInstance.status(),
       getCurrentCommit(),
+      measureLatencyMs(4000),
+      measureLatencyMs(4001),
     ]);
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     res.end(
       JSON.stringify({
-        prod: { backendUp: prodBackend, frontendUp: prodFrontend, build: buildState.prod, deployedCommit: readDeployState() },
-        dev: { backendUp: dev.backendUp, frontendUp: dev.frontendUp, build: buildState.dev },
+        prod: {
+          backendUp: prodBackend,
+          frontendUp: prodFrontend,
+          build: buildState.prod,
+          deployedCommit: readDeployState(),
+          latencyMs: prodLatencyMs,
+          appUrl: PROD_APP_URL,
+          ...metricsCache.prod,
+        },
+        dev: {
+          backendUp: dev.backendUp,
+          frontendUp: dev.frontendUp,
+          build: buildState.dev,
+          lastBuild: readDevBuildState(),
+          latencyMs: devLatencyMs,
+          appUrl: DEV_APP_URL,
+          ...metricsCache.dev,
+        },
         currentCommit,
       })
     );
@@ -497,7 +722,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (url === "/api/dev/start") {
-    runTracked("dev", (onOutput) => devInstance.start(onOutput)).catch((err) => console.error("Dev start failed:", err.message));
+    runTracked("dev", (onOutput) => devInstance.start(onOutput))
+      .then(() => writeDevBuildState({ finishedAt: Date.now() }))
+      .catch((err) => console.error("Dev start failed:", err.message));
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true }));
     return;
@@ -549,6 +776,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`Gym Tracker control server listening on http://0.0.0.0:${PORT}`);
 });
+startMetricsRefreshLoop();
 
 // Last-resort safety net — this server's only job is to stay reachable so
 // your phone always has something to talk to. Log and keep running rather
