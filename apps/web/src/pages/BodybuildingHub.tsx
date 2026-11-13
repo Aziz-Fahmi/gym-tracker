@@ -175,7 +175,7 @@ export default function BodybuildingHub() {
               </div>
             )}
 
-            {weeklyCompliance.length > 1 && <CompliancePulse points={weeklyCompliance} />}
+            {weeklyCompliance.length > 0 && <CompliancePulse points={weeklyCompliance} />}
 
             <button
               onClick={() => navigate(`/workout/bodybuilding/health${qs}`, navState)}

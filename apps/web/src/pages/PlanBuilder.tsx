@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, CaretRight, HeartStraight, Lightning, Lock, MagicWand } from "@phosphor-icons/react";
+import { Barbell, CaretRight, Lightning, Lock, MagicWand } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { SegmentBar } from "../components/SegmentBar";
@@ -126,7 +126,22 @@ export default function PlanBuilder() {
   const canPowerlifting = isAdmin || premiumTrack === "powerlifting" || premiumTrack === "both";
   const canBodybuilding = isAdmin || premiumTrack === "bodybuilding" || premiumTrack === "both";
 
-  const loading = premiumLoading || bbProgramId === undefined || psBlocks === null;
+  // Each banner becomes "ready" independently, as soon as its own data
+  // lands — the page never blocks on a single combined loading flag. Until
+  // a banner is ready, its header (icon/title) is already showing; only the
+  // body is a skeleton, so nothing about the screen's shape changes once
+  // real content arrives — no full-page loading state, no layout jump.
+  const psReady = !premiumLoading && psBlocks !== null && (psOpenBlock === null || psDetail !== null);
+  const bbReady = !premiumLoading && bbProgramId !== undefined && (!bbProgramId || bbProgram !== null);
+  // Locked only once we're sure — defaults to "not locked" (skeleton
+  // instead) while premium status is still in flight, since reaching this
+  // screen at all already implies premium almost all of the time.
+  const psLocked = psReady && !canPowerlifting;
+  const bbLocked = bbReady && !canBodybuilding;
+  // The one real edge case this page can get wrong optimistically: a
+  // non-premium account hitting the route directly. Only flips once we
+  // actually know — never shown during the initial fetch.
+  const showUpgradeTease = !premiumLoading && !isPremium && !isAdmin;
 
   return (
     <div
@@ -141,26 +156,24 @@ export default function PlanBuilder() {
         </div>
       </div>
 
-      {!isPremium && !isAdmin ? (
+      {showUpgradeTease ? (
         <TrackBanner icon={<MagicWand size={18} weight="duotone" />} tint="var(--neon)" title="Plan Builder" locked onOpen={() => {}}>
           <p className="text-xs leading-snug px-3.5 pb-3.5" style={{ color: "var(--color-neutral-400)" }}>
             Upgrade to premium to get a coached Powerlifting Split or Bodybuilding plan.
           </p>
         </TrackBanner>
-      ) : loading ? (
-        <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
-          Loading…
-        </p>
       ) : (
         <div className="flex flex-col gap-4">
           <TrackBanner
             icon={<Lightning size={18} weight="duotone" />}
             tint="var(--neon)"
             title="Powerlifting Split"
-            locked={!canPowerlifting}
+            locked={psLocked}
             onOpen={() => navigate("/workout/power-split")}
           >
-            {!canPowerlifting ? (
+            {!psReady ? (
+              <BannerSkeleton />
+            ) : psLocked ? (
               <LockedBody text="Your premium account is on the Bodybuilding track." />
             ) : !psOpenBlock ? (
               <EmptyBody text="No split started yet — tap to begin one." />
@@ -191,7 +204,6 @@ export default function PlanBuilder() {
                     </div>
                   ))}
                 </div>
-                <HealthRow onClick={() => navigate(`/workout/power-split/${psOpenBlock.id}/health`)} />
               </div>
             )}
           </TrackBanner>
@@ -200,10 +212,12 @@ export default function PlanBuilder() {
             icon={<Barbell size={18} weight="duotone" />}
             tint="#a78bfa"
             title="Bodybuilding"
-            locked={!canBodybuilding}
+            locked={bbLocked}
             onOpen={() => navigate("/workout/bodybuilding")}
           >
-            {!canBodybuilding ? (
+            {!bbReady ? (
+              <BannerSkeleton />
+            ) : bbLocked ? (
               <LockedBody text="Your premium account is on the Powerlifting track." />
             ) : !bbProgram ? (
               <EmptyBody text="I haven't built your plan yet — check back after we talk." />
@@ -224,7 +238,6 @@ export default function PlanBuilder() {
                     </span>
                   </div>
                 )}
-                <HealthRow onClick={() => navigate("/workout/bodybuilding/health")} />
               </div>
             )}
           </TrackBanner>
@@ -274,15 +287,23 @@ function TrackBanner({
   );
 }
 
-function HealthRow({ onClick }: { onClick: () => void }) {
+// Shown in place of a banner's body while its data is still in flight — the
+// card's header (icon/title) is already real, so this is the only thing
+// that swaps out once content arrives, instead of the whole page blocking
+// on a "Loading…" screen.
+function BannerSkeleton() {
+  const bar = (width: string) => (
+    <div
+      className="h-3 rounded-full animate-gt-shimmer"
+      style={{ width, background: "linear-gradient(90deg, var(--color-neutral-850, var(--color-bg)) 25%, var(--color-neutral-800) 50%, var(--color-neutral-850, var(--color-bg)) 75%)" }}
+    />
+  );
   return (
-    <button onClick={onClick} className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
-      <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
-        <HeartStraight size={14} weight="fill" />
-      </span>
-      <span className="flex-1 text-xs font-semibold">Block Health</span>
-      <CaretRight size={13} color="var(--color-neutral-600)" />
-    </button>
+    <div className="flex flex-col gap-2.5 px-3.5 pb-3.5">
+      {bar("45%")}
+      <div className="h-1.5 rounded-full animate-gt-shimmer" style={{ background: "linear-gradient(90deg, var(--color-neutral-850, var(--color-bg)) 25%, var(--color-neutral-800) 50%, var(--color-neutral-850, var(--color-bg)) 75%)" }} />
+      <div className="h-9 rounded-xl animate-gt-shimmer" style={{ background: "linear-gradient(90deg, var(--color-neutral-850, var(--color-bg)) 25%, var(--color-neutral-800) 50%, var(--color-neutral-850, var(--color-bg)) 75%)" }} />
+    </div>
   );
 }
 

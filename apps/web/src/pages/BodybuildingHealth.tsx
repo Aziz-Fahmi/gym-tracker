@@ -398,7 +398,7 @@ function ExerciseRow({
       </button>
       {selected && (
         <div className="rounded-xl p-2.5 flex flex-col gap-2.5 animate-gt-rise" style={{ background: "var(--color-neutral-900)" }}>
-          {health.topSets.length > 1 && <TopSetTrend topSets={health.topSets} color={meta.color} weightUnit={weightUnit} />}
+          {health.topSets.length > 0 && <TopSetTrend topSets={health.topSets} color={meta.color} weightUnit={weightUnit} />}
           {loggedWeeks.length === 0 ? (
             <p className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
               Nothing logged for this one yet.
