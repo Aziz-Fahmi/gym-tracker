@@ -93,16 +93,25 @@ function spawnDetached(command, args, cwd, env) {
   return child;
 }
 
-async function start() {
-  console.log(`Building dev instance (separate from production's dist/) ...`);
+// `onOutput(text)` is optional — called with every chunk of build stdout/
+// stderr as it happens, so a caller (control-server.js's dashboard) can
+// stream/capture it instead of only seeing it after the fact via the
+// returned promise's rejection. The CLI path below just logs to its own
+// stdout, same as before this was extracted for reuse.
+async function start(onOutput) {
+  const log = (text) => {
+    process.stdout.write(text);
+    onOutput?.(text);
+  };
+  log(`Building dev instance (separate from production's dist/) ...\n`);
   // Builds synchronously (waits for completion) so the app never starts
   // against a half-built dist-dev — unlike production's reduced-downtime
   // deploy, there's no live traffic on these ports to protect from a
   // multi-second build window.
   await new Promise((resolve, reject) => {
     exec(`npm run build --workspace=packages/shared`, { cwd: ROOT }, (err, stdout, stderr) => {
-      process.stdout.write(stdout);
-      process.stderr.write(stderr);
+      if (stdout) log(stdout);
+      if (stderr) log(stderr);
       if (err) return reject(err);
       resolve();
     });
@@ -112,29 +121,29 @@ async function start() {
     // must run from apps/server (not the repo root) for "dist-dev" to land
     // at apps/server/dist-dev rather than a stray dist-dev at the repo root.
     exec(`npx tsc --outDir dist-dev`, { cwd: path.join(ROOT, "apps", "server") }, (err, stdout, stderr) => {
-      process.stdout.write(stdout);
-      process.stderr.write(stderr);
+      if (stdout) log(stdout);
+      if (stderr) log(stderr);
       if (err) return reject(err);
       resolve();
     });
   });
   await new Promise((resolve, reject) => {
     exec(`npx vite build`, { cwd: path.join(ROOT, "apps", "web"), env: { ...process.env, BUILD_OUT_DIR: "dist-dev" } }, (err, stdout, stderr) => {
-      process.stdout.write(stdout);
-      process.stderr.write(stderr);
+      if (stdout) log(stdout);
+      if (stderr) log(stderr);
       if (err) return reject(err);
       resolve();
     });
   });
 
-  console.log(`Starting dev instance — server on :${SERVER_PORT}, web on :${WEB_PORT} ...`);
+  log(`Starting dev instance — server on :${SERVER_PORT}, web on :${WEB_PORT} ...\n`);
   spawnDetached("node", ["dist-dev/index.js"], path.join(ROOT, "apps", "server"), { APP_ENV: "development" });
   spawnDetached("npx", ["vite", "preview"], path.join(ROOT, "apps", "web"), {
     WEB_PORT: String(WEB_PORT),
     API_PORT: String(SERVER_PORT),
     BUILD_OUT_DIR: "dist-dev",
   });
-  console.log(`\nDev instance starting. Give it a few seconds, then check: npm run devinstance:status`);
+  log(`\nDev instance starting. Give it a few seconds, then check status.\n`);
 }
 
 async function stop() {
@@ -144,15 +153,22 @@ async function stop() {
 
 async function status() {
   const [backendUp, frontendUp] = await Promise.all([isPortOpen(SERVER_PORT), isPortOpen(WEB_PORT)]);
-  console.log(JSON.stringify({ backendUp, frontendUp }, null, 2));
+  return { backendUp, frontendUp };
 }
 
-const command = process.argv[2];
-if (command === "start") start().catch((e) => { console.error(e); process.exit(1); });
-else if (command === "stop") stop();
-else if (command === "status") status();
-else {
-  console.error("Usage: node launcher/dev-instance.js <start|stop|status>");
-  process.exit(1);
+module.exports = { start, stop, status, SERVER_PORT, WEB_PORT };
+
+// Only run as a CLI when invoked directly (`node launcher/dev-instance.js
+// ...`) — not when control-server.js requires() this file to reuse the
+// same start/stop/status logic for the dashboard.
+if (require.main === module) {
+  const command = process.argv[2];
+  if (command === "start") start().catch((e) => { console.error(e); process.exit(1); });
+  else if (command === "stop") stop();
+  else if (command === "status") status().then((s) => console.log(JSON.stringify(s, null, 2)));
+  else {
+    console.error("Usage: node launcher/dev-instance.js <start|stop|status>");
+    process.exit(1);
+  }
 }
 
