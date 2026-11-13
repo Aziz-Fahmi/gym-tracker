@@ -149,7 +149,14 @@ async function start(onOutput) {
   });
 
   log(`Starting dev instance — server on :${SERVER_PORT}, web on :${WEB_PORT} ...\n`);
-  spawnDetached("node", ["dist-dev/index.js"], path.join(ROOT, "apps", "server"), { APP_ENV: "development" });
+  // PORT is pinned explicitly here, not left to .env.development alone —
+  // spawnDetached merges this process's own full env into the child's, and
+  // dotenv.config() (called inside dist-dev/index.js) never overrides an
+  // already-set env var. If PORT=4000 is sitting in whatever launched this
+  // control process for any reason, the dev backend would otherwise
+  // silently inherit it and crash with EADDRINUSE trying to bind prod's
+  // port instead of its own — exactly what happened once in practice.
+  spawnDetached("node", ["dist-dev/index.js"], path.join(ROOT, "apps", "server"), { APP_ENV: "development", PORT: String(SERVER_PORT) });
   spawnDetached("npx", ["vite", "preview"], path.join(ROOT, "apps", "web"), {
     WEB_PORT: String(WEB_PORT),
     API_PORT: String(SERVER_PORT),
