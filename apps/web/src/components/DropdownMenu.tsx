@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { CSSProperties, ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { DotsThreeVertical } from "@phosphor-icons/react";
 
@@ -12,7 +12,20 @@ export interface MenuItem {
 // A bottom sheet, not a floating popover — matches the design handoff's
 // generic "sheet" pattern (Gym Tracker App.dc.html ~L671-677), reused for
 // every overflow menu in the app.
-export function DropdownMenu({ items }: { items: MenuItem[] }) {
+export function DropdownMenu({
+  items,
+  trigger,
+  triggerClassName,
+  triggerStyle,
+}: {
+  items: MenuItem[];
+  // Lets callers other than a row overflow menu (e.g. a card-level "+ Add"
+  // button) reuse this same bottom-sheet item list with their own trigger
+  // visual, instead of the default small circular dots button.
+  trigger?: ReactNode;
+  triggerClassName?: string;
+  triggerStyle?: CSSProperties;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -23,11 +36,11 @@ export function DropdownMenu({ items }: { items: MenuItem[] }) {
           e.stopPropagation();
           setOpen(true);
         }}
-        className="w-7 h-7 flex items-center justify-center rounded-full"
-        style={{ color: "var(--color-neutral-400)" }}
+        className={triggerClassName ?? "w-7 h-7 flex items-center justify-center rounded-full"}
+        style={triggerStyle ?? { color: "var(--color-neutral-400)" }}
         aria-label="More actions"
       >
-        <DotsThreeVertical size={18} weight="bold" />
+        {trigger ?? <DotsThreeVertical size={18} weight="bold" />}
       </button>
       {open &&
         createPortal(

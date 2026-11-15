@@ -127,14 +127,21 @@ export function computeBodybuildingHealth(program: ProgramDetail, sessions: Sess
         ref.sets.forEach((plannedSet, i2) => {
           const logged = loggedWorking[i2];
           const loggedReps = logged?.isDone ? logged.reps : null;
-          const plannedReps = plannedSet.targetReps ?? 0;
+          // Prefer the snapshot taken when this set was actually logged, so
+          // editing the template later (new weight/exercise for next week)
+          // doesn't retroactively change whether an already-completed week
+          // met its target. Falls back to the live template for weeks that
+          // haven't been logged yet, or sets logged before this snapshot
+          // existed.
+          const plannedReps = logged?.plannedReps ?? plannedSet.targetReps ?? 0;
+          const plannedWeightKg = logged?.plannedWeight ?? plannedSet.fixedWeight;
           sets.push({
             weekNumber,
             dayLabel: ref.dayLabel,
             exerciseName,
             isTimed,
             plannedReps,
-            plannedWeightKg: plannedSet.fixedWeight,
+            plannedWeightKg,
             loggedReps,
             loggedWeightKg: logged?.isDone ? logged.weight : null,
             met: loggedReps != null && loggedReps >= plannedReps,

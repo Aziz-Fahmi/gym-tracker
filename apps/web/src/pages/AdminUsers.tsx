@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, Crown, Globe, Lock, Star } from "@phosphor-icons/react";
-import { AdminUserDto, getAdminUsers, getUser, setUserAdmin, UserDto } from "../api";
+import { Barbell, CaretRight, Crown, Eye, Globe, Lock, Star } from "@phosphor-icons/react";
+import { AdminUserDto, getAdminUsers, getUser, impersonateUser, setUserAdmin, UserDto } from "../api";
 import { BackButton } from "../components/BackButton";
+import { DropdownMenu } from "../components/DropdownMenu";
 import { formatDateEU } from "../lib/dateFormat";
 import { useConfirm } from "../components/ConfirmDialog";
 import { TranslationKey, useT } from "../i18n/I18nContext";
@@ -59,6 +60,16 @@ export default function AdminUsers() {
     }
   }
 
+  async function handleImpersonate(target: AdminUserDto) {
+    try {
+      await impersonateUser(target.id);
+      window.location.hash = "#/";
+      window.location.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   return (
     <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <div className="flex items-center gap-3 pt-3">
@@ -93,7 +104,16 @@ export default function AdminUsers() {
           </span>
           <div className="flex flex-col gap-2">
             {premiumUsers.map((u) => (
-              <UserRow key={u.id} u={u} me={me} togglingId={togglingId} onOpen={() => navigate(`/settings/admin/users/${u.id}`)} onToggleAdmin={() => handleToggleAdmin(u)} t={t} />
+              <UserRow
+                key={u.id}
+                u={u}
+                me={me}
+                togglingId={togglingId}
+                onOpen={() => navigate(`/settings/admin/users/${u.id}`)}
+                onToggleAdmin={() => handleToggleAdmin(u)}
+                onImpersonate={() => handleImpersonate(u)}
+                t={t}
+              />
             ))}
           </div>
         </div>
@@ -108,7 +128,16 @@ export default function AdminUsers() {
           )}
           <div className="flex flex-col gap-2">
             {otherUsers.map((u) => (
-              <UserRow key={u.id} u={u} me={me} togglingId={togglingId} onOpen={() => navigate(`/settings/admin/users/${u.id}`)} onToggleAdmin={() => handleToggleAdmin(u)} t={t} />
+              <UserRow
+                key={u.id}
+                u={u}
+                me={me}
+                togglingId={togglingId}
+                onOpen={() => navigate(`/settings/admin/users/${u.id}`)}
+                onToggleAdmin={() => handleToggleAdmin(u)}
+                onImpersonate={() => handleImpersonate(u)}
+                t={t}
+              />
             ))}
           </div>
         </div>
@@ -126,6 +155,7 @@ function UserRow({
   togglingId,
   onOpen,
   onToggleAdmin,
+  onImpersonate,
   t,
 }: {
   u: AdminUserDto;
@@ -133,12 +163,18 @@ function UserRow({
   togglingId: string | null;
   onOpen: () => void;
   onToggleAdmin: () => void;
+  onImpersonate: () => void;
   t: (key: TranslationKey) => string;
 }) {
   const initial = (u.name || u.handle || u.email)[0]?.toUpperCase() ?? "?";
+  const isSelf = me?.id === u.id;
+  const statusLabel = u.isPremium ? (u.premiumTrack ? (TRACK_LABEL[u.premiumTrack] ?? u.premiumTrack) : "Premium") : "Free";
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={onOpen}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onOpen()}
       className="flex items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 cursor-pointer"
       style={{ background: "var(--color-surface)" }}
     >
@@ -168,28 +204,33 @@ function UserRow({
           </span>
           <span>{t("account.joinedOn").replace("{date}", formatDateEU(u.createdAt))}</span>
         </div>
-        {u.isPremium && u.premiumTrack && (
-          <span
-            className="inline-block mt-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-            style={{ background: "color-mix(in oklab, var(--neon) 18%, transparent)", color: "var(--neon)" }}
-          >
-            {TRACK_LABEL[u.premiumTrack] ?? u.premiumTrack}
-          </span>
-        )}
-      </div>
-      {me && u.id !== me.id && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleAdmin();
-          }}
-          disabled={togglingId === u.id}
-          aria-label={u.isAdmin ? t("account.revokeAdmin") : t("account.makeAdmin")}
-          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-          style={{ background: "var(--color-neutral-900)" }}
+        <span
+          className="inline-block mt-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+          style={
+            u.isPremium
+              ? { background: "color-mix(in oklab, var(--neon) 18%, transparent)", color: "var(--neon)" }
+              : { background: "var(--color-neutral-800)", color: "var(--color-neutral-500)" }
+          }
         >
-          <Crown size={15} weight={u.isAdmin ? "fill" : "regular"} color={u.isAdmin ? "var(--neon)" : "var(--color-neutral-400)"} />
-        </button>
+          {statusLabel}
+        </span>
+      </div>
+      {!isSelf && (
+        <DropdownMenu
+          items={[
+            { label: "Open", icon: <CaretRight size={16} />, onSelect: onOpen },
+            {
+              label: u.isAdmin ? t("account.revokeAdmin") : t("account.makeAdmin"),
+              icon: <Crown size={16} />,
+              onSelect: onToggleAdmin,
+            },
+            ...(u.isAdmin
+              ? []
+              : [{ label: "View as this user", icon: <Eye size={16} />, onSelect: onImpersonate }]),
+          ]}
+          triggerClassName="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+          triggerStyle={{ background: "var(--color-neutral-900)", color: togglingId === u.id ? "var(--color-neutral-600)" : "var(--color-neutral-400)" }}
+        />
       )}
     </div>
   );

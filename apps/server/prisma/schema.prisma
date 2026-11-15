@@ -460,6 +460,8 @@ model SetLog {
   setNumber   Int
   weight      Float
   reps        Int
+  plannedReps   Int?               // reps prescribed by the template at the moment this set was logged — preserves historical compliance after later template edits
+  plannedWeight Float?             // weight prescribed by the template at the moment this set was logged
   rpe         Float?               // 1-10 scale — primary effort metric
   rir         Int?                 // reps in reserve — optional secondary metric
   isWarmup    Boolean              @default(false)

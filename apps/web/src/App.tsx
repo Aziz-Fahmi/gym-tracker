@@ -65,6 +65,7 @@ const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 const AdminInvites = lazy(() => import("./pages/AdminInvites"));
 const AdminAuditLog = lazy(() => import("./pages/AdminAuditLog"));
 const AdminUserDetail = lazy(() => import("./pages/AdminUserDetail"));
+const AdminUserPremium = lazy(() => import("./pages/AdminUserPremium"));
 const AdminExerciseDuplicates = lazy(() => import("./pages/AdminExerciseDuplicates"));
 const ThemeSettings = lazy(() => import("./pages/ThemeSettings"));
 const DataSettings = lazy(() => import("./pages/DataSettings"));
@@ -215,6 +216,14 @@ export default function App() {
           element={
             <AdminGuard>
               <AdminUserDetail />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/settings/admin/users/:id/premium"
+          element={
+            <AdminGuard>
+              <AdminUserPremium />
             </AdminGuard>
           }
         />

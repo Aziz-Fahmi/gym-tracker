@@ -6,7 +6,9 @@ import type { Exercise } from "@gym-tracker/shared";
 import {
   ActivityDto,
   createCustomProgram,
+  ExerciseHistoryRow,
   getActivities,
+  getAdminUserExerciseHistory,
   getAdminUserPrograms,
   getAdminUserRepMaxes,
   getProgram,
@@ -26,6 +28,7 @@ import { SwipeToDelete } from "../components/SwipeToDelete";
 import { SetType, SetTypeSheet } from "../components/SetTypeSheet";
 import { getActivityIcon } from "../lib/activityIcons";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
+import { formatDateEU } from "../lib/dateFormat";
 import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { ClearButton } from "../components/ClearButton";
@@ -448,6 +451,11 @@ export default function CreateRoutine() {
   // coach can see roughly how hard a prescribed weight/reps will land based
   // on what the client has actually logged for that exercise before.
   const [clientRepMaxes, setClientRepMaxes] = useState<Map<string, number>>(new Map());
+  // Coaching flow only — each exercise's most recently logged session, so a
+  // coach editing numbers for "next week" can see what the client actually
+  // did last time without leaving this screen. Only the latest row is kept
+  // here (full week-by-week history is one tap away via "View in library").
+  const [clientLastResults, setClientLastResults] = useState<Map<string, ExerciseHistoryRow>>(new Map());
   const addingExerciseDraftKey = `routine-adding-exercise:${editId ?? "new"}`;
   const restoredAddingExercise = loadDraft<{ dayIndex: number }>(addingExerciseDraftKey);
   // "Add exercises" now navigates to the same dedicated picker route the
@@ -624,6 +632,21 @@ export default function CreateRoutine() {
     getAdminUserRepMaxes(forUserId, exerciseIdsKey.split(","))
       .then((rows) => setClientRepMaxes(new Map(rows.filter((r) => r.oneRM != null).map((r) => [r.exerciseId, r.oneRM as number]))))
       .catch(() => {});
+  }, [forUserId, exerciseIdsKey]);
+
+  useEffect(() => {
+    if (!forUserId || !exerciseIdsKey) {
+      setClientLastResults(new Map());
+      return;
+    }
+    const ids = exerciseIdsKey.split(",");
+    Promise.all(
+      ids.map((id) =>
+        getAdminUserExerciseHistory(forUserId, id)
+          .then((rows): [string, ExerciseHistoryRow] | null => (rows.length ? [id, rows[rows.length - 1]] : null))
+          .catch(() => null)
+      )
+    ).then((pairs) => setClientLastResults(new Map(pairs.filter((p): p is [string, ExerciseHistoryRow] => p != null))));
   }, [forUserId, exerciseIdsKey]);
 
   // Restores scroll position after returning from "View in library" on an
@@ -1510,6 +1533,11 @@ export default function CreateRoutine() {
                       )}
                     </div>
                     <div className="flex flex-col gap-1">
+                      {forUserId && clientLastResults.has(ex.exercise.id) && (
+                        <div className="text-[11px] pl-1 -mb-0.5" style={{ color: "var(--color-neutral-500)" }}>
+                          Last logged {formatDateEU(clientLastResults.get(ex.exercise.id)!.date)} — shown under each set below
+                        </div>
+                      )}
                       {(setDragOrder?.exIndex === exIndex ? setDragOrder.order : ex.sets.map((_, i) => i)).map((setIndex) => {
                         const s = ex.sets[setIndex];
                         const isDraggingThisSet = draggingSet?.exIndex === exIndex && draggingSet.setIndex === setIndex;
@@ -1518,6 +1546,12 @@ export default function CreateRoutine() {
                         // 1-based position among non-warmup sets only — warmups never
                         // occupy "set 1" regardless of how many precede this one.
                         const workingNumber = ex.sets.slice(0, setIndex + 1).filter((x) => !x.isWarmup).length;
+                        // Lines up this set's row against the SAME working-set position
+                        // from the client's last logged session for this exercise, so a
+                        // coach can see what actually happened last time directly under
+                        // the field they're about to change — warmups have no tracked
+                        // history (computeExerciseHistory excludes them), so skip those.
+                        const lastResult = !s.isWarmup ? clientLastResults.get(ex.exercise.id)?.sets[workingNumber - 1] : undefined;
                         return (
                           <div
                             key={setIndex}
@@ -1547,6 +1581,12 @@ export default function CreateRoutine() {
                               rpe={rpe}
                               isTimed={ex.exercise.isTimed}
                             />
+                            {lastResult && (
+                              <div className="text-[11px] pl-3 -mt-0.5 mb-0.5" style={{ color: "var(--color-neutral-500)" }}>
+                                Last week: {toDisplayWeight(lastResult.weight, weightUnit)}
+                                {weightUnit} × {lastResult.reps}
+                              </div>
+                            )}
                           </div>
                         );
                       })}

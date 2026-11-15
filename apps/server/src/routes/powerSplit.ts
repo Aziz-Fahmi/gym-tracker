@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Request, Router } from "express";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
 import {
@@ -21,6 +21,17 @@ async function loadBlockOr404(userId: string, blockId: string) {
   return row as PowerSplitBlockRow | null;
 }
 
+// Mirrors the ?forUserId= coach-mode pattern used for Bodybuilding
+// (useBodybuildingPlan.ts / admin.ts): an admin viewing/managing someone
+// else's split passes ?forUserId=<target>, which is honored in place of
+// their own id. Any other caller (including a non-admin passing it) is
+// silently scoped to themselves only — never to an arbitrary other user.
+function resolveUserId(req: Request): string {
+  const forUserId = req.query.forUserId as string | undefined;
+  if (forUserId && req.user!.isAdmin) return forUserId;
+  return req.user!.id;
+}
+
 function audit(blockId: string, action: string, payload: unknown) {
   return prisma.powerSplitAudit.create({ data: { blockId, action, payload: JSON.stringify(payload) } });
 }
@@ -30,7 +41,7 @@ function audit(blockId: string, action: string, payload: unknown) {
 powerSplitRouter.get(
   "/blocks",
   asyncHandler(async (req, res) => {
-    const rows = await prisma.powerSplitBlock.findMany({ where: { userId: req.user!.id }, orderBy: { blockNumber: "desc" } });
+    const rows = await prisma.powerSplitBlock.findMany({ where: { userId: resolveUserId(req) }, orderBy: { blockNumber: "desc" } });
     res.json(
       rows.map((r) => ({
         id: r.id,
@@ -48,7 +59,7 @@ powerSplitRouter.get(
 powerSplitRouter.get(
   "/blocks/:id",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
     res.json(toClientBlock(row));
   })
@@ -62,11 +73,11 @@ powerSplitRouter.get(
 powerSplitRouter.delete(
   "/blocks/:id",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
 
     const laterBlocks = await prisma.powerSplitBlock.findMany({
-      where: { userId: req.user!.id, blockNumber: { gt: row.blockNumber } },
+      where: { userId: resolveUserId(req), blockNumber: { gt: row.blockNumber } },
       orderBy: { blockNumber: "asc" },
       select: { id: true, blockNumber: true },
     });
@@ -84,10 +95,15 @@ powerSplitRouter.delete(
 
 // POST /api/power-split/blocks — generate a new block. A missing or
 // non-positive max blocks generation with a field error (never silently
-// clamped).
+// clamped). Admin-provisioned, same as Bodybuilding: a non-admin can only
+// ever get a block an admin actually built for them (resolveUserId below,
+// via ?forUserId=) or one they were already running before this gate
+// existed — they can never generate a new one for themselves.
 powerSplitRouter.post(
   "/blocks",
   asyncHandler(async (req, res) => {
+    if (!req.user!.isAdmin) return res.status(403).json({ error: "Ask your coach to set up a Powerlifting Split for you" });
+
     const { plates, maxesKg, bumps, overrides: seedOverrides } = req.body as {
       plates: { unit: "kg" | "lb"; barKg: number; smallestPlateKg: number; dumbbellStepKg: number; cableStepKg: number };
       maxesKg: { bench: number; squat: number; deadlift: number; ohp: number };
@@ -129,12 +145,13 @@ powerSplitRouter.post(
     // thrown error here).
     generateBlock({ plates: plateSettings, maxes, overrides });
 
-    const lastBlock = await prisma.powerSplitBlock.findFirst({ where: { userId: req.user!.id }, orderBy: { blockNumber: "desc" } });
+    const targetUserId = resolveUserId(req);
+    const lastBlock = await prisma.powerSplitBlock.findFirst({ where: { userId: targetUserId }, orderBy: { blockNumber: "desc" } });
     const blockNumber = (lastBlock?.blockNumber ?? 0) + 1;
 
     const row = await prisma.powerSplitBlock.create({
       data: {
-        userId: req.user!.id,
+        userId: targetUserId,
         blockNumber,
         plates: JSON.stringify(plateSettings),
         maxes: JSON.stringify(maxes),
@@ -153,7 +170,7 @@ powerSplitRouter.post(
 powerSplitRouter.post(
   "/blocks/:id/add-week",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
     if (row.closedAt) return res.status(400).json({ error: "Block is closed" });
     const { expectedVersion } = req.body as { expectedVersion?: number };
@@ -173,7 +190,7 @@ powerSplitRouter.post(
 powerSplitRouter.post(
   "/blocks/:id/remove-week",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
     if (row.extensionWeeksTaken <= 0) return res.status(400).json({ error: "No extension week to remove" });
 
@@ -203,7 +220,7 @@ powerSplitRouter.post(
 powerSplitRouter.post(
   "/blocks/:id/edit",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
 
     const body = req.body as {
@@ -276,7 +293,7 @@ powerSplitRouter.post(
 powerSplitRouter.post(
   "/blocks/:id/plate-change",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
 
     const { smallestPlateKg } = req.body as { smallestPlateKg: number };
@@ -314,7 +331,7 @@ powerSplitRouter.post(
 powerSplitRouter.post(
   "/blocks/:id/close",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
     if (row.closedAt) return res.status(400).json({ error: "Block already closed" });
 
@@ -327,7 +344,7 @@ powerSplitRouter.post(
     });
     await prisma.powerSplitBlockHistory.create({
       data: {
-        userId: req.user!.id,
+        userId: resolveUserId(req),
         blockId: row.id,
         blockNumber: row.blockNumber,
         liftSummaries: JSON.stringify(liftSummaries),
@@ -342,7 +359,7 @@ powerSplitRouter.post(
 powerSplitRouter.get(
   "/history",
   asyncHandler(async (req, res) => {
-    const rows = await prisma.powerSplitBlockHistory.findMany({ where: { userId: req.user!.id }, orderBy: { blockNumber: "asc" } });
+    const rows = await prisma.powerSplitBlockHistory.findMany({ where: { userId: resolveUserId(req) }, orderBy: { blockNumber: "asc" } });
     res.json(rows.map((r) => ({ ...r, liftSummaries: JSON.parse(r.liftSummaries) })));
   })
 );
@@ -352,7 +369,7 @@ powerSplitRouter.get(
 powerSplitRouter.post(
   "/blocks/:id/undo",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
     const last = await prisma.powerSplitAudit.findFirst({ where: { blockId: row.id, undone: false }, orderBy: { createdAt: "desc" } });
     if (!last) return res.status(400).json({ error: "Nothing to undo" });
@@ -386,7 +403,7 @@ powerSplitRouter.post(
 powerSplitRouter.post(
   "/blocks/:id/redo",
   asyncHandler(async (req, res) => {
-    const row = await loadBlockOr404(req.user!.id, req.params.id);
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
     const lastUndone = await prisma.powerSplitAudit.findFirst({ where: { blockId: row.id, undone: true }, orderBy: { createdAt: "desc" } });
     if (!lastUndone) return res.status(400).json({ error: "Nothing to redo" });
@@ -404,7 +421,7 @@ powerSplitRouter.post(
     } else if (lastUndone.action === "closeBlock") {
       data.closedAt = new Date();
       await prisma.powerSplitBlockHistory.create({
-        data: { userId: req.user!.id, blockId: row.id, blockNumber: row.blockNumber, liftSummaries: JSON.stringify(payload.liftSummaries) },
+        data: { userId: resolveUserId(req), blockId: row.id, blockNumber: row.blockNumber, liftSummaries: JSON.stringify(payload.liftSummaries) },
       });
     } else {
       return res.status(400).json({ error: `Cannot redo action "${lastUndone.action}"` });

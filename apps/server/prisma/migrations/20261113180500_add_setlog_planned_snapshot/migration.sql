@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "SetLog" ADD COLUMN "plannedReps" INTEGER;
+ALTER TABLE "SetLog" ADD COLUMN "plannedWeight" DOUBLE PRECISION;

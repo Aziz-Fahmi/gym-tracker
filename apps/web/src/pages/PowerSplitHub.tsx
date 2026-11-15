@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Barbell, CalendarCheck, CaretRight, CheckCircle, FileText, HeartStraight, Info, Lightning, Lock, Minus, Plus, Scales, TrendDown, TrendUp, X } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
@@ -10,7 +10,7 @@ import { Nav } from "../components/Nav";
 import { SegmentBar } from "../components/SegmentBar";
 import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettings } from "@gym-tracker/shared";
 import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
-import { createPowerSplitBlock, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
+import { createPowerSplitBlock, getAdminUser, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
 import { DAY_FOCUS, getPersistedDay, getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
 import { usePremiumStatus } from "../lib/premium";
 import { safeSetItem } from "../lib/safeStorage";
@@ -65,9 +65,19 @@ interface PrefillMaxes {
 export default function PowerSplitHub() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const hasFloatingBar = useActiveWorkoutBar();
   const prefill = (location.state as { prefillMaxes?: PrefillMaxes } | null)?.prefillMaxes ?? null;
   const prefillOverrides = (location.state as { prefillOverrides?: PsOverride[] } | null)?.prefillOverrides ?? null;
+
+  // Coach mode, same as useBodybuildingPlan: an admin opening this page with
+  // ?forUserId=<id> (reached from AdminUserDetail's Powerlifting card) sees
+  // and provisions *that* user's split instead of their own — the server
+  // enforces the admin check on every call this makes (resolveUserId in
+  // powerSplit.ts), so this is trustworthy even if something upstream forgot
+  // to hide the link.
+  const forUserId = searchParams.get("forUserId");
+  const [forUserName, setForUserName] = useState<string | null>(null);
 
   const { isPremium, premiumTrack, loading: premiumLoading } = usePremiumStatus();
   const [isAdmin, setIsAdmin] = useState(false);
@@ -82,15 +92,23 @@ export default function PowerSplitHub() {
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   useEffect(() => {
-    listPowerSplitBlocks()
+    listPowerSplitBlocks(forUserId ?? undefined)
       .then(setBlocks)
       .catch(() => setBlocks([]));
-    getPowerSplitHistory().then(setHistory).catch(() => {});
+    getPowerSplitHistory(forUserId ?? undefined)
+      .then(setHistory)
+      .catch(() => {});
     getUser()
       .then((u) => setIsAdmin(u.isAdmin))
       .catch(() => {});
-    if (!localStorage.getItem(ONBOARDING_SEEN_KEY)) setOnboardingOpen(true);
-  }, []);
+    if (forUserId) {
+      getAdminUser(forUserId)
+        .then((u) => setForUserName(u.name || u.handle || u.email))
+        .catch(() => {});
+    } else if (!localStorage.getItem(ONBOARDING_SEEN_KEY)) {
+      setOnboardingOpen(true);
+    }
+  }, [forUserId]);
 
   function closeOnboarding() {
     safeSetItem(ONBOARDING_SEEN_KEY, "1");
@@ -113,10 +131,10 @@ export default function PowerSplitHub() {
       setOpenBlockDetail(null);
       return;
     }
-    getPowerSplitBlock(openBlock.id)
+    getPowerSplitBlock(openBlock.id, forUserId ?? undefined)
       .then(setOpenBlockDetail)
       .catch(() => {});
-  }, [openBlock?.id]);
+  }, [openBlock?.id, forUserId]);
 
   const historyByBlockId = useMemo(() => new Map(history.map((h) => [h.blockId, h])), [history]);
 
@@ -139,6 +157,13 @@ export default function PowerSplitHub() {
   // of 4" without a dedicated fetch.
   const currentDay = openBlockDetail ? getPersistedDay(openBlockDetail.id) ?? 1 : null;
 
+  // Mirrors Bodybuilding's model: a self-service lifter can only self-create
+  // once premium-gated onto this track; an admin (their own account, or
+  // coach mode for someone else) always can, since the "ask your coach"
+  // wall doesn't apply to the coach.
+  const canSelfServiceCreate = isAdmin || !!forUserId || (isPremium && (premiumTrack === "powerlifting" || premiumTrack === "both"));
+  const hasAnyBlocks = (blocks?.length ?? 0) > 0;
+
   return (
     <div
       className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[184px]" : "pb-28"} max-w-lg mx-auto flex flex-col gap-5 animate-gt-page`}
@@ -155,31 +180,33 @@ export default function PowerSplitHub() {
         </button>
       </div>
 
-      {premiumLoading ? (
+      {forUserId && forUserName && (
+        <div className="rounded-xl px-3 py-2 text-xs font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+          Managing {forUserName}'s Powerlifting Split
+        </div>
+      )}
+
+      {premiumLoading || blocks === null ? (
         <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
           Loading…
         </p>
-      ) : !isPremium || (!isAdmin && premiumTrack !== "powerlifting" && premiumTrack !== "both") ? (
+      ) : !hasAnyBlocks && !canSelfServiceCreate ? (
         <div className="flex flex-col items-center text-center gap-3 rounded-2xl p-6 mt-6" style={{ background: "var(--color-surface)" }}>
           <span className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)", color: "var(--neon)" }}>
             <Lock size={22} />
           </span>
-          <span className="text-base font-semibold">Premium feature</span>
+          <span className="text-base font-semibold">No split yet</span>
           <span className="text-sm leading-snug" style={{ color: "var(--color-neutral-400)" }}>
-            {isPremium
-              ? "Your premium account is on the Bodybuilding track, not Powerlifting Split — ask me to switch it if that's what you want instead."
-              : "Upgrade to premium to generate your own powerlifting split."}
+            {!isPremium
+              ? "Ask your coach to set up a Powerlifting Split for you."
+              : premiumTrack === "bodybuilding"
+                ? "Your premium account is on the Bodybuilding track, not Powerlifting Split — ask me to switch it if that's what you want instead."
+                : "Ask your coach to set up a Powerlifting Split for you."}
           </span>
         </div>
       ) : (
         <>
-          {blocks === null && (
-            <p className="text-sm" style={{ color: "var(--color-neutral-500)" }}>
-              Loading…
-            </p>
-          )}
-
-          {blocks !== null && !showSetup && (
+          {!showSetup && (
         <div className="flex flex-col gap-3">
           {openBlock && (
             <div
@@ -190,15 +217,17 @@ export default function PowerSplitHub() {
                 <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
                   <Lightning size={18} weight="duotone" />
                 </span>
-                <button onClick={() => navigate(`/workout/power-split/${openBlock.id}`)} className="flex-1 flex flex-col gap-0.5 text-left">
+                <button onClick={() => !forUserId && navigate(`/workout/power-split/${openBlock.id}`)} className="flex-1 flex flex-col gap-0.5 text-left">
                   <span className="text-sm font-semibold">Block {openBlock.blockNumber}</span>
                   <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                     {currentWeekInfo ? `Week ${currentWeekInfo.pos} of ${currentWeekInfo.total}` : "Loading…"}
                   </span>
                 </button>
-                <button onClick={() => navigate(`/workout/power-split/${openBlock.id}`)} aria-label="Open block">
-                  <CaretRight size={14} color="var(--color-neutral-600)" />
-                </button>
+                {!forUserId && (
+                  <button onClick={() => navigate(`/workout/power-split/${openBlock.id}`)} aria-label="Open block">
+                    <CaretRight size={14} color="var(--color-neutral-600)" />
+                  </button>
+                )}
               </div>
 
               {currentWeekInfo && <SegmentBar total={currentWeekInfo.total} filled={currentWeekInfo.pos} dimCurrent />}
@@ -223,21 +252,23 @@ export default function PowerSplitHub() {
                 ))}
               </div>
 
-              <button
-                onClick={() => navigate(`/workout/power-split/${openBlock.id}/health`)}
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
-                style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
-              >
-                <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
-                  <HeartStraight size={14} weight="fill" />
-                </span>
-                <span className="flex-1 text-xs font-semibold">Block Health</span>
-                <CaretRight size={13} color="var(--color-neutral-600)" />
-              </button>
+              {!forUserId && (
+                <button
+                  onClick={() => navigate(`/workout/power-split/${openBlock.id}/health`)}
+                  className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+                  style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
+                >
+                  <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
+                    <HeartStraight size={14} weight="fill" />
+                  </span>
+                  <span className="flex-1 text-xs font-semibold">Block Health</span>
+                  <CaretRight size={13} color="var(--color-neutral-600)" />
+                </button>
+              )}
             </div>
           )}
 
-          {!openBlock && blocks.length === 0 && (
+          {!openBlock && !forUserId && blocks.length === 0 && (
             <button onClick={() => setOnboardingOpen(true)} className="rounded-2xl p-4 flex items-center gap-3 text-left" style={{ background: "var(--color-neutral-900)" }}>
               <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)", color: "var(--neon)" }}>
                 <Info size={18} />
@@ -252,10 +283,10 @@ export default function PowerSplitHub() {
             </button>
           )}
 
-          {!openBlock && (
+          {!openBlock && canSelfServiceCreate && (
             <button onClick={() => setShowSetup(true)} className="btn-primary w-full h-12 text-[15px] flex items-center justify-center gap-2">
               <Barbell size={18} weight="bold" />
-              Start a new split
+              {forUserId ? "Set up a new split" : "Start a new split"}
             </button>
           )}
 
@@ -276,7 +307,7 @@ export default function PowerSplitHub() {
                     className="rounded-2xl overflow-hidden"
                     style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--color-neutral-700) 30%, var(--color-neutral-900)), var(--color-neutral-900))" }}
                   >
-                    <button onClick={() => navigate(`/workout/power-split/${b.id}`)} className="w-full flex items-center gap-3 p-3.5 text-left">
+                    <button onClick={() => !forUserId && navigate(`/workout/power-split/${b.id}`)} className="w-full flex items-center gap-3 p-3.5 text-left">
                       <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-400)" }}>
                         <CheckCircle size={17} weight="duotone" />
                       </span>
@@ -310,7 +341,7 @@ export default function PowerSplitHub() {
                     {/* Minimalist teaser for the full Block Health page's
                         summary card — just enough to decide whether it's
                         worth opening, not a repeat of it. */}
-                    {cleanCount != null && (
+                    {cleanCount != null && !forUserId && (
                       <button
                         onClick={() => navigate(`/workout/power-split/${b.id}/health`)}
                         className="w-full flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-medium"
@@ -336,8 +367,24 @@ export default function PowerSplitHub() {
               nextBlockNumber={(blocks?.length ?? 0) + 1}
               prefill={prefill}
               prefillOverrides={prefillOverrides}
+              forUserId={forUserId ?? undefined}
               onCancel={() => setShowSetup(false)}
-              onCreated={(id) => navigate(`/workout/power-split/${id}`)}
+              // Coach mode has no forUserId-aware detail/day/sheet page to
+              // land on yet — the target user logs their own split from
+              // their own self-service view, same as Bodybuilding (admin
+              // provisions it, the lifter uses it). Just confirm and go
+              // back to the hub's summary instead of navigating into a page
+              // that would 404 for the admin.
+              onCreated={(id) => {
+                if (forUserId) {
+                  setShowSetup(false);
+                  listPowerSplitBlocks(forUserId)
+                    .then(setBlocks)
+                    .catch(() => {});
+                } else {
+                  navigate(`/workout/power-split/${id}`);
+                }
+              }}
             />
           )}
 
@@ -400,12 +447,14 @@ function SetupForm({
   nextBlockNumber,
   prefill,
   prefillOverrides,
+  forUserId,
   onCancel,
   onCreated,
 }: {
   nextBlockNumber: number;
   prefill: PrefillMaxes | null;
   prefillOverrides: PsOverride[] | null;
+  forUserId?: string;
   onCancel: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -564,12 +613,17 @@ function SetupForm({
     setError(null);
     try {
       const overrides = [...(prefillOverrides ?? []), ...accessoryEditOverrides()];
-      const block = await createPowerSplitBlock({
-        plates: { unit: "kg", barKg, smallestPlateKg, dumbbellStepKg, cableStepKg },
-        maxesKg: maxes,
-        overrides: overrides.length > 0 ? overrides : undefined,
-      });
-      await addMainLiftsToPrTable();
+      const block = await createPowerSplitBlock(
+        {
+          plates: { unit: "kg", barKg, smallestPlateKg, dumbbellStepKg, cableStepKg },
+          maxesKg: maxes,
+          overrides: overrides.length > 0 ? overrides : undefined,
+        },
+        forUserId
+      );
+      // The PR-table merge reads/writes the caller's own user row — only
+      // meaningful for a self-service create, never for coach mode.
+      if (!forUserId) await addMainLiftsToPrTable();
       onCreated(block.id);
     } catch (e) {
       setError((e as Error).message);

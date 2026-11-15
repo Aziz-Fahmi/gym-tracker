@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Barbell, Check, Crown, Eye, Globe, HeartStraight, Key, Lock, PencilSimple, Ruler, Sparkle, Ticket, UsersThree, X } from "@phosphor-icons/react";
+import { Barbell, CaretRight, Check, Crown, Eye, Globe, Key, Lightning, Lock, PencilSimple, Ruler, Sparkle, Ticket, UsersThree, X } from "@phosphor-icons/react";
 import {
   AdminAuditLogDto,
   AdminEditableFields,
@@ -8,6 +8,7 @@ import {
   getAdminAuditLog,
   getAdminUser,
   impersonateUser,
+  PremiumTrack,
   resetUserPassword,
   setUserAdmin,
   setUserPremium,
@@ -18,9 +19,15 @@ import { calculateAge } from "../lib/age";
 import { formatDateEU } from "../lib/dateFormat";
 import { useT } from "../i18n/I18nContext";
 import { BIO_MAX_LENGTH, HANDLE_MAX_LENGTH, NAME_MAX_LENGTH, useCharLimitWarning, useNumericLimitWarning } from "../lib/inputLimits";
-import { InlineFieldWarning } from "../components/Toast";
+import { InlineFieldWarning, Toast } from "../components/Toast";
 
 const SEX_OPTIONS = ["Male", "Female", "Other", "Prefer not to say"];
+
+const TRACK_LABEL: Record<PremiumTrack, string> = {
+  bodybuilding: "Bodybuilding",
+  powerlifting: "Powerlifting",
+  both: "Bodybuilding + Powerlifting",
+};
 
 const FIELD_LABELS: Record<string, string> = {
   name: "Name",
@@ -44,7 +51,7 @@ export default function AdminUserDetail() {
   const [error, setError] = useState<string | null>(null);
   const [toggling, setToggling] = useState(false);
   const [togglingPremium, setTogglingPremium] = useState(false);
-  const [showTrackPicker, setShowTrackPicker] = useState(false);
+  const [premiumToast, setPremiumToast] = useState<{ message: string; undo: () => void } | null>(null);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<AdminEditableFields | null>(null);
   const [saving, setSaving] = useState(false);
@@ -165,28 +172,37 @@ export default function AdminUserDetail() {
     }
   }
 
-  // Granting premium needs a track (bodybuilding vs powerlifting) the first
-  // time — the server 400s without one. Revoking, or re-granting to someone
-  // who already has a track from before, skips the picker and goes straight
-  // through.
-  function handleTogglePremium() {
-    if (!user) return;
-    if (user.isPremium) {
-      void grantOrRevokePremium(false);
-    } else if (user.premiumTrack) {
-      void grantOrRevokePremium(true, user.premiumTrack);
-    } else {
-      setShowTrackPicker(true);
-    }
-  }
+  // Two independent switches, not a three-way track picker — "which premium
+  // feature(s) does this account get" is naturally two yes/no questions
+  // (Bodybuilding, Powerlifting), not one of three mutually-exclusive radio
+  // options. Both off means fully revoked; one or both on derives the
+  // existing isPremium/premiumTrack fields the server already expects.
+  const bodybuildingOn = !!user?.isPremium && (user.premiumTrack === "bodybuilding" || user.premiumTrack === "both");
+  const powerliftingOn = !!user?.isPremium && (user.premiumTrack === "powerlifting" || user.premiumTrack === "both");
 
-  async function grantOrRevokePremium(next: boolean, track?: "bodybuilding" | "powerlifting" | "both") {
+  async function togglePremiumTrack(which: "bodybuilding" | "powerlifting") {
     if (!user) return;
+    const nextBb = which === "bodybuilding" ? !bodybuildingOn : bodybuildingOn;
+    const nextPl = which === "powerlifting" ? !powerliftingOn : powerliftingOn;
+    const nextIsPremium = nextBb || nextPl;
+    const nextTrack: PremiumTrack | undefined = nextBb && nextPl ? "both" : nextBb ? "bodybuilding" : nextPl ? "powerlifting" : undefined;
+
+    const wasIsPremium = user.isPremium;
+    const wasTrack = user.premiumTrack;
+    const name = user.name || user.handle || user.email;
+
     setTogglingPremium(true);
-    setShowTrackPicker(false);
+    setError(null);
     try {
-      const res = await setUserPremium(user.id, next, track);
+      const res = await setUserPremium(user.id, nextIsPremium, nextTrack);
       setUser({ ...user, isPremium: res.isPremium, premiumTrack: res.premiumTrack });
+      setPremiumToast({
+        message: nextIsPremium ? `${name} now has ${TRACK_LABEL[nextTrack!]}` : `Revoked premium from ${name}`,
+        undo: async () => {
+          const reverted = await setUserPremium(user.id, wasIsPremium, wasTrack ?? undefined);
+          setUser((u) => (u ? { ...u, isPremium: reverted.isPremium, premiumTrack: reverted.premiumTrack } : u));
+        },
+      });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -254,27 +270,6 @@ export default function AdminUserDetail() {
                 <Crown size={14} weight={user.isAdmin ? "fill" : "regular"} />
                 {user.isAdmin ? t("account.revokeAdmin") : t("account.makeAdmin")}
               </button>
-              <button
-                onClick={handleTogglePremium}
-                disabled={togglingPremium}
-                className="shrink-0 h-9 px-4 rounded-full text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap"
-                style={{
-                  background: user.isPremium ? "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" : "var(--color-neutral-900)",
-                  color: user.isPremium ? "var(--color-accent)" : "var(--color-text)",
-                }}
-              >
-                <Sparkle size={14} weight={user.isPremium ? "fill" : "regular"} />
-                {user.isPremium ? "Revoke premium" : "Grant premium"}
-              </button>
-              {user.isPremium && user.premiumTrack && (
-                <button
-                  onClick={() => setShowTrackPicker(true)}
-                  className="text-[11px] font-medium underline underline-offset-2"
-                  style={{ color: "var(--color-neutral-500)" }}
-                >
-                  {user.premiumTrack === "both" ? "Both tracks" : user.premiumTrack === "bodybuilding" ? "Bodybuilding track" : "Powerlifting track"} · change
-                </button>
-              )}
               <button onClick={startEditing} className="shrink-0 h-9 px-4 rounded-full text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap" style={{ background: "var(--color-neutral-900)" }}>
                 <PencilSimple size={14} /> Edit account
               </button>
@@ -306,49 +301,48 @@ export default function AdminUserDetail() {
             )}
           </div>
 
-          {showTrackPicker && (
-            <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold">Choose a track</span>
-                <button
-                  onClick={() => setShowTrackPicker(false)}
-                  aria-label="Cancel"
-                  className="w-7 h-7 rounded-full flex items-center justify-center"
-                  style={{ color: "var(--color-neutral-400)" }}
-                >
-                  <X size={14} weight="bold" />
-                </button>
-              </div>
-              <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                Which Plan Builder does this account get? Changeable anytime from here.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => grantOrRevokePremium(true, "bodybuilding")}
-                  disabled={togglingPremium}
-                  className="flex-1 h-11 rounded-xl text-sm font-semibold"
-                  style={{ background: "var(--color-neutral-900)" }}
-                >
-                  Bodybuilding
-                </button>
-                <button
-                  onClick={() => grantOrRevokePremium(true, "powerlifting")}
-                  disabled={togglingPremium}
-                  className="flex-1 h-11 rounded-xl text-sm font-semibold"
-                  style={{ background: "var(--color-neutral-900)" }}
-                >
-                  Powerlifting
-                </button>
-                <button
-                  onClick={() => grantOrRevokePremium(true, "both")}
-                  disabled={togglingPremium}
-                  className="flex-1 h-11 rounded-xl text-sm font-semibold"
-                  style={{ background: "var(--color-neutral-900)" }}
-                >
-                  Both
-                </button>
-              </div>
+          <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
+            <div className="flex items-center gap-1.5 text-sm font-semibold">
+              <Sparkle size={16} weight="bold" color="var(--neon)" /> Premium access
             </div>
+            <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              Which Plan Builder feature(s) does this account get? Each is independent — on means they have it, off
+              revokes just that one.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <TrackSwitch
+                label="Bodybuilding"
+                icon={<Barbell size={14} weight="bold" />}
+                on={bodybuildingOn}
+                disabled={togglingPremium}
+                onClick={() => togglePremiumTrack("bodybuilding")}
+              />
+              <TrackSwitch
+                label="Powerlifting"
+                icon={<Lightning size={14} weight="bold" />}
+                on={powerliftingOn}
+                disabled={togglingPremium}
+                onClick={() => togglePremiumTrack("powerlifting")}
+              />
+            </div>
+            {user.isPremium && (
+              <button
+                onClick={() => navigate(`/settings/admin/users/${user.id}/premium`)}
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+                style={{ background: "var(--color-neutral-900)" }}
+              >
+                <span className="flex-1 text-sm font-semibold">Manage premium features</span>
+                <CaretRight size={14} color="var(--color-neutral-600)" />
+              </button>
+            )}
+          </div>
+
+          {premiumToast && (
+            <Toast
+              message={premiumToast.message}
+              onDone={() => setPremiumToast(null)}
+              action={{ label: "Undo", onClick: () => void premiumToast.undo() }}
+            />
           )}
 
           {resettingPassword && (
@@ -376,61 +370,6 @@ export default function AdminUserDetail() {
               >
                 <Key size={16} weight="bold" /> {resetSaving ? "Saving…" : "Set password"}
               </button>
-            </div>
-          )}
-
-          {user.isPremium && (
-            <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
-              <div className="flex items-center gap-1.5 text-sm font-semibold">
-                <Barbell size={16} weight="bold" color="var(--neon)" /> Bodybuilding
-              </div>
-              {user.bodybuildingProgram ? (
-                <button
-                  onClick={() =>
-                    navigate(`/routines/${user.bodybuildingProgram!.id}/edit?forUserId=${user.id}`, {
-                      state: { forUserName: user.name || user.handle || user.email },
-                    })
-                  }
-                  className="flex items-center gap-3 rounded-2xl p-3 text-left"
-                  style={{ background: "var(--color-neutral-900)" }}
-                >
-                  <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}>
-                    <Barbell size={16} weight="duotone" />
-                  </span>
-                  <div className="flex-1 flex flex-col gap-0.5 min-w-0">
-                    <span className="text-sm font-semibold truncate">{user.bodybuildingProgram.name}</span>
-                    <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                      Active plan · assigned {formatDateEU(user.bodybuildingProgram.createdAt)} · tap to view/edit
-                    </span>
-                  </div>
-                  <PencilSimple size={14} style={{ color: "var(--color-neutral-500)" }} />
-                </button>
-              ) : (
-                <p className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                  No bodybuilding split assigned yet.
-                </p>
-              )}
-              <div className="flex gap-2">
-                <button
-                  onClick={() =>
-                    navigate(`/routines/new?forUserId=${user.id}`, { state: { forUserName: user.name || user.handle || user.email } })
-                  }
-                  className="btn-primary flex-1 h-11 text-sm flex items-center justify-center gap-1.5"
-                >
-                  <Barbell size={16} weight="bold" /> {user.bodybuildingProgram ? "Create replacement split" : "Create split"}
-                </button>
-                {user.bodybuildingProgram && (
-                  <button
-                    onClick={() =>
-                      navigate(`/workout/bodybuilding?forUserId=${user.id}`, { state: { forUserName: user.name || user.handle || user.email } })
-                    }
-                    className="flex-1 h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5"
-                    style={{ background: "var(--color-neutral-900)" }}
-                  >
-                    <HeartStraight size={16} weight="bold" /> View progress
-                  </button>
-                )}
-              </div>
             </div>
           )}
 
@@ -573,6 +512,36 @@ export default function AdminUserDetail() {
         </>
       )}
     </div>
+  );
+}
+
+function TrackSwitch({
+  label,
+  icon,
+  on,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  on: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className="h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+      style={{
+        background: on ? "color-mix(in oklab, var(--neon) 18%, var(--color-neutral-900))" : "var(--color-neutral-900)",
+        color: on ? "var(--color-accent)" : "var(--color-neutral-400)",
+        border: on ? "1px solid color-mix(in oklab, var(--neon) 40%, transparent)" : "1px solid transparent",
+      }}
+    >
+      {icon}
+      {label}
+    </button>
   );
 }
 

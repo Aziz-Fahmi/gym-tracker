@@ -10,10 +10,28 @@
 const { exec, spawn } = require("child_process");
 const net = require("net");
 const path = require("path");
+const fs = require("fs");
 
 const ROOT = path.join(__dirname, "..");
 const SERVER_PORT = 4001;
 const WEB_PORT = 5174;
+
+// Same helper as control-server.js's own readEnvVar — reads a value
+// straight off disk instead of trusting process.env, which is exactly the
+// thing that's unsafe to trust here (see the DATABASE_URL comment below).
+function readEnvVar(envPath, varName) {
+  try {
+    const contents = fs.readFileSync(envPath, "utf-8");
+    const pattern = new RegExp(`^\\s*${varName}\\s*=\\s*(.*)\\s*$`);
+    for (const line of contents.split("\n")) {
+      const match = line.match(pattern);
+      if (match) return match[1].trim().replace(/^["']|["']$/g, "");
+    }
+  } catch (e) {
+    console.error(`Could not read ${varName} from ${envPath}:`, e.message);
+  }
+  return null;
+}
 
 function isPortOpen(port) {
   return new Promise((resolve) => {
@@ -149,14 +167,23 @@ async function start(onOutput) {
   });
 
   log(`Starting dev instance — server on :${SERVER_PORT}, web on :${WEB_PORT} ...\n`);
-  // PORT is pinned explicitly here, not left to .env.development alone —
-  // spawnDetached merges this process's own full env into the child's, and
-  // dotenv.config() (called inside dist-dev/index.js) never overrides an
-  // already-set env var. If PORT=4000 is sitting in whatever launched this
-  // control process for any reason, the dev backend would otherwise
-  // silently inherit it and crash with EADDRINUSE trying to bind prod's
-  // port instead of its own — exactly what happened once in practice.
-  spawnDetached("node", ["dist-dev/index.js"], path.join(ROOT, "apps", "server"), { APP_ENV: "development", PORT: String(SERVER_PORT) });
+  // PORT and DATABASE_URL are both pinned explicitly here, not left to
+  // .env.development alone — spawnDetached merges this process's own full
+  // env into the child's, and dotenv.config() (called inside
+  // dist-dev/index.js) never overrides an already-set env var. PORT=4000
+  // leaking through once already caused the dev backend to crash with
+  // EADDRINUSE trying to bind prod's port. The same leak silently pointed
+  // the dev backend at *prod's* DATABASE_URL instead of gymtracker_dev for
+  // an unknown stretch — no crash, since both are valid Postgres URLs, just
+  // every admin action in "dev" was actually reading/writing production's
+  // database the whole time. Reading dev's own value straight from
+  // .env.development here and forcing it into the child's env closes off
+  // that inheritance path the same way PORT's fix already did.
+  spawnDetached("node", ["dist-dev/index.js"], path.join(ROOT, "apps", "server"), {
+    APP_ENV: "development",
+    PORT: String(SERVER_PORT),
+    DATABASE_URL: readEnvVar(path.join(ROOT, "apps", "server", ".env.development"), "DATABASE_URL"),
+  });
   spawnDetached("npx", ["vite", "preview"], path.join(ROOT, "apps", "web"), {
     WEB_PORT: String(WEB_PORT),
     API_PORT: String(SERVER_PORT),

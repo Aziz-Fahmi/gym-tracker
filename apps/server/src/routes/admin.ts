@@ -3,6 +3,7 @@ import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createSessionToken, hashPassword, IMPERSONATOR_COOKIE_NAME, readCookie, SESSION_COOKIE_NAME } from "../lib/auth";
 import { computeDuplicateClusters } from "../lib/exerciseDedupe";
+import { parseMaxes, PowerSplitBlockRow } from "../lib/powerSplit";
 import { computeExerciseHistory, computeRepMaxes } from "./progress";
 import { listUserSessions } from "./sessions";
 
@@ -35,6 +36,7 @@ adminRouter.get(
         premiumTrack: true,
         createdAt: true,
         passwordHash: true,
+        bodybuildingProgram: { select: { id: true, name: true } },
         _count: {
           select: {
             followers: true,
@@ -104,6 +106,7 @@ adminRouter.get(
         premiumTrack: u.premiumTrack,
         createdAt: u.createdAt,
         hasPassword: u.passwordHash != null,
+        bodybuildingProgram: u.bodybuildingProgram,
         workoutCount: workoutCountById.get(u.id) ?? 0,
         followerCount: u._count.followers,
         followingCount: u._count.following,
@@ -226,6 +229,17 @@ adminRouter.patch(
       where: { id: req.params.id },
       data: { isPremium, premiumTrack: track ?? target.premiumTrack },
     });
+    if (target.isPremium !== user.isPremium || target.premiumTrack !== user.premiumTrack) {
+      await prisma.adminAuditLog.create({
+        data: {
+          adminId: req.user!.id,
+          targetUserId: target.id,
+          field: "premiumTrack",
+          oldValue: target.isPremium ? target.premiumTrack : null,
+          newValue: user.isPremium ? user.premiumTrack : null,
+        },
+      });
+    }
     res.json({ id: user.id, isPremium: user.isPremium, premiumTrack: user.premiumTrack });
   })
 );
@@ -278,6 +292,48 @@ adminRouter.post(
   })
 );
 
+// POST /api/admin/users/:id/power-split-block/:blockId/deactivate — an
+// admin-forced close, for when the admin (not the lifter) decides a block is
+// done, with no lift-by-lift feedback to collect. Writes the exact same
+// PowerSplitBlockHistory + PowerSplitAudit shape as the lifter's own
+// POST /power-split/blocks/:id/close (powerSplit.ts) — just with an empty
+// liftSummaries — so the already-existing POST /power-split/blocks/:id/undo
+// (admin-callable via ?forUserId=) reverts this for free, no new undo logic.
+adminRouter.post(
+  "/users/:id/power-split-block/:blockId/deactivate",
+  asyncHandler(async (req, res) => {
+    const row = await prisma.powerSplitBlock.findFirst({ where: { id: req.params.blockId, userId: req.params.id } });
+    if (!row) return res.status(404).json({ error: "Block not found" });
+    if (row.closedAt) return res.status(400).json({ error: "Block already closed" });
+
+    const updated = await prisma.powerSplitBlock.update({
+      where: { id: row.id, version: row.version },
+      data: { closedAt: new Date(), version: { increment: 1 } },
+    });
+    await prisma.powerSplitBlockHistory.create({
+      data: { userId: req.params.id, blockId: row.id, blockNumber: row.blockNumber, liftSummaries: JSON.stringify([]) },
+    });
+    await prisma.powerSplitAudit.create({
+      data: { blockId: row.id, action: "closeBlock", payload: JSON.stringify({ liftSummaries: [] }) },
+    });
+    res.json({ id: updated.id, closedAt: updated.closedAt });
+  })
+);
+
+// GET /api/admin/users/:id/power-split-block — the status the admin panel
+// couldn't show before this feature existed: whether this user has an open
+// Powerlifting Split block right now (Power Split has no User-row FK like
+// bodybuildingProgramId — "current" is just the one open-closedAt-null row —
+// so this is the read admin.ts needs to surface it at all).
+adminRouter.get(
+  "/users/:id/power-split-block",
+  asyncHandler(async (req, res) => {
+    const row = await prisma.powerSplitBlock.findFirst({ where: { userId: req.params.id, closedAt: null }, orderBy: { blockNumber: "desc" } });
+    if (!row) return res.json(null);
+    res.json({ id: row.id, blockNumber: row.blockNumber, maxes: parseMaxes(row as PowerSplitBlockRow), startedAt: row.startedAt });
+  })
+);
+
 // GET /api/admin/users/:id/programs — this user's own custom routines, for
 // the "Create split" flow's "choose one of their existing splits" option.
 // Only "custom" type — "531"/block programs are %TM-based and don't map onto
@@ -288,9 +344,39 @@ adminRouter.get(
     const programs = await prisma.program.findMany({
       where: { userId: req.params.id, type: "custom", deletedAt: null },
       orderBy: { createdAt: "desc" },
-      select: { id: true, name: true, description: true, createdAt: true },
+      select: { id: true, name: true, description: true, createdAt: true, blockWeeks: true },
     });
     res.json(programs);
+  })
+);
+
+// GET /api/admin/users/:id/programs/trash — this user's own soft-deleted
+// splits, admin-scoped equivalent of the self-service GET /trash (which is
+// hardcoded to req.user.id and can't see another account's trash). Powers
+// the admin Splits list's "Deleted" section so a coach can undo their own
+// mistaken delete without the client needing to do it themselves.
+adminRouter.get(
+  "/users/:id/programs/trash",
+  asyncHandler(async (req, res) => {
+    const programs = await prisma.program.findMany({
+      where: { userId: req.params.id, type: "custom", deletedAt: { not: null } },
+      orderBy: { deletedAt: "desc" },
+      select: { id: true, name: true, description: true, createdAt: true, deletedAt: true },
+    });
+    res.json(programs);
+  })
+);
+
+// POST /api/admin/users/:id/programs/:programId/restore
+adminRouter.post(
+  "/users/:id/programs/:programId/restore",
+  asyncHandler(async (req, res) => {
+    const program = await prisma.program.findFirst({
+      where: { id: req.params.programId, userId: req.params.id, deletedAt: { not: null } },
+    });
+    if (!program) return res.status(404).json({ error: "Not found in trash" });
+    await prisma.program.update({ where: { id: program.id }, data: { deletedAt: null } });
+    res.status(204).send();
   })
 );
 

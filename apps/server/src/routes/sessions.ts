@@ -480,7 +480,15 @@ sessionsRouter.post(
       entries: Array<{
         exerciseId: string;
         supersetGroup?: string | null;
-        sets: Array<{ weight: number; reps: number; isAmrap?: boolean; isWarmup?: boolean; isDropset?: boolean }>;
+        sets: Array<{
+          weight: number;
+          reps: number;
+          isAmrap?: boolean;
+          isWarmup?: boolean;
+          isDropset?: boolean;
+          plannedReps?: number | null;
+          plannedWeight?: number | null;
+        }>;
       }>;
     };
     if (!Array.isArray(entries) || entries.length === 0) {
@@ -513,6 +521,8 @@ sessionsRouter.post(
                 isAmrap: s.isAmrap ?? false,
                 isWarmup: s.isWarmup ?? false,
                 isDropset: s.isDropset ?? false,
+                plannedReps: s.plannedReps ?? null,
+                plannedWeight: s.plannedWeight ?? null,
               })),
             },
           },

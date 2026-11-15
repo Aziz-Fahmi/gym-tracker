@@ -2394,6 +2394,8 @@ export default function ActiveSession() {
         isAmrap: target.isAmrap,
         isWarmup: target.isWarmup,
         isDropset: target.isDropset,
+        plannedReps: target.targetReps ?? null,
+        plannedWeight: target.resolvedWeight ?? null,
       }));
     }
     if (exercise.isTimed) {

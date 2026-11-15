@@ -138,54 +138,84 @@ export default function BodybuildingWeekPage() {
 
           {activeDay && (
             <div className="flex flex-col gap-2.5">
-              {(activeDay.exerciseSlots ?? []).map((slot) => (
-                <div key={slot.id} className="rounded-2xl p-3.5 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
-                      <EntityImage name={slot.exercise?.name ?? "Exercise"} imageUrl={slot.exercise?.imageUrl} thumbPath={slot.exercise?.thumbPath} demoImageUrl={slot.exercise?.demoImageUrl} />
-                    </span>
-                    <div className="flex-1 min-w-0 text-[14px] font-semibold truncate">{slot.exercise?.name ?? "Exercise"}</div>
-                  </div>
-                  {slot.notes && (
-                    <p className="text-xs rounded-xl px-2.5 py-2" style={{ background: "var(--color-surface)", color: "var(--color-neutral-400)" }}>
-                      {slot.notes}
-                    </p>
-                  )}
-                  <div className="flex items-center gap-2 px-2.5 text-[10px] font-semibold" style={{ color: "var(--color-neutral-600)" }}>
-                    <span className="w-14 shrink-0">{slot.exercise?.isTimed ? "Time" : "Reps"}</span>
-                    <span className="flex-1">Weight</span>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    {(() => {
-                      let workingNumber = 0;
-                      return slot.sets.map((set) => {
-                        if (!set.isWarmup) workingNumber++;
-                        return (
-                          <div
-                            key={set.id}
-                            className="flex items-center gap-2 rounded-xl px-2.5 py-2"
-                            style={{ background: set.isWarmup ? "transparent" : "var(--color-surface)" }}
-                          >
-                            <span
-                              className="text-xs w-14 shrink-0 whitespace-nowrap"
-                              style={{ color: set.isWarmup ? "var(--color-accent)" : set.isDropset ? "var(--danger)" : "var(--color-neutral-500)" }}
-                            >
-                              {set.isWarmup ? "W" : set.isDropset ? "D" : workingNumber}
-                            </span>
-                            <span className="flex-1 text-sm font-semibold whitespace-nowrap">
-                              {slot.exercise?.isTimed ? formatSeconds(set.targetReps ?? 0) : `${set.targetReps ?? "-"} reps`}
-                              {set.isAmrap ? " (AMRAP)" : ""}
-                            </span>
-                            <span className="text-xs whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
-                              {set.fixedWeight != null ? `${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : "-"}
-                            </span>
-                          </div>
-                        );
-                      });
-                    })()}
-                  </div>
-                </div>
-              ))}
+              {(() => {
+                // The template is one week of content repeated for every
+                // week of the block — editing it (new weight, swapped
+                // exercise) is meant to apply going forward only. A week
+                // that's already been logged needs to keep showing what was
+                // actually prescribed *then*, not whatever the template
+                // currently says, or editing "next week"'s numbers would
+                // silently rewrite how a finished week reads. Same
+                // live-template-vs-snapshot preference as
+                // computeBodybuildingHealth.
+                const daySession =
+                  weekStart != null && weekEnd != null
+                    ? sessions.find(
+                        (s) =>
+                          s.status === "completed" &&
+                          s.programDayId === activeDay.id &&
+                          new Date(s.date).getTime() >= weekStart &&
+                          new Date(s.date).getTime() < weekEnd
+                      )
+                    : undefined;
+
+                return (activeDay.exerciseSlots ?? []).map((slot) => {
+                  const entry = daySession?.entries.find((e) => e.exerciseId === slot.exercise?.id);
+                  const loggedWorking = entry ? entry.sets.filter((x) => !x.isWarmup).slice().sort((a, b) => a.setNumber - b.setNumber) : [];
+                  return (
+                    <div key={slot.id} className="rounded-2xl p-3.5 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
+                          <EntityImage name={slot.exercise?.name ?? "Exercise"} imageUrl={slot.exercise?.imageUrl} thumbPath={slot.exercise?.thumbPath} demoImageUrl={slot.exercise?.demoImageUrl} />
+                        </span>
+                        <div className="flex-1 min-w-0 text-[14px] font-semibold truncate">{slot.exercise?.name ?? "Exercise"}</div>
+                      </div>
+                      {slot.notes && (
+                        <p className="text-xs rounded-xl px-2.5 py-2" style={{ background: "var(--color-surface)", color: "var(--color-neutral-400)" }}>
+                          {slot.notes}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2 px-2.5 text-[10px] font-semibold" style={{ color: "var(--color-neutral-600)" }}>
+                        <span className="w-14 shrink-0" />
+                        <span className="flex-1">{slot.exercise?.isTimed ? "Time" : "Reps"}</span>
+                        <span className="text-right">Weight</span>
+                      </div>
+                      <div className="flex flex-col gap-1.5">
+                        {(() => {
+                          let workingNumber = 0;
+                          return slot.sets.map((set) => {
+                            if (!set.isWarmup) workingNumber++;
+                            const logged = !set.isWarmup ? loggedWorking[workingNumber - 1] : undefined;
+                            const targetReps = logged?.plannedReps ?? set.targetReps;
+                            const targetWeight = logged?.plannedWeight ?? set.fixedWeight;
+                            return (
+                              <div
+                                key={set.id}
+                                className="flex items-center gap-2 rounded-xl px-2.5 py-2"
+                                style={{ background: set.isWarmup ? "transparent" : "var(--color-surface)" }}
+                              >
+                                <span
+                                  className="text-xs w-14 shrink-0 whitespace-nowrap"
+                                  style={{ color: set.isWarmup ? "var(--color-accent)" : set.isDropset ? "var(--danger)" : "var(--color-neutral-500)" }}
+                                >
+                                  {set.isWarmup ? "W" : set.isDropset ? "D" : workingNumber}
+                                </span>
+                                <span className="flex-1 text-sm font-semibold whitespace-nowrap">
+                                  {slot.exercise?.isTimed ? formatSeconds(targetReps ?? 0) : `${targetReps ?? "-"} reps`}
+                                  {set.isAmrap ? " (AMRAP)" : ""}
+                                </span>
+                                <span className="text-xs text-right whitespace-nowrap" style={{ color: "var(--color-neutral-500)" }}>
+                                  {targetWeight != null ? `${toDisplayWeight(targetWeight, weightUnit)}${weightUnit}` : "-"}
+                                </span>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
               {(activeDay.activities ?? []).map((a) => {
                 const Icon = getActivityIcon(a.activity);
                 return (

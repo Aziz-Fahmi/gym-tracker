@@ -556,18 +556,33 @@ programsRouter.put(
 // friend's routine into mine": the source just needs to be visible to this
 // viewer (their own program, or one belonging to someone they can view),
 // not owned by them — the copy itself is always created under the viewer.
+// Admins can instead pass `targetUserId` to copy the split onto a different
+// account entirely (e.g. handing a coached split to a test user), which also
+// carries over `blockWeeks` so the copy is a faithful stand-in for testing.
 programsRouter.post(
   "/:id/duplicate",
   asyncHandler(async (req, res) => {
     const user = req.user!;
+    const { targetUserId, name: nameOverride } = req.body as { targetUserId?: string; name?: string };
+    if (targetUserId && !user.isAdmin) return res.status(403).json({ error: "Admin only" });
+
     const source = await prisma.program.findFirst({ where: { id: req.params.id, deletedAt: null } });
     if (!source) return res.status(404).json({ error: "Program not found" });
-    const visible = source.userId === user.id || (await canView(user.id, source.userId));
-    if (!visible) return res.status(404).json({ error: "Program not found" });
+    if (!targetUserId) {
+      const visible = source.userId === user.id || (await canView(user.id, source.userId));
+      if (!visible) return res.status(404).json({ error: "Program not found" });
+    }
 
-    let name = `${source.name} (Copy)`;
-    for (let n = 2; await findDuplicateProgramName(user.id, name); n++) {
-      name = `${source.name} (Copy ${n})`;
+    const ownerId = targetUserId ?? user.id;
+    if (targetUserId) {
+      const target = await prisma.user.findUnique({ where: { id: targetUserId } });
+      if (!target) return res.status(404).json({ error: "Target user not found" });
+    }
+
+    const base = nameOverride?.trim() || `${source.name} (Copy)`;
+    let name = base;
+    for (let n = 2; await findDuplicateProgramName(ownerId, name); n++) {
+      name = `${base} ${n}`;
     }
 
     const full = await prisma.program.findUnique({
@@ -590,7 +605,7 @@ programsRouter.post(
     if (!full) return res.status(404).json({ error: "Program not found" });
 
     const copy = await prisma.program.create({
-      data: { userId: user.id, name, type: full.type, description: full.description },
+      data: { userId: ownerId, name, type: full.type, description: full.description, blockWeeks: full.blockWeeks },
     });
 
     for (const week of full.weeks) {
@@ -645,7 +660,10 @@ programsRouter.patch(
     const { name, description } = req.body as { name?: string; description?: string | null };
 
     const user = req.user!;
-    const existing = await Owned.program(req.params.id, user.id);
+    let existing = await Owned.program(req.params.id, user.id);
+    if (!existing && user.isAdmin) {
+      existing = await prisma.program.findFirst({ where: { id: req.params.id, deletedAt: null } });
+    }
     if (!existing) return res.status(404).json({ error: "Program not found" });
 
     if (name && (await findDuplicateProgramName(existing.userId, name, existing.id))) {
@@ -668,9 +686,20 @@ programsRouter.delete(
   "/:id",
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    const owned = await Owned.program(req.params.id, user.id);
+    let owned = await Owned.program(req.params.id, user.id);
+    // Admin override — same reasoning as the custom-routine PATCH above: an
+    // admin cleaning up a client's split from the admin panel isn't the
+    // program's owner, but needs to be able to delete it, not just view it.
+    if (!owned && user.isAdmin) {
+      owned = await prisma.program.findFirst({ where: { id: req.params.id, deletedAt: null } });
+    }
     if (!owned) return res.status(404).json({ error: "Program not found" });
 
+    // If this was someone's active bodybuilding plan, un-assign it first —
+    // leaving User.bodybuildingProgramId pointed at a soft-deleted program
+    // would otherwise dangle (the Bodybuilding hub reads that pointer, not
+    // a reverse query, so it wouldn't notice the program is gone).
+    await prisma.user.updateMany({ where: { bodybuildingProgramId: owned.id }, data: { bodybuildingProgramId: null } });
     await prisma.program.update({ where: { id: req.params.id }, data: { deletedAt: new Date() } });
     res.status(204).send();
   })

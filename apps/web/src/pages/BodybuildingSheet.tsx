@@ -2,13 +2,14 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Barbell, FileText } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
-import { ProgramDetail } from "../api";
+import { ProgramDetail, SessionDto } from "../api";
 import { formatSeconds } from "../lib/sets";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 
 type DaySlots = ProgramDetail["weeks"][number]["days"][number]["exerciseSlots"];
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Read-only spreadsheet rendering of the same per-week template the Day view
 // shows — same role as PowerSplitSheet, just without %TM/RPE columns since
@@ -20,11 +21,15 @@ export default function BodybuildingSheetPage() {
   const navigate = useNavigate();
   const hasFloatingBar = useActiveWorkoutBar();
   const { weightUnit } = useUserUnits();
-  const { program, loading, error, forUserId, forUserName, isReadOnly } = useBodybuildingPlan();
+  const { program, sessions, loading, error, forUserId, forUserName, isReadOnly } = useBodybuildingPlan();
 
   const qs = forUserId ? `?forUserId=${forUserId}` : "";
   const navState = forUserName ? { state: { forUserName } } : undefined;
   const days = program?.weeks[0]?.days ?? [];
+
+  const startIso = program?.blockStartedAt ?? program?.createdAt ?? null;
+  const weekStart = startIso ? new Date(startIso).getTime() + (weekNumber - 1) * WEEK_MS : null;
+  const weekEnd = weekStart != null ? weekStart + WEEK_MS : null;
 
   return (
     <div
@@ -81,9 +86,21 @@ export default function BodybuildingSheetPage() {
         </p>
       ) : (
         <div className="flex flex-col gap-4">
-          {days.map((day) => (
-            <DayTable key={day.id} label={day.label || `Day ${day.dayNumber}`} slots={day.exerciseSlots ?? []} weightUnit={weightUnit} />
-          ))}
+          {days.map((day) => {
+            const daySession =
+              weekStart != null && weekEnd != null
+                ? sessions.find(
+                    (s) =>
+                      s.status === "completed" &&
+                      s.programDayId === day.id &&
+                      new Date(s.date).getTime() >= weekStart &&
+                      new Date(s.date).getTime() < weekEnd
+                  )
+                : undefined;
+            return (
+              <DayTable key={day.id} label={day.label || `Day ${day.dayNumber}`} slots={day.exerciseSlots ?? []} weightUnit={weightUnit} daySession={daySession} />
+            );
+          })}
         </div>
       )}
     </div>
@@ -94,10 +111,16 @@ function DayTable({
   label,
   slots,
   weightUnit,
+  daySession,
 }: {
   label: string;
   slots: DaySlots;
   weightUnit: "kg" | "lbs";
+  // Same live-template-vs-snapshot preference as BodybuildingWeek's Daily
+  // view and computeBodybuildingHealth — once a week is logged, this sheet
+  // should keep showing what was actually prescribed then, not whatever the
+  // template says now.
+  daySession?: SessionDto;
 }) {
   return (
     <div className="rounded-2xl overflow-hidden" style={{ background: "var(--color-surface)" }}>
@@ -122,8 +145,13 @@ function DayTable({
         <tbody>
           {(slots ?? []).map((slot) => {
             let workingNumber = 0;
+            const entry = daySession?.entries.find((e) => e.exerciseId === slot.exercise?.id);
+            const loggedWorking = entry ? entry.sets.filter((x) => !x.isWarmup).slice().sort((a, b) => a.setNumber - b.setNumber) : [];
             return slot.sets.map((set, i) => {
               if (!set.isWarmup) workingNumber++;
+              const logged = !set.isWarmup ? loggedWorking[workingNumber - 1] : undefined;
+              const targetReps = logged?.plannedReps ?? set.targetReps;
+              const targetWeight = logged?.plannedWeight ?? set.fixedWeight;
               return (
                 <tr key={set.id} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
                   {i === 0 ? (
@@ -135,10 +163,10 @@ function DayTable({
                     {set.isWarmup ? "W" : set.isDropset ? "D" : workingNumber}
                   </td>
                   <td className="text-center px-1 py-2">
-                    {slot.exercise?.isTimed ? formatSeconds(set.targetReps ?? 0) : (set.targetReps ?? "-")}
+                    {slot.exercise?.isTimed ? formatSeconds(targetReps ?? 0) : (targetReps ?? "-")}
                     {set.isAmrap ? " (AMRAP)" : ""}
                   </td>
-                  <td className="text-center px-1 py-2">{set.fixedWeight != null ? `${toDisplayWeight(set.fixedWeight, weightUnit)}${weightUnit}` : "-"}</td>
+                  <td className="text-center px-1 py-2">{targetWeight != null ? `${toDisplayWeight(targetWeight, weightUnit)}${weightUnit}` : "-"}</td>
                 </tr>
               );
             });

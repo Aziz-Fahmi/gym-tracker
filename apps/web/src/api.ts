@@ -454,7 +454,8 @@ export const createCustomProgram = (body: {
   blockWeeks?: number | null;
 }) => request<ProgramDetail>("/programs/custom", { method: "POST", body: JSON.stringify(body) });
 
-export const duplicateProgram = (id: string) => request<Program>(`/programs/${id}/duplicate`, { method: "POST" });
+export const duplicateProgram = (id: string, targetUserId?: string, name?: string) =>
+  request<Program>(`/programs/${id}/duplicate`, { method: "POST", body: JSON.stringify({ targetUserId, name }) });
 
 export const updateCustomProgram = (
   id: string,
@@ -527,6 +528,8 @@ export interface SetLogDto {
   setNumber: number;
   weight: number;
   reps: number;
+  plannedReps?: number | null;
+  plannedWeight?: number | null;
   rpe: number | null;
   rir: number | null;
   isWarmup: boolean;
@@ -738,7 +741,15 @@ export const addEntriesBulk = (
   entries: Array<{
     exerciseId: string;
     supersetGroup?: string | null;
-    sets: Array<{ weight: number; reps: number; isAmrap?: boolean; isWarmup?: boolean; isDropset?: boolean }>;
+    sets: Array<{
+      weight: number;
+      reps: number;
+      isAmrap?: boolean;
+      isWarmup?: boolean;
+      isDropset?: boolean;
+      plannedReps?: number | null;
+      plannedWeight?: number | null;
+    }>;
   }>
 ) => request<{ ok: true }>(`/sessions/${sessionId}/entries/bulk`, { method: "POST", body: JSON.stringify({ entries }) });
 
@@ -1337,6 +1348,7 @@ export interface AdminUserDto {
   premiumTrack: string | null;
   createdAt: string;
   hasPassword: boolean;
+  bodybuildingProgram: { id: string; name: string } | null;
   workoutCount: number;
   followerCount: number;
   followingCount: number;
@@ -1354,8 +1366,25 @@ export const setUserPremium = (id: string, isPremium: boolean, track?: PremiumTr
 
 // This user's own custom routines — the coaching "Create split" flow's
 // "choose one of their existing splits" import source.
-export const getAdminUserPrograms = (id: string) =>
-  request<Array<{ id: string; name: string; description: string | null; createdAt: string }>>(`/admin/users/${id}/programs`);
+export interface AdminSplitDto {
+  id: string;
+  name: string;
+  description: string | null;
+  createdAt: string;
+  blockWeeks: number | null;
+}
+export const getAdminUserPrograms = (id: string) => request<AdminSplitDto[]>(`/admin/users/${id}/programs`);
+
+export interface AdminTrashedSplitDto {
+  id: string;
+  name: string;
+  description: string | null;
+  createdAt: string;
+  deletedAt: string;
+}
+export const getAdminUserProgramsTrash = (id: string) => request<AdminTrashedSplitDto[]>(`/admin/users/${id}/programs/trash`);
+export const restoreAdminUserProgram = (id: string, programId: string) =>
+  request<void>(`/admin/users/${id}/programs/${programId}/restore`, { method: "POST" });
 
 // Read-only session history for a client's coaching split — lets an admin
 // view their bodybuilding weeks/sheet/health screens (via forUserId, same
@@ -1411,6 +1440,13 @@ export interface AdminUserDetailDto {
   bodybuildingProgram: { id: string; name: string; createdAt: string } | null;
 }
 export const getAdminUser = (id: string) => request<AdminUserDetailDto>(`/admin/users/${id}`);
+export interface AdminPowerSplitBlockDto {
+  id: string;
+  blockNumber: number;
+  maxes: PsBlockSummary["maxes"];
+  startedAt: string;
+}
+export const getAdminUserPowerSplitBlock = (id: string) => request<AdminPowerSplitBlockDto | null>(`/admin/users/${id}/power-split-block`);
 
 // Assigns (programId: string) or clears (programId: null) a user's active
 // Bodybuilding coaching split — see routes/admin.ts for the "replace, don't
@@ -1633,18 +1669,22 @@ export interface PsHistoryEntry {
   liftSummaries: PsLiftSummary[];
 }
 
-export const listPowerSplitBlocks = () => request<PsBlockSummary[]>("/power-split/blocks");
-export const getPowerSplitBlock = (id: string) => request<PsBlock>(`/power-split/blocks/${id}`);
-export const deletePowerSplitBlock = (id: string) => request<void>(`/power-split/blocks/${id}`, { method: "DELETE" });
-export const createPowerSplitBlock = (body: {
-  plates: { unit: "kg" | "lb"; barKg: number; smallestPlateKg: number; dumbbellStepKg: number; cableStepKg: number };
-  maxesKg: { bench: number; squat: number; deadlift: number; ohp: number };
-  bumps?: PsBumpSettings;
-  // Seeds the new block with starting overrides — e.g. the accessory/
-  // bodybuilding "too easy/too hard" feedback collected when closing the
-  // previous block (see CloseSheet in PowerSplitBlock.tsx).
-  overrides?: PsOverride[];
-}) => request<PsBlock>("/power-split/blocks", { method: "POST", body: JSON.stringify(body) });
+export const listPowerSplitBlocks = (forUserId?: string) => request<PsBlockSummary[]>(`/power-split/blocks${forUserId ? `?forUserId=${forUserId}` : ""}`);
+export const getPowerSplitBlock = (id: string, forUserId?: string) => request<PsBlock>(`/power-split/blocks/${id}${forUserId ? `?forUserId=${forUserId}` : ""}`);
+export const deletePowerSplitBlock = (id: string, forUserId?: string) =>
+  request<void>(`/power-split/blocks/${id}${forUserId ? `?forUserId=${forUserId}` : ""}`, { method: "DELETE" });
+export const createPowerSplitBlock = (
+  body: {
+    plates: { unit: "kg" | "lb"; barKg: number; smallestPlateKg: number; dumbbellStepKg: number; cableStepKg: number };
+    maxesKg: { bench: number; squat: number; deadlift: number; ohp: number };
+    bumps?: PsBumpSettings;
+    // Seeds the new block with starting overrides — e.g. the accessory/
+    // bodybuilding "too easy/too hard" feedback collected when closing the
+    // previous block (see CloseSheet in PowerSplitBlock.tsx).
+    overrides?: PsOverride[];
+  },
+  forUserId?: string
+) => request<PsBlock>(`/power-split/blocks${forUserId ? `?forUserId=${forUserId}` : ""}`, { method: "POST", body: JSON.stringify(body) });
 export const addPowerSplitWeek = (id: string, expectedVersion?: number) =>
   request<PsBlock>(`/power-split/blocks/${id}/add-week`, { method: "POST", body: JSON.stringify({ expectedVersion }) });
 export const removePowerSplitWeek = (id: string) =>
@@ -1673,8 +1713,11 @@ export const changePowerSplitPlates = (id: string, smallestPlateKg: number) =>
   });
 export const closePowerSplitBlock = (id: string, liftSummaries: PsLiftSummary[]) =>
   request<PsBlock>(`/power-split/blocks/${id}/close`, { method: "POST", body: JSON.stringify({ liftSummaries }) });
-export const getPowerSplitHistory = () => request<PsHistoryEntry[]>("/power-split/history");
-export const undoPowerSplit = (id: string) => request<PsBlock>(`/power-split/blocks/${id}/undo`, { method: "POST" });
+export const getPowerSplitHistory = (forUserId?: string) => request<PsHistoryEntry[]>(`/power-split/history${forUserId ? `?forUserId=${forUserId}` : ""}`);
+export const undoPowerSplit = (id: string, forUserId?: string) =>
+  request<PsBlock>(`/power-split/blocks/${id}/undo${forUserId ? `?forUserId=${forUserId}` : ""}`, { method: "POST" });
+export const deactivatePowerSplitBlock = (userId: string, blockId: string) =>
+  request<{ id: string; closedAt: string }>(`/admin/users/${userId}/power-split-block/${blockId}/deactivate`, { method: "POST" });
 export const redoPowerSplit = (id: string) => request<PsBlock>(`/power-split/blocks/${id}/redo`, { method: "POST" });
 
 // ---------- Web Push (rest-end alert, see lib/pushNotifications.ts) ----------
