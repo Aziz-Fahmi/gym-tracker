@@ -22,6 +22,7 @@ import {
 import { BackButton } from "../components/BackButton";
 import { ChartInfoButton } from "../components/ChartInfo";
 import { ImageCropper } from "../components/ImageCropper";
+import { MediaViewer } from "../components/MediaViewer";
 import { clearCachedResponse } from "../lib/offline";
 import { formatDateEU } from "../lib/dateFormat";
 import { toDisplayLength, toDisplayWeight, toStoredLength, toStoredWeight, useUserUnits } from "../lib/units";
@@ -97,6 +98,7 @@ export default function AccountSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const [viewingPhoto, setViewingPhoto] = useState(false);
   const [latestWeightKg, setLatestWeightKg] = useState<number | null>(null);
   const [weightInput, setWeightInput] = useState("");
   const [heightInput, setHeightInput] = useState("");
@@ -389,47 +391,58 @@ export default function AccountSettings() {
 
       {/* Account is itself presented as a card — same gradient/glow treatment
           as Profile's UserCard — so editing here previews exactly what that
-          card will look like. */}
-      {user && !editing && (
+          card will look like. Stays mounted (and reads from the live draft)
+          while editing, so picking a frame/color shows up here immediately
+          instead of only after Save. */}
+      {user && (() => {
+        const cardView = editing && form ? { ...user, ...form } : user;
+        return (
         <div
           className="relative rounded-[28px] overflow-hidden"
           style={{
-            background: cardColorStyle(user.cardColor).background,
-            border: cardColorStyle(user.cardColor).border,
+            background: cardColorStyle(cardView.cardColor).background,
+            border: cardColorStyle(cardView.cardColor).border,
             boxShadow: "0 16px 40px -16px rgba(0,0,0,.55)",
           }}
         >
           <div
             aria-hidden
             className="absolute rounded-full pointer-events-none"
-            style={{ width: 180, height: 180, top: -70, right: -60, background: cardColorStyle(user.cardColor).glow, filter: "blur(46px)", opacity: 0.5 }}
+            style={{ width: 180, height: 180, top: -70, right: -60, background: cardColorStyle(cardView.cardColor).glow, filter: "blur(46px)", opacity: 0.5 }}
           />
-          <button
-            onClick={() => startEdit()}
-            aria-label={t("common.edit")}
-            className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full flex items-center justify-center"
-            style={{ background: "rgba(10,10,10,.45)", color: "#f4f4f0", backdropFilter: "blur(6px)" }}
-          >
-            <PencilSimple size={16} />
-          </button>
+          {!editing && (
+            <button
+              onClick={() => startEdit()}
+              aria-label={t("common.edit")}
+              className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full flex items-center justify-center"
+              style={{ background: "rgba(10,10,10,.45)", color: "#f4f4f0", backdropFilter: "blur(6px)" }}
+            >
+              <PencilSimple size={16} />
+            </button>
+          )}
           <div className="relative flex flex-col items-center gap-2 py-7 px-5 text-center">
-            <CardBackgroundArt id={user.cardBackground} cardColor={user.cardColor} size={96}>
-              <Avatar pictureUrl={user.pictureUrl} name={user.name} size={96} />
+            <CardBackgroundArt id={cardView.cardBackground} cardColor={cardView.cardColor} size={96}>
+              <Avatar
+                pictureUrl={cardView.pictureUrl}
+                name={cardView.name}
+                size={96}
+                onView={cardView.pictureUrl ? () => setViewingPhoto(true) : undefined}
+              />
             </CardBackgroundArt>
             <span className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>
-              {user.name || t("account.noNameSet")}
+              {cardView.name || t("account.noNameSet")}
             </span>
             <span className="text-[13px] max-w-full truncate px-4" style={{ color: "var(--color-neutral-500)" }}>
-              {user.email}
+              {cardView.email}
             </span>
-            {user.handle && (
+            {cardView.handle && (
               <span className="text-[12px] flex items-center gap-1" style={{ color: "var(--color-neutral-500)" }}>
-                @{user.handle} · {user.visibility === "public" ? <Globe size={12} weight="bold" /> : <Lock size={12} weight="bold" />} {user.visibility}
+                @{cardView.handle} · {cardView.visibility === "public" ? <Globe size={12} weight="bold" /> : <Lock size={12} weight="bold" />} {cardView.visibility}
               </span>
             )}
-            {user.cardBackground && (
+            {cardView.cardBackground && (
               <span className="text-[11px] font-semibold" style={{ color: "var(--neon)" }}>
-                {getCardBackground(user.cardBackground)?.name}
+                {getCardBackground(cardView.cardBackground)?.name}
               </span>
             )}
             {(user.age != null || user.sex || user.birthday || user.heightCm != null || latestWeightKg != null) && (
@@ -445,28 +458,29 @@ export default function AccountSettings() {
                   .join(" · ")}
               </span>
             )}
-            {user.bio && (
+            {cardView.bio && (
               <span className="text-sm max-w-[300px] text-balance" style={{ color: "var(--color-neutral-300)" }}>
-                {user.bio}
+                {cardView.bio}
               </span>
             )}
-            {user.cardExerciseIds && user.cardExerciseIds.length > 0 && (
+            {cardView.cardExerciseIds && cardView.cardExerciseIds.length > 0 && (
               <div className="flex flex-wrap items-center justify-center gap-1.5 mt-1">
-                {user.cardExerciseIds.map((id) => (
+                {cardView.cardExerciseIds.map((id) => (
                   <span key={id} className="text-[11px] px-2.5 py-1 rounded-full" style={{ background: "color-mix(in oklab, var(--color-bg) 55%, transparent)", color: "var(--color-neutral-300)" }}>
                     {exerciseName(id)}
                   </span>
                 ))}
               </div>
             )}
-            {!user.name && !user.bio && (
+            {!editing && !user.name && !user.bio && (
               <button onClick={() => startEdit()} className="text-sm" style={{ color: "var(--color-accent)" }}>
                 {t("account.fillProfile")}
               </button>
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {user && !editing && requests.length > 0 && (
         <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
@@ -566,6 +580,68 @@ export default function AccountSettings() {
                     <input type="file" accept="image/*" className="hidden" onChange={(e) => handlePictureChange(e.target.files?.[0])} />
                   </label>
                 </div>
+
+                <label className="flex items-center gap-1.5 text-xs mt-1" style={{ color: "var(--color-neutral-500)" }}>
+                  {t("account.avatarFrame")}
+                  <ChartInfoButton title={t("account.avatarFrame")} description={t("account.avatarFrameDesc")} />
+                </label>
+                <div className="flex gap-2.5 overflow-x-auto pb-0.5 gt-no-scrollbar">
+                  <button
+                    onClick={() => setForm({ ...form, cardBackground: null })}
+                    className="relative shrink-0 w-14 h-14 rounded-full flex items-center justify-center"
+                    style={{
+                      background: "var(--color-neutral-900)",
+                      border: `2px solid ${form.cardBackground == null ? "var(--neon)" : "var(--color-neutral-800)"}`,
+                    }}
+                    aria-label={t("account.noFrame")}
+                  >
+                    {form.cardBackground == null && <Check size={16} weight="bold" color="var(--neon)" />}
+                  </button>
+                  {CARD_BACKGROUNDS.map((bg) => (
+                    <button key={bg.id} onClick={() => setForm({ ...form, cardBackground: bg.id })} className="relative shrink-0 flex items-center justify-center" aria-label={bg.name}>
+                      <CardBackgroundArt id={bg.id} cardColor={form.cardColor} size={38}>
+                        <div className="w-full h-full rounded-full" style={{ background: "var(--color-neutral-900)" }} />
+                      </CardBackgroundArt>
+                      {form.cardBackground === bg.id && (
+                        <span className="absolute inset-0 flex items-center justify-center rounded-full" style={{ background: "rgba(0,0,0,.4)" }}>
+                          <Check size={16} weight="bold" color="var(--neon)" />
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                {form.cardBackground && (
+                  <span className="text-[12px] -mt-1" style={{ color: "var(--color-neutral-400)" }}>
+                    {getCardBackground(form.cardBackground)?.name}
+                  </span>
+                )}
+
+                <label className="flex items-center gap-1.5 text-xs mt-1" style={{ color: "var(--color-neutral-500)" }}>
+                  {t("account.cardColor")}
+                  <ChartInfoButton title={t("account.cardColor")} description={t("account.cardColorDesc")} />
+                </label>
+                <div className="flex gap-3 overflow-x-auto px-1.5 py-2 -mx-1.5 -my-2 gt-no-scrollbar">
+                  {CARD_COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      onClick={() => {
+                        setForm({ ...form, cardColor: c.id });
+                        applyAppTheme(c.id); // live preview, whole app — reverted on Cancel, confirmed on Save
+                      }}
+                      className="relative shrink-0 w-9 h-9 rounded-full flex items-center justify-center"
+                      style={{
+                        background: c.accent,
+                        boxShadow: (form.cardColor ?? "neon") === c.id ? `0 0 0 2px var(--color-bg), 0 0 0 4px ${c.accent}` : undefined,
+                      }}
+                      aria-label={c.name}
+                    >
+                      {(form.cardColor ?? "neon") === c.id && <Check size={14} weight="bold" color="#0a0a0a" />}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[12px] -mt-1" style={{ color: "var(--color-neutral-400)" }}>
+                  {getCardColor(form.cardColor).name}
+                </span>
 
                 <div className="relative">
                   <input
@@ -754,68 +830,6 @@ export default function AccountSettings() {
                 </span>
 
                 <label className="flex items-center gap-1.5 text-xs mt-1" style={{ color: "var(--color-neutral-500)" }}>
-                  {t("account.avatarFrame")}
-                  <ChartInfoButton title={t("account.avatarFrame")} description={t("account.avatarFrameDesc")} />
-                </label>
-                <div className="flex gap-2.5 overflow-x-auto pb-0.5 gt-no-scrollbar">
-                  <button
-                    onClick={() => setForm({ ...form, cardBackground: null })}
-                    className="relative shrink-0 w-14 h-14 rounded-full flex items-center justify-center"
-                    style={{
-                      background: "var(--color-neutral-900)",
-                      border: `2px solid ${form.cardBackground == null ? "var(--neon)" : "var(--color-neutral-800)"}`,
-                    }}
-                    aria-label={t("account.noFrame")}
-                  >
-                    {form.cardBackground == null && <Check size={16} weight="bold" color="var(--neon)" />}
-                  </button>
-                  {CARD_BACKGROUNDS.map((bg) => (
-                    <button key={bg.id} onClick={() => setForm({ ...form, cardBackground: bg.id })} className="relative shrink-0 flex items-center justify-center" aria-label={bg.name}>
-                      <CardBackgroundArt id={bg.id} cardColor={form.cardColor} size={38}>
-                        <div className="w-full h-full rounded-full" style={{ background: "var(--color-neutral-900)" }} />
-                      </CardBackgroundArt>
-                      {form.cardBackground === bg.id && (
-                        <span className="absolute inset-0 flex items-center justify-center rounded-full" style={{ background: "rgba(0,0,0,.4)" }}>
-                          <Check size={16} weight="bold" color="var(--neon)" />
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-                {form.cardBackground && (
-                  <span className="text-[12px] -mt-1" style={{ color: "var(--color-neutral-400)" }}>
-                    {getCardBackground(form.cardBackground)?.name}
-                  </span>
-                )}
-
-                <label className="flex items-center gap-1.5 text-xs mt-1" style={{ color: "var(--color-neutral-500)" }}>
-                  {t("account.cardColor")}
-                  <ChartInfoButton title={t("account.cardColor")} description={t("account.cardColorDesc")} />
-                </label>
-                <div className="flex gap-3 overflow-x-auto px-1.5 py-2 -mx-1.5 -my-2 gt-no-scrollbar">
-                  {CARD_COLORS.map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => {
-                        setForm({ ...form, cardColor: c.id });
-                        applyAppTheme(c.id); // live preview, whole app — reverted on Cancel, confirmed on Save
-                      }}
-                      className="relative shrink-0 w-9 h-9 rounded-full flex items-center justify-center"
-                      style={{
-                        background: c.accent,
-                        boxShadow: (form.cardColor ?? "neon") === c.id ? `0 0 0 2px var(--color-bg), 0 0 0 4px ${c.accent}` : undefined,
-                      }}
-                      aria-label={c.name}
-                    >
-                      {(form.cardColor ?? "neon") === c.id && <Check size={14} weight="bold" color="#0a0a0a" />}
-                    </button>
-                  ))}
-                </div>
-                <span className="text-[12px] -mt-1" style={{ color: "var(--color-neutral-400)" }}>
-                  {getCardColor(form.cardColor).name}
-                </span>
-
-                <label className="flex items-center gap-1.5 text-xs mt-1" style={{ color: "var(--color-neutral-500)" }}>
                   {t("account.exercisesOnCard")} ({form.cardExerciseIds.length}/{MAX_CARD_EXERCISES})
                   <ChartInfoButton title={t("account.exercisesOnCard")} description={t("account.exercisesOnCardDesc")} />
                 </label>
@@ -980,13 +994,39 @@ export default function AccountSettings() {
       )}
 
       {cropSrc && <ImageCropper src={cropSrc} aspect={1} onDone={handleCropDone} onCancel={handleCropCancel} />}
+      {viewingPhoto && (editing && form ? form.pictureUrl : user?.pictureUrl) && (
+        <MediaViewer
+          items={[{ url: (editing && form ? form.pictureUrl : user?.pictureUrl) as string, type: "image" }]}
+          initialIndex={0}
+          onClose={() => setViewingPhoto(false)}
+        />
+      )}
     </div>
   );
 }
 
-function Avatar({ pictureUrl, name, size }: { pictureUrl: string | null; name: string | null; size: number }) {
+function Avatar({
+  pictureUrl,
+  name,
+  size,
+  onView,
+}: {
+  pictureUrl: string | null;
+  name: string | null;
+  size: number;
+  // Tapping the photo opens it full-size — only wired up on the read-only
+  // account card above the edit tabs; the "Change picture" row's own photo
+  // keeps that tap reserved for opening the file picker instead.
+  onView?: () => void;
+}) {
   if (pictureUrl) {
-    return <img src={pictureUrl} alt="" style={{ width: size, height: size }} className="rounded-full object-cover" />;
+    const img = <img src={pictureUrl} alt="" style={{ width: size, height: size }} className="rounded-full object-cover" />;
+    if (!onView) return img;
+    return (
+      <button onClick={onView} aria-label="View photo" style={{ width: size, height: size }} className="rounded-full">
+        {img}
+      </button>
+    );
   }
   const initial = name?.trim()?.[0]?.toUpperCase() ?? "?";
   return (

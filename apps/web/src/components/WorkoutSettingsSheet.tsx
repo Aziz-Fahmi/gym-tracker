@@ -47,8 +47,8 @@ function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; labe
 }
 
 // This workout's settings only — not an account-wide preference, so it lives
-// in the same portaled bottom-sheet shell as MeasurementsSheet/
-// EquipmentFilterSheet rather than a Parameters page. Persistence (per
+// in the same portaled bottom-sheet shell as EquipmentFilterSheet rather
+// than a Parameters page. Persistence (per
 // session, surviving navigate-away-and-back) is the caller's job, same as
 // restTimers/removedSlotExerciseIds already work in ActiveSession.
 export function WorkoutSettingsSheet({

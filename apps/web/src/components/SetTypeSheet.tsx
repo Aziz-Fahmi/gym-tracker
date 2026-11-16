@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { X } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUp, X } from "@phosphor-icons/react";
 
 export type SetType = "normal" | "warmup" | "dropset" | "amrap";
 
@@ -20,10 +20,18 @@ export function SetTypeSheet({
   onSelect,
   onRemove,
   onClose,
+  onMoveUp,
+  onMoveDown,
 }: {
   onSelect: (type: SetType) => void;
   onRemove: () => void;
   onClose: () => void;
+  // Reordering an already-logged set — e.g. a set added mid-workout always
+  // lands last; this is how it moves earlier. Omitted (not just disabled)
+  // at the first/last position, and omitted entirely wherever reordering
+  // doesn't apply (the routine editor has its own drag-to-reorder instead).
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 }) {
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -55,6 +63,20 @@ export function SetTypeSheet({
               <span className="flex-1 text-[15px] font-medium">{opt.label}</span>
             </button>
           ))}
+          {(onMoveUp || onMoveDown) && (
+            <div className="flex gap-2 px-1 py-1">
+              {onMoveUp && (
+                <button onClick={onMoveUp} className="flex-1 flex items-center justify-center gap-2 h-12 rounded-2xl text-[14px] font-medium" style={{ background: "var(--color-neutral-900)" }}>
+                  <ArrowUp size={15} weight="bold" /> Move up
+                </button>
+              )}
+              {onMoveDown && (
+                <button onClick={onMoveDown} className="flex-1 flex items-center justify-center gap-2 h-12 rounded-2xl text-[14px] font-medium" style={{ background: "var(--color-neutral-900)" }}>
+                  <ArrowDown size={15} weight="bold" /> Move down
+                </button>
+              )}
+            </div>
+          )}
           <button onClick={onRemove} className="flex items-center gap-3.5 px-3 h-14 rounded-2xl text-left" style={{ color: "var(--danger)" }}>
             <span className="w-6 flex items-center justify-center">
               <X size={16} weight="bold" />

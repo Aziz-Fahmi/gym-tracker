@@ -33,6 +33,8 @@ import {
   patchSet,
   PsBlock,
   PsLineId,
+  reorderSets,
+  setPowerSplitWarmupPref,
   ResolvedDay,
   SessionDto,
   SessionMediaItem,
@@ -64,13 +66,13 @@ import { RestDurationPicker } from "../components/RestDurationPicker";
 import { DEFAULT_WORKOUT_SETTINGS, WorkoutSettings, WorkoutSettingsSheet } from "../components/WorkoutSettingsSheet";
 import { EntityImage } from "../components/EntityImage";
 import { SetRow } from "../components/SetRow";
-import { SetType } from "../components/SetTypeSheet";
+import { SetType, SetTypeSheet } from "../components/SetTypeSheet";
 import { SwipeToDelete } from "../components/SwipeToDelete";
 import { PRCelebration } from "../components/PRCelebration";
 import { XpGainCard, LevelUpBurst } from "../components/XpGain";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { DISTANCE_MAX_LENGTH, isAtCharLimit, isInvalidNumberKey, NAME_MAX_LENGTH, NOTES_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
-import { InlineFieldWarning } from "../components/Toast";
+import { InlineFieldWarning, Toast } from "../components/Toast";
 import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
 import { getWorkoutName } from "../lib/workoutActions";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
@@ -827,6 +829,20 @@ function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, 
   return flat;
 }
 
+// How many warm-up sets the plan currently prescribes for this main lift —
+// the baseline `handleSelectSetType`/`handleDeleteSet` compare the lifter's
+// actual logged warm-up count against, to decide whether a warm-up pref
+// needs saving. Returns null for anything that isn't a main lift in this
+// block/day/week (accessories never get a savable warm-up preference).
+function plannedWarmupCount(block: PsBlock, dayId: number, weekNumber: number, exerciseName: string): number | null {
+  const week = block.weeks.find((w) => w.weekNumber === weekNumber);
+  if (!week) return null;
+  const dayBlocks = week.days[dayId as keyof typeof week.days] ?? [];
+  const ex = dayBlocks.find((e) => e.isMainLift && e.exerciseName === exerciseName);
+  if (!ex) return null;
+  return ex.groups.filter((g) => g.isWarmup).length;
+}
+
 // A logged set the user manually added beyond this exercise's prescribed
 // count (e.g. an extra top-set rep) has no plan entry of its own — repeat
 // the last prescribed working set's %TM/RPE rather than showing nothing,
@@ -1037,15 +1053,38 @@ export default function ActiveSession() {
   const [previousRecords, setPreviousRecords] = useState<Record<string, number | null>>({});
   const [celebration, setCelebration] = useState<{ badges: number[]; exerciseName: string } | null>(null);
   const [lastBestSets, setLastBestSets] = useState<Record<string, { weight: number; reps: number } | null>>({});
-  const [timingSetId, setTimingSetId] = useState<string | null>(null);
-  const timingStartedAtRef = useRef<number | null>(null);
-  // Elapsed time banked from segments before the current pause/resume one —
-  // `timingStartedAtRef` alone only measures the segment running right now,
-  // so pausing and resuming would otherwise lose everything timed before
-  // the pause.
-  const timingAccumulatedMsRef = useRef<number>(0);
-  const [timingPaused, setTimingPaused] = useState(false);
+  // Persisted the same way pauseState is (sessionStorage, keyed by session
+  // id) — plain useState/useRef here used to mean leaving this page (e.g.
+  // tapping into another exercise's detail, or just backgrounding/returning)
+  // fully unmounted it and silently reset a running timed-set stopwatch to
+  // zero, since a fresh mount gets fresh refs/state with no memory of what
+  // was running before.
+  const timingStorageKey = `gym-tracker-timing-${id}`;
+  const [timingState, setTimingState] = useState<{ setId: string | null; startedAt: number | null; accumMs: number; paused: boolean }>(() => {
+    if (!id) return { setId: null, startedAt: null, accumMs: 0, paused: false };
+    try {
+      const raw = sessionStorage.getItem(timingStorageKey);
+      return raw ? JSON.parse(raw) : { setId: null, startedAt: null, accumMs: 0, paused: false };
+    } catch {
+      return { setId: null, startedAt: null, accumMs: 0, paused: false };
+    }
+  });
+  useEffect(() => {
+    if (!id) return;
+    try {
+      sessionStorage.setItem(timingStorageKey, JSON.stringify(timingState));
+    } catch {
+      // non-critical — worst case the running timer resets on next load
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timingState, id]);
   const [editingTimeSetId, setEditingTimeSetId] = useState<string | null>(null);
+  // Timed sets have no SetTypeSheet entry point at all (their row has no
+  // spare column for a tappable type badge like SetRow's) — this is a
+  // top-level id instead, same pattern as editingTimeSetId, so tapping the
+  // set's number/label opens the same sheet (type + Move up/down + Remove)
+  // non-timed sets already get.
+  const [timedTypeSheetSetId, setTimedTypeSheetSetId] = useState<string | null>(null);
   // Which exercise entry's notes box is currently showing the "character
   // limit reached" nudge — that textarea is uncontrolled (defaultValue +
   // onBlur save), so there's no per-entry `notes` state to key this off of
@@ -1162,6 +1201,13 @@ export default function ActiveSession() {
   // physical drag — same fix as WorkoutBuilderPage's own drag handle).
   const dragStateRef = useRef<{ entryId: string } | null>(null);
   const rowRefs = useRef(new Map<string, HTMLElement>());
+  // Same grip-handle drag-to-reorder, one level down: sets within a single
+  // entry. `dragSetOrder` only ever applies to the one entry mid-drag (keyed
+  // by entryId) since two entries' sets can never be mid-drag at once.
+  const [draggingSetId, setDraggingSetId] = useState<string | null>(null);
+  const [dragSetOrder, setSetDragOrder] = useState<{ entryId: string; order: string[] } | null>(null);
+  const setDragStateRef = useRef<{ entryId: string; setId: string } | null>(null);
+  const setRowRefs = useRef(new Map<string, HTMLElement>());
   // Tapping a collapsed exercise expands it in place, but on a long workout
   // that card can land well below the viewport (or above it, scrolled past) —
   // without this it reads as "nothing happened" / "jumped to the top" rather
@@ -1237,6 +1283,9 @@ export default function ActiveSession() {
   // computed/shown for block-day sessions; null means "not applicable or
   // still loading".
   const [psAccessoryDiffs, setPsAccessoryDiffs] = useState<AccessoryWeightDiff[] | null>(null);
+  // Toast shown when a warm-up add/remove deviates from the plan — saved
+  // for future workouts as a WarmupPref (see maybeSaveWarmupPref below).
+  const [psWarmupToast, setPsWarmupToast] = useState<{ message: string; undo: () => void } | null>(null);
   useEffect(() => {
     if (!showFinishReview || !session || !psLiveBlock || psLiveDayId == null || psLiveWeekNumber == null) return;
     setPsAccessoryDiffs(computeAccessoryWeightDiffs(session, psLiveBlock, psLiveDayId, psLiveWeekNumber));
@@ -1918,6 +1967,118 @@ export default function ActiveSession() {
     window.addEventListener("pointercancel", onUp);
   }
 
+  // Identical rAF-throttled grip-handle drag as handleDragHandlePointerDown
+  // above, one level down — reorders one entry's own sets instead of the
+  // whole entry list. Commits via the reorder endpoint on drop since
+  // `setNumber` (not array position) is what actually drives display/
+  // logging order server-side — see handleMoveSet's version of this same
+  // endpoint call.
+  function handleSetDragPointerDown(entryId: string, order: string[], setId: string, e: React.PointerEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    if (setDragStateRef.current) return;
+    const pointerId = e.pointerId;
+    const index = order.indexOf(setId);
+    const elOrNull = setRowRefs.current.get(setId);
+    if (!elOrNull || index < 0) return;
+    const el: HTMLElement = elOrNull;
+
+    const startRect = el.getBoundingClientRect();
+    const neighborId = order[index + 1] ?? order[index - 1];
+    const neighborEl = neighborId ? setRowRefs.current.get(neighborId) : undefined;
+    const slotHeight = neighborEl ? Math.abs(neighborEl.getBoundingClientRect().top - startRect.top) || startRect.height + 6 : startRect.height + 6;
+    const startOrder = order;
+    const n = startOrder.length;
+    const posOrder = startOrder.map((_, i) => i);
+    let currentSlot = index;
+
+    setDragStateRef.current = { entryId, setId };
+    setDraggingSetId(setId);
+    const startY = e.clientY;
+    let latestY = e.clientY;
+    let rafId: number | null = null;
+    const DRAG_ARM_PX = 8;
+    let armed = false;
+    let armY = 0;
+
+    el.style.transition = "none";
+    el.style.zIndex = "10";
+    el.style.position = "relative";
+    el.style.boxShadow = "var(--shadow-md)";
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function processFrame() {
+      rafId = null;
+      if (!setDragStateRef.current) return;
+      const y = latestY;
+      if (!armed) {
+        if (Math.abs(y - startY) < DRAG_ARM_PX) {
+          el.style.transform = `translateY(${y - startY}px) scale(1.02)`;
+          return;
+        }
+        armed = true;
+        armY = y;
+      }
+      let desiredSlot = index + Math.round((y - armY) / slotHeight);
+      if (desiredSlot < 0) desiredSlot = 0;
+      if (desiredSlot > n - 1) desiredSlot = n - 1;
+
+      if (desiredSlot !== currentSlot) {
+        const originalIdx = posOrder[currentSlot];
+        posOrder.splice(currentSlot, 1);
+        posOrder.splice(desiredSlot, 0, originalIdx);
+        currentSlot = desiredSlot;
+        setSetDragOrder({ entryId, order: posOrder.map((i) => startOrder[i]) });
+      }
+
+      const committedShift = (currentSlot - index) * slotHeight;
+      el.style.transform = `translateY(${y - startY - committedShift}px) scale(1.02)`;
+    }
+
+    function onMove(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId || !setDragStateRef.current) return;
+      ev.preventDefault();
+      latestY = ev.clientY;
+      if (rafId == null) rafId = requestAnimationFrame(processFrame);
+    }
+
+    async function onUp(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId) return;
+      setDragStateRef.current = null;
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      setDraggingSetId(null);
+      document.body.style.overflow = prevOverflow;
+      el.style.transition = "none";
+      el.style.transform = "";
+      el.style.boxShadow = "";
+      el.style.position = "";
+      el.style.zIndex = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+
+      const finalOrder = posOrder.map((i) => startOrder[i]);
+      setSetDragOrder(null);
+      if (!id || finalOrder.every((sid, idx) => startOrder[idx] === sid)) return;
+      markActivity();
+      try {
+        await reorderSets(entryId, finalOrder);
+        await load(id);
+      } catch (err) {
+        setError((err as Error).message);
+      }
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
   // Swipe handling for the open card's header area — ported from the design's
   // `sw`/`swEnd` (same section): a horizontal drag past 50px that's clearly
   // more horizontal than vertical (so a vertical scroll doesn't misfire it)
@@ -2087,10 +2248,10 @@ export default function ActiveSession() {
   }, [session?.entries]);
 
   useEffect(() => {
-    if (!timingSetId || timingPaused) return;
+    if (!timingState.setId || timingState.paused) return;
     const interval = window.setInterval(() => setTimerNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
-  }, [timingSetId, timingPaused]);
+  }, [timingState.setId, timingState.paused]);
 
   // "Still training?" reminder — only while actually in progress; stops
   // outright (interval cleared) the moment the workout ends, and resets
@@ -2114,10 +2275,7 @@ export default function ActiveSession() {
   }, [session?.id, session?.status]);
 
   function startSetTimer(setId: string, entryId?: string) {
-    setTimingSetId(setId);
-    timingStartedAtRef.current = Date.now();
-    timingAccumulatedMsRef.current = 0;
-    setTimingPaused(false);
+    setTimingState({ setId, startedAt: Date.now(), accumMs: 0, paused: false });
     setTimerNow(Date.now());
     // Starting the next timed set means any rest you were still "in" is
     // over in practice — leaving the countdown running behind it just left
@@ -2130,16 +2288,15 @@ export default function ActiveSession() {
   // handleToggleSetDone's isCurrentlyTiming branch below), same as it
   // always was for a timed set that was never paused.
   function pauseSetTimer() {
-    const startedAt = timingStartedAtRef.current;
-    if (startedAt != null) timingAccumulatedMsRef.current += Date.now() - startedAt;
-    timingStartedAtRef.current = null;
-    setTimingPaused(true);
+    setTimingState((prev) => {
+      const extra = prev.startedAt != null ? Date.now() - prev.startedAt : 0;
+      return { ...prev, startedAt: null, accumMs: prev.accumMs + extra, paused: true };
+    });
   }
 
   function resumeSetTimer() {
-    timingStartedAtRef.current = Date.now();
+    setTimingState((prev) => ({ ...prev, startedAt: Date.now(), paused: false }));
     setTimerNow(Date.now());
-    setTimingPaused(false);
   }
 
   // Direct numeric edit of a timed set's recorded duration — the path used
@@ -2503,12 +2660,72 @@ export default function ActiveSession() {
     }
   }
 
+  // Called right after a warm-up add/remove on a Power Split main lift —
+  // `newWarmupCount` is the count the lifter just ended up with, computed
+  // from already-known local state rather than re-reading `session` (which
+  // the caller's own `load(id)` hasn't necessarily landed yet by the time
+  // this runs). If it differs from what the plan currently prescribes, save
+  // it as a WarmupPref from next week onward (this week's own plan, and
+  // every already-logged week, is untouched — see applyWarmupPrefs'
+  // `fromWeek`/locked-week handling) and surface an Undo toast that just
+  // re-saves the previous count.
+  async function maybeSaveWarmupPref(exerciseName: string, newWarmupCount: number) {
+    if (!psLiveBlock || psLiveDayId == null || psLiveWeekNumber == null) return;
+    const planned = plannedWarmupCount(psLiveBlock, psLiveDayId, psLiveWeekNumber, exerciseName);
+    if (planned == null || planned === newWarmupCount) return;
+    const fromWeek = psLiveWeekNumber + 1;
+    try {
+      const updated = await setPowerSplitWarmupPref(psLiveBlock.id, { exerciseName, sets: newWarmupCount, fromWeek });
+      setPsLiveBlock(updated);
+      setPsWarmupToast({
+        message: "Warm-ups saved for future workouts",
+        undo: () => {
+          setPowerSplitWarmupPref(psLiveBlock.id, { exerciseName, sets: planned, fromWeek })
+            .then(setPsLiveBlock)
+            .catch((e) => setError((e as Error).message));
+        },
+      });
+    } catch {
+      // Best-effort — a failed save here shouldn't block the set edit that
+      // triggered it, which has already succeeded.
+    }
+  }
+
   async function handleDeleteSet(setId: string) {
     const ok = await confirm("Are you sure you want to delete this set?");
     if (!ok) return;
+    const entry = session?.entries.find((e) => e.sets.some((s) => s.id === setId));
+    const deletedSet = entry?.sets.find((s) => s.id === setId);
     markActivity();
     try {
       await deleteSet(setId);
+      if (id) await load(id);
+      if (entry && deletedSet?.isWarmup) {
+        const newCount = entry.sets.filter((s) => s.isWarmup).length - 1;
+        await maybeSaveWarmupPref(entry.exercise.name, newCount);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  // A set added mid-workout always lands last (see handleAddPlainSet) — this
+  // is how it actually moves earlier, e.g. right after adding a 4th set the
+  // lifter wants logged as the 2nd. `displayedOrder` is the caller's current
+  // on-screen order (labeledSets — warmups first, same as what's rendered),
+  // not the raw session.entries.sets array, so a move always swaps with
+  // whatever's visually adjacent. Persists the whole new order via the
+  // reorder endpoint, since `setNumber` — not array position — is what
+  // actually drives display/logging order server-side.
+  async function handleMoveSet(entryId: string, displayedOrder: string[], setId: string, direction: -1 | 1) {
+    const order = displayedOrder.slice();
+    const index = order.indexOf(setId);
+    const swapWith = index + direction;
+    if (index < 0 || swapWith < 0 || swapWith >= order.length) return;
+    [order[index], order[swapWith]] = [order[swapWith], order[index]];
+    markActivity();
+    try {
+      await reorderSets(entryId, order);
       if (id) await load(id);
     } catch (e) {
       setError((e as Error).message);
@@ -2526,15 +2743,11 @@ export default function ActiveSession() {
     // in the same action — previously the "Finish set" check button only
     // patched `isDone`, leaving `timingSetId` set and the on-screen stopwatch
     // visibly still running even though the set was already marked done.
-    const isCurrentlyTiming = timingSetId === s.id;
+    const isCurrentlyTiming = timingState.setId === s.id;
     let optimisticReps = s.reps;
     if (isCurrentlyTiming) {
-      const startedAt = timingStartedAtRef.current;
-      const elapsedMs = timingAccumulatedMsRef.current + (startedAt != null ? Date.now() - startedAt : 0);
-      setTimingSetId(null);
-      timingStartedAtRef.current = null;
-      timingAccumulatedMsRef.current = 0;
-      setTimingPaused(false);
+      const elapsedMs = timingState.accumMs + (timingState.startedAt != null ? Date.now() - timingState.startedAt : 0);
+      setTimingState({ setId: null, startedAt: null, accumMs: 0, paused: false });
       optimisticReps = Math.max(1, Math.round(elapsedMs / 1000));
     }
 
@@ -2679,6 +2892,8 @@ export default function ActiveSession() {
   // the next real working-set number rather than needing a separate "set
   // number" field.
   async function handleSelectSetType(setId: string, type: SetType) {
+    const entry = session?.entries.find((e) => e.sets.some((s) => s.id === setId));
+    const prevSet = entry?.sets.find((s) => s.id === setId);
     markActivity();
     const next = {
       isWarmup: type === "warmup",
@@ -2688,6 +2903,11 @@ export default function ActiveSession() {
     try {
       await patchSet(setId, next);
       if (id) await load(id);
+      if (entry && prevSet && prevSet.isWarmup !== next.isWarmup) {
+        const delta = next.isWarmup ? 1 : -1;
+        const newCount = entry.sets.filter((s) => s.isWarmup).length + delta;
+        await maybeSaveWarmupPref(entry.exercise.name, newCount);
+      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -2985,6 +3205,7 @@ export default function ActiveSession() {
       Object.keys(restTimers).forEach((ownerId) => cancelRestEndPush(ownerId));
       setRestTimers({});
       sessionStorage.removeItem(restStorageKey);
+      sessionStorage.removeItem(timingStorageKey);
       localStorage.removeItem(`gym-tracker-focus-${id}`);
       clearWorkoutNotification();
       setShowFinishSummary(true);
@@ -3139,15 +3360,22 @@ export default function ActiveSession() {
   // the session's own owner should ever see notes once a session is
   // read-only; a non-owner viewer gets the rest of the card but not this.
   const isOwner = session.userId === selfId;
-  const workoutProgress = totalSetProgressCount > 0 ? doneSetProgressCount / totalSetProgressCount : 0;
   // A planned activity (from the routine/program day) that's never been
   // started has no activityLogs row at all, so it's invisible to the
   // totalSetProgressCount/doneSetProgressCount tally above — same blind
   // spot a freeform-but-unstarted activity has. Both must be empty, not
   // just freeform, before the workout actually reads as "fully done".
-  const hasUntouchedActivity =
-    pendingFreeformActivities.length > 0 ||
-    (resolvedDay?.activities.some((a) => !session.activityLogs.some((l) => l.activityId === a.activity.id) && !removedActivityIds.includes(a.activity.id)) ?? false);
+  const untouchedActivityCount =
+    pendingFreeformActivities.length +
+    (resolvedDay?.activities.filter((a) => !session.activityLogs.some((l) => l.activityId === a.activity.id) && !removedActivityIds.includes(a.activity.id)).length ?? 0);
+  const hasUntouchedActivity = untouchedActivityCount > 0;
+  // The bar's own denominator has to count these too, not just the
+  // "fully done" glow below — otherwise adding a new exercise/activity
+  // mid-workout (or just having one still pending) left the bar itself
+  // sitting at 100% width while genuinely unfinished work was still on
+  // screen, which read as "done" when it wasn't.
+  const workoutProgress =
+    totalSetProgressCount + untouchedActivityCount > 0 ? doneSetProgressCount / (totalSetProgressCount + untouchedActivityCount) : 0;
   const workoutFullyDone = totalSetProgressCount > 0 && doneSetProgressCount === totalSetProgressCount && !hasUntouchedActivity;
 
   return (
@@ -3365,7 +3593,11 @@ export default function ActiveSession() {
 
       <div className="flex flex-col gap-2">
         {sortedEntries.map((entry, entryIndex) => {
-          const labeledSets = withSetLabels(entry.sets);
+          const orderedRawSets =
+            dragSetOrder && dragSetOrder.entryId === entry.id
+              ? (dragSetOrder.order.map((sid) => entry.sets.find((s) => s.id === sid)).filter((s): s is SetLogDto => !!s))
+              : entry.sets;
+          const labeledSets = withSetLabels(orderedRawSets);
           const plannedMainLiftSets =
             session && psLiveBlock && psLiveDayId != null && psLiveWeekNumber != null
               ? mainLiftPlannedSets(psLiveBlock, psLiveDayId, psLiveWeekNumber, entry.exercise.name)
@@ -3759,11 +3991,11 @@ export default function ActiveSession() {
 
               <div className="flex flex-col gap-1.5 px-2.5">
                 {entry.exercise.isTimed
-                  ? labeledSets.map((s) => {
-                      const isTiming = timingSetId === s.id;
-                      const isTimingPaused = isTiming && timingPaused;
+                  ? labeledSets.map((s, i) => {
+                      const isTiming = timingState.setId === s.id;
+                      const isTimingPaused = isTiming && timingState.paused;
                       const liveSeconds = isTiming
-                        ? Math.max(0, Math.floor((timingAccumulatedMsRef.current + (isTimingPaused ? 0 : timerNow - (timingStartedAtRef.current ?? timerNow))) / 1000))
+                        ? Math.max(0, Math.floor((timingState.accumMs + (isTimingPaused ? 0 : timerNow - (timingState.startedAt ?? timerNow))) / 1000))
                         : 0;
                       // A set being re-timed keeps `isDone` true the whole
                       // time (see the Replay comment below — pause/resume
@@ -3778,15 +4010,34 @@ export default function ActiveSession() {
                       // button instead of an always-present-but-pointless
                       // checkmark next to it.
                       const canComplete = isTiming || s.isDone;
+                      const canDragSet = !readOnly && labeledSets.length > 1;
                       const timedRow = (
                         <div
                           className="grid items-center gap-2 p-2 rounded-2xl transition-colors duration-300"
                           style={{
-                            gridTemplateColumns: "40px minmax(0,1fr) 48px 48px",
+                            gridTemplateColumns: `${canDragSet ? "20px " : ""}40px minmax(0,1fr) 48px 48px`,
                             background: showDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
                           }}
                         >
-                          <span className="text-[17px] font-bold text-center">{s.label}</span>
+                          {canDragSet && (
+                            <span
+                              onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) => handleSetDragPointerDown(entry.id, labeledSets.map((ls) => ls.id), s.id, e)}
+                              aria-label="Drag to reorder set"
+                              className="h-10 flex items-center justify-center"
+                              style={{ color: "var(--color-neutral-600)", touchAction: "none" }}
+                            >
+                              <DotsSixVertical size={14} weight="bold" />
+                            </span>
+                          )}
+                          <button
+                            onClick={() => setTimedTypeSheetSetId(s.id)}
+                            disabled={readOnly}
+                            aria-label="Select set type"
+                            className="text-[17px] font-bold text-center"
+                          >
+                            {s.label}
+                          </button>
                           <div className="flex items-center gap-2 h-12 px-2 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
                             {isTiming ? (
                               <span className="flex-1 text-[22px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-accent)" }}>
@@ -3909,12 +4160,20 @@ export default function ActiveSession() {
                         </div>
                       );
                       return (
-                        <div key={s.id} id={`set-${s.id}`}>
+                        <div
+                          key={s.id}
+                          id={`set-${s.id}`}
+                          ref={(el) => {
+                            if (el) setRowRefs.current.set(s.id, el);
+                            else setRowRefs.current.delete(s.id);
+                          }}
+                          style={{ transition: draggingSetId === s.id ? "none" : undefined }}
+                        >
                           {readOnly ? timedRow : <SwipeToDelete onDelete={() => handleDeleteSet(s.id)}>{timedRow}</SwipeToDelete>}
                         </div>
                       );
                     })
-                  : labeledSets.map((s) => (
+                  : labeledSets.map((s, i) => (
                       <SetRow
                         key={s.id}
                         set={s}
@@ -3925,6 +4184,20 @@ export default function ActiveSession() {
                         onSelectType={(type) => handleSelectSetType(s.id, type)}
                         onFieldChange={(data) => handleSetFieldChange(s.id, data)}
                         onDelete={() => handleDeleteSet(s.id)}
+                        onMoveUp={!readOnly && i > 0 ? () => handleMoveSet(entry.id, labeledSets.map((ls) => ls.id), s.id, -1) : undefined}
+                        onMoveDown={
+                          !readOnly && i < labeledSets.length - 1 ? () => handleMoveSet(entry.id, labeledSets.map((ls) => ls.id), s.id, 1) : undefined
+                        }
+                        onDragPointerDown={
+                          !readOnly && labeledSets.length > 1
+                            ? (e) => handleSetDragPointerDown(entry.id, labeledSets.map((ls) => ls.id), s.id, e)
+                            : undefined
+                        }
+                        rowRef={(el) => {
+                          if (el) setRowRefs.current.set(s.id, el);
+                          else setRowRefs.current.delete(s.id);
+                        }}
+                        isDragging={draggingSetId === s.id}
                         readOnly={readOnly}
                         planned={plannedForSet(plannedMainLiftSets, s)}
                       />
@@ -4653,7 +4926,52 @@ export default function ActiveSession() {
         />
       )}
 
+      {timedTypeSheetSetId &&
+        (() => {
+          const entry = session?.entries.find((e) => e.sets.some((s) => s.id === timedTypeSheetSetId));
+          if (!entry) return null;
+          const order = withSetLabels(entry.sets).map((s) => s.id);
+          const index = order.indexOf(timedTypeSheetSetId);
+          return (
+            <SetTypeSheet
+              onSelect={(type) => {
+                handleSelectSetType(timedTypeSheetSetId, type);
+                setTimedTypeSheetSetId(null);
+              }}
+              onRemove={() => {
+                handleDeleteSet(timedTypeSheetSetId);
+                setTimedTypeSheetSetId(null);
+              }}
+              onMoveUp={
+                index > 0
+                  ? () => {
+                      handleMoveSet(entry.id, order, timedTypeSheetSetId, -1);
+                      setTimedTypeSheetSetId(null);
+                    }
+                  : undefined
+              }
+              onMoveDown={
+                index >= 0 && index < order.length - 1
+                  ? () => {
+                      handleMoveSet(entry.id, order, timedTypeSheetSetId, 1);
+                      setTimedTypeSheetSetId(null);
+                    }
+                  : undefined
+              }
+              onClose={() => setTimedTypeSheetSetId(null)}
+            />
+          );
+        })()}
+
       {cropSrc && <ImageCropper src={cropSrc} aspect={1} onDone={handleCropDone} onCancel={advanceCropQueue} />}
+
+      {psWarmupToast && (
+        <Toast
+          message={psWarmupToast.message}
+          onDone={() => setPsWarmupToast(null)}
+          action={{ label: "Undo", onClick: psWarmupToast.undo }}
+        />
+      )}
 
       {dialog}
       {celebration && (

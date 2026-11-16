@@ -27,8 +27,8 @@ function working(ex: ReturnType<typeof findAcc>) {
 describe("accessory golden values (weeks 1-4)", () => {
   const { weeks } = generateBlock({ plates: PLATES, maxes: MAXES, overrides: [] });
 
-  it("Day 1 Cable Triceps Pushdown stays at week 1's load every week (accessory weight never moves within a block)", () => {
-    expect([1, 2, 3, 4].map((wn) => working(findAcc(weeks, wn, 1, "Cable Triceps Pushdown (V-Bar)")))).toEqual([
+  it("Day 1 Cable Pushdown stays at week 1's load every week (accessory weight never moves within a block)", () => {
+    expect([1, 2, 3, 4].map((wn) => working(findAcc(weeks, wn, 1, "Cable Pushdown")))).toEqual([
       [80, 80, 85],
       [80, 80, 85],
       [80, 80, 85],
@@ -42,7 +42,7 @@ describe("accessory golden values (weeks 1-4)", () => {
     expect(names).toEqual([
       "Barbell Bench Press",
       "Barbell Incline Bench Press",
-      "Cable Triceps Pushdown (V-Bar)",
+      "Cable Pushdown",
       "Cable Overhead Triceps Extension (Rope Attachment)",
       "Barbell Full Squat",
       "Lever Leg Extension",
@@ -91,7 +91,7 @@ describe("accessory golden values (weeks 1-4)", () => {
 
   it("deload accessory is ~75% of week 1, rounded, RIR 3", () => {
     const deload = weeks.find((w) => w.type === "deload")!;
-    const ex = deload.days[1].find((e) => e.exerciseName === "Cable Triceps Pushdown (V-Bar)")!;
+    const ex = deload.days[1].find((e) => e.exerciseName === "Cable Pushdown")!;
     const g = ex.groups.filter((x) => !x.isWarmup);
     expect(g.map((x) => kg(x.weightHalf))).toEqual([60, 60]); // 75% of 80 = 60
     expect(g.every((x) => x.prescribedRir === 3)).toBe(true);
@@ -103,7 +103,7 @@ describe("accessory extension weeks hold flat", () => {
     const base = generateBlock({ plates: PLATES, maxes: MAXES, overrides: [] });
     const extended = addExtensionWeek(base.weeks, { plates: PLATES, maxes: MAXES });
     const week5 = extended.find((w) => w.weekNumber === 5)!;
-    const ex = week5.days[1].find((e) => e.exerciseName === "Cable Triceps Pushdown (V-Bar)")!;
+    const ex = week5.days[1].find((e) => e.exerciseName === "Cable Pushdown")!;
     const g = ex.groups.filter((x) => !x.isWarmup).map((x) => kg(x.weightHalf));
     expect(g).toEqual([80, 80, 85]);
   });

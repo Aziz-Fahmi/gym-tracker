@@ -6,5 +6,6 @@ export * from "./engine";
 export * from "./extension";
 export * from "./accessories";
 export * from "./overrides";
+export * from "./warmupPrefs";
 export * from "./blockClose";
 export * from "./exerciseNames";

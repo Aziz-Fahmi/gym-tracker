@@ -635,6 +635,34 @@ sessionsRouter.post(
   })
 );
 
+// POST /api/sessions/entries/:entryId/sets/reorder — { order: setId[] },
+// every set on this entry in the desired new order. Reassigns `setNumber`
+// (the real order column — array position alone doesn't drive display/
+// logging order) to each set's index+1. Lets a set added mid-workout (which
+// always lands at the end, see POST .../sets above) actually be moved to,
+// say, "second set" instead of staying stuck last.
+sessionsRouter.post(
+  "/entries/:entryId/sets/reorder",
+  asyncHandler(async (req, res) => {
+    const { order } = req.body as { order?: string[] };
+    if (!Array.isArray(order) || order.length === 0) return res.status(400).json({ error: "order is required" });
+
+    const user = req.user!;
+    const ownedEntry = await Owned.entry(req.params.entryId, user.id);
+    if (!ownedEntry) return res.status(404).json({ error: "Entry not found" });
+
+    const existing = await prisma.setLog.findMany({ where: { entryId: req.params.entryId }, select: { id: true } });
+    const existingIds = new Set(existing.map((s) => s.id));
+    if (order.length !== existingIds.size || !order.every((sid) => existingIds.has(sid))) {
+      return res.status(400).json({ error: "order must contain exactly this entry's sets" });
+    }
+
+    await prisma.$transaction(order.map((setId, idx) => prisma.setLog.update({ where: { id: setId }, data: { setNumber: idx + 1 } })));
+    const sets = await prisma.setLog.findMany({ where: { entryId: req.params.entryId }, orderBy: { setNumber: "asc" } });
+    res.json(sets.map((s) => ({ ...s, prBadges: s.prBadges ? JSON.parse(s.prBadges) : [] })));
+  })
+);
+
 // PATCH /api/sets/:setId — edit a logged set
 sessionsRouter.patch(
   "/sets/:setId",

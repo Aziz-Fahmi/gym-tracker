@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { LevelLadderRung, RankXpBreakdown } from "../api";
 import { BadgeCrest } from "./BadgeCrest";
 
-// Same bottom-sheet shell as MeasurementsSheet/EquipmentFilterSheet. Two
+// Same bottom-sheet shell as EquipmentFilterSheet. Two
 // sections: how the user's current XP total was earned (the "why am I
 // here"), then the climb ahead — one row per TIER (not per level, which
 // used to repeat the same badge name 3x in a row with no new information).

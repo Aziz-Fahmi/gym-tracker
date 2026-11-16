@@ -10,7 +10,7 @@ import { Nav } from "../components/Nav";
 import { SegmentBar } from "../components/SegmentBar";
 import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettings } from "@gym-tracker/shared";
 import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
-import { createPowerSplitBlock, getAdminUser, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, updateUser } from "../api";
+import { createPowerSplitBlock, getAdminUser, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, PsWarmupPref, updateUser } from "../api";
 import { DAY_FOCUS, getPersistedDay, getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
 import { usePremiumStatus } from "../lib/premium";
 import { safeSetItem } from "../lib/safeStorage";
@@ -69,6 +69,7 @@ export default function PowerSplitHub() {
   const hasFloatingBar = useActiveWorkoutBar();
   const prefill = (location.state as { prefillMaxes?: PrefillMaxes } | null)?.prefillMaxes ?? null;
   const prefillOverrides = (location.state as { prefillOverrides?: PsOverride[] } | null)?.prefillOverrides ?? null;
+  const prefillWarmupPrefs = (location.state as { prefillWarmupPrefs?: PsWarmupPref[] } | null)?.prefillWarmupPrefs ?? null;
 
   // Coach mode, same as useBodybuildingPlan: an admin opening this page with
   // ?forUserId=<id> (reached from AdminUserDetail's Powerlifting card) sees
@@ -367,6 +368,7 @@ export default function PowerSplitHub() {
               nextBlockNumber={(blocks?.length ?? 0) + 1}
               prefill={prefill}
               prefillOverrides={prefillOverrides}
+              prefillWarmupPrefs={prefillWarmupPrefs}
               forUserId={forUserId ?? undefined}
               onCancel={() => setShowSetup(false)}
               // Coach mode has no forUserId-aware detail/day/sheet page to
@@ -447,6 +449,7 @@ function SetupForm({
   nextBlockNumber,
   prefill,
   prefillOverrides,
+  prefillWarmupPrefs,
   forUserId,
   onCancel,
   onCreated,
@@ -454,6 +457,7 @@ function SetupForm({
   nextBlockNumber: number;
   prefill: PrefillMaxes | null;
   prefillOverrides: PsOverride[] | null;
+  prefillWarmupPrefs: PsWarmupPref[] | null;
   forUserId?: string;
   onCancel: () => void;
   onCreated: (id: string) => void;
@@ -618,6 +622,7 @@ function SetupForm({
           plates: { unit: "kg", barKg, smallestPlateKg, dumbbellStepKg, cableStepKg },
           maxesKg: maxes,
           overrides: overrides.length > 0 ? overrides : undefined,
+          warmupPrefs: prefillWarmupPrefs && prefillWarmupPrefs.length > 0 ? prefillWarmupPrefs : undefined,
         },
         forUserId
       );

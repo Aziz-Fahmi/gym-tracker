@@ -8,12 +8,14 @@
 import {
   addExtensionWeek,
   applyOverrides,
+  applyWarmupPrefs,
   Block as EngineBlock,
   BumpSettings,
   generateBlock,
   Maxes,
   Override,
   PlateSettings,
+  WarmupPref,
   Week,
 } from "@gym-tracker/shared";
 
@@ -27,6 +29,7 @@ export interface PowerSplitBlockRow {
   bumps: string;
   extensionWeeksTaken: number;
   overrides: string;
+  warmupPrefs: string;
   lockedWeekNumbers: string;
   version: number;
   startedAt: Date;
@@ -55,6 +58,10 @@ export function materializeWeeks(row: PowerSplitBlockRow): Week[] {
   }
   weeks = weeks.map((w) => (lockedWeekNumbers.includes(w.weekNumber) ? { ...w, locked: true } : w));
   weeks = applyOverrides(weeks, overrides, maxHalfForLift(maxes));
+  // Warm-ups rebuild off the post-override working weight, so this must
+  // run after applyOverrides.
+  const warmupPrefs: WarmupPref[] = JSON.parse(row.warmupPrefs);
+  weeks = applyWarmupPrefs(weeks, warmupPrefs, plates, maxes);
   return weeks;
 }
 
@@ -69,6 +76,9 @@ export function parseBumps(row: PowerSplitBlockRow): BumpSettings {
 }
 export function parseOverrides(row: PowerSplitBlockRow): Override[] {
   return JSON.parse(row.overrides);
+}
+export function parseWarmupPrefs(row: PowerSplitBlockRow): WarmupPref[] {
+  return JSON.parse(row.warmupPrefs);
 }
 export function parseLockedWeeks(row: PowerSplitBlockRow): number[] {
   return JSON.parse(row.lockedWeekNumbers);
@@ -85,6 +95,7 @@ export function toClientBlock(row: PowerSplitBlockRow) {
     bumps: parseBumps(row),
     extensionWeeksTaken: row.extensionWeeksTaken,
     overrides: parseOverrides(row),
+    warmupPrefs: parseWarmupPrefs(row),
     lockedWeekNumbers: parseLockedWeeks(row),
     version: row.version,
     startedAt: row.startedAt,

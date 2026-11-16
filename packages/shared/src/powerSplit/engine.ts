@@ -42,7 +42,7 @@ import {
   THREE_S_TOP_SQUAT,
   topSetRir,
 } from "./tables";
-import { mainLiftWarmups, accessoryWarmup } from "./warmups";
+import { mainLiftWarmups, warmupPercents, accessoryWarmup } from "./warmups";
 import { EXERCISE_NAMES } from "./exerciseNames";
 import { AccessorySpec, ACCESSORIES, buildAccessoryWaveWeek, buildAccessoryDeload } from "./accessories";
 
@@ -105,11 +105,13 @@ function buildGroup(opts: {
   };
 }
 
-export function warmupGroups(firstWorkingWeightHalf: number, plates: PlateSettings): SetGroup[] {
+export function warmupGroups(firstWorkingWeightHalf: number, plates: PlateSettings, count = 2): SetGroup[] {
   const incrementHalf = barbellIncrementHalf(plates);
-  const [w1, w2] = mainLiftWarmups(firstWorkingWeightHalf, plates.barWeightHalf, incrementHalf);
-  const mk = (w: number, pct: number): SetGroup =>
-    buildGroup({
+  const weights = mainLiftWarmups(firstWorkingWeightHalf, plates.barWeightHalf, incrementHalf, count);
+  const percents = warmupPercents(count);
+  return weights.map((w, i) => {
+    const pct = Math.round(percents[i] * 100);
+    const g = buildGroup({
       key: "work",
       sets: 1,
       reps: 6,
@@ -119,11 +121,9 @@ export function warmupGroups(firstWorkingWeightHalf: number, plates: PlateSettin
       prescribedRir: null,
       calcChain: `~${pct}% of first working weight (${formatKg(firstWorkingWeightHalf)} kg) → ${formatKg(w)} kg`,
     });
-  const g1 = mk(w1, 45);
-  const g2 = mk(w2, 70);
-  g1.isWarmup = true;
-  g2.isWarmup = true;
-  return [g1, g2];
+    g.isWarmup = true;
+    return g;
+  });
 }
 
 // ---- 5s-day lines (Day 1 squat/bench, Day 2 deadlift) ----

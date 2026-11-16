@@ -603,6 +603,7 @@ const en = {
     you: "You",
     user: "User",
     editProfile: "Edit profile",
+    viewPhoto: "View photo",
     age: "Age",
     height: "Height",
     weight: "Weight",

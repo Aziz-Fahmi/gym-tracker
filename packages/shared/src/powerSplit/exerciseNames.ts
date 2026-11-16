@@ -26,7 +26,7 @@ export const EXERCISE_NAMES = {
   inclineBench: "Barbell Incline Bench Press",
 
   // Day 1
-  cableTricepsPushdown: "Cable Triceps Pushdown (V-Bar)",
+  cableTricepsPushdown: "Cable Pushdown", // was "Cable Triceps Pushdown (V-Bar)" until 2026-11-16
   cableOverheadTricepsExtension: "Cable Overhead Triceps Extension (Rope Attachment)",
   leverLegExtension: "Lever Leg Extension",
   hangingLegHipRaise: "Hanging Leg Hip Raise",

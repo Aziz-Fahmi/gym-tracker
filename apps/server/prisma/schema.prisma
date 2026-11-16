@@ -636,6 +636,7 @@ model PowerSplitBlock {
   bumps          String // JSON BumpSettings
   extensionWeeksTaken Int @default(0)
   overrides      String  @default("[]") // JSON Override[]
+  warmupPrefs    String  @default("[]") // JSON WarmupPref[] — lifter's own saved warm-up-set-count habit per main lift
   lockedWeekNumbers String @default("[]") // JSON number[]
   heldAccessories String @default("[]") // JSON string[] — accessory exercise names opted out of extension-week weight increments
   version        Int     @default(1) // optimistic concurrency — every write increments this; stale writes (client sent an old `version`) are rejected
@@ -657,7 +658,7 @@ model PowerSplitAudit {
   id        String          @id @default(cuid())
   block     PowerSplitBlock @relation(fields: [blockId], references: [id], onDelete: Cascade)
   blockId   String
-  action    String // "generate" | "addWeek" | "removeWeek" | "edit" | "plateChange" | "closeBlock" | "undo" | "redo"
+  action    String // "generate" | "addWeek" | "removeWeek" | "edit" | "warmupPref" | "plateChange" | "closeBlock" | "undo" | "redo"
   payload   String // JSON — shape depends on `action`, always includes old/new values and scope
   undone    Boolean  @default(false)
   createdAt DateTime @default(now())

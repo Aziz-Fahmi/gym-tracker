@@ -574,6 +574,7 @@ const fr: Partial<TranslationDict> = {
     you: "Vous",
     user: "Utilisateur",
     editProfile: "Modifier le profil",
+    viewPhoto: "Voir la photo",
     age: "Âge",
     height: "Taille",
     weight: "Poids",

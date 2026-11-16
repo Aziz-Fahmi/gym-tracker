@@ -3,8 +3,8 @@ import { Sparkle } from "@phosphor-icons/react";
 // Shared "this is a premium feature" pill — same shape/weight as RoutineCards'
 // "531" program badge, just neon-filled instead of outlined so it reads as a
 // highlight rather than a neutral tag. Reused anywhere a premium-only
-// section needs to visibly announce itself (MeasurementsCard, the program
-// generator entry point, the famous-programs catalog).
+// section needs to visibly announce itself (the program generator entry
+// point, the famous-programs catalog).
 //
 // `compact` shrinks the pill's own box (padding) for tight spots like
 // WorkoutHub's nav card or the Smart Plan page header — the text and icon

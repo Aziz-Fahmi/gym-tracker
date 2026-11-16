@@ -11,8 +11,9 @@ import {
   Override,
   PlateSettings,
   removeLastExtensionWeek,
+  WarmupPref,
 } from "@gym-tracker/shared";
-import { parseLockedWeeks, parseMaxes, parseOverrides, parsePlates, PowerSplitBlockRow, toClientBlock } from "../lib/powerSplit";
+import { parseLockedWeeks, parseMaxes, parseOverrides, parsePlates, parseWarmupPrefs, PowerSplitBlockRow, toClientBlock } from "../lib/powerSplit";
 
 export const powerSplitRouter = Router();
 
@@ -104,7 +105,7 @@ powerSplitRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.user!.isAdmin) return res.status(403).json({ error: "Ask your coach to set up a Powerlifting Split for you" });
 
-    const { plates, maxesKg, bumps, overrides: seedOverrides } = req.body as {
+    const { plates, maxesKg, bumps, overrides: seedOverrides, warmupPrefs: seedWarmupPrefs } = req.body as {
       plates: { unit: "kg" | "lb"; barKg: number; smallestPlateKg: number; dumbbellStepKg: number; cableStepKg: number };
       maxesKg: { bench: number; squat: number; deadlift: number; ohp: number };
       bumps?: BumpSettings;
@@ -113,6 +114,10 @@ powerSplitRouter.post(
       // closing the previous block, carried forward as whole-block,
       // from-week-1 overrides so this block starts at the adjusted weight.
       overrides?: Override[];
+      // Seeds the new block with the previous block's learned warm-up-set
+      // counts, same reasoning as `overrides` above — a saved habit stays a
+      // habit across blocks, it just never rewrites the block that taught it.
+      warmupPrefs?: WarmupPref[];
     };
 
     const fieldErrors: Record<string, string> = {};
@@ -139,6 +144,7 @@ powerSplitRouter.post(
     };
     const bumpSettings = bumps ?? DEFAULT_BUMPS;
     const overrides = Array.isArray(seedOverrides) ? seedOverrides : [];
+    const warmupPrefs = Array.isArray(seedWarmupPrefs) ? seedWarmupPrefs : [];
 
     // Validates the inputs (including any seeded overrides) actually
     // generate before writing anything (atomic — nothing is written on a
@@ -157,9 +163,10 @@ powerSplitRouter.post(
         maxes: JSON.stringify(maxes),
         bumps: JSON.stringify(bumpSettings),
         overrides: JSON.stringify(overrides),
+        warmupPrefs: JSON.stringify(warmupPrefs),
       },
     });
-    await audit(row.id, "generate", { maxes, plates: plateSettings, overrides });
+    await audit(row.id, "generate", { maxes, plates: plateSettings, overrides, warmupPrefs });
     res.status(201).json(toClientBlock(row as PowerSplitBlockRow));
   })
 );
@@ -283,6 +290,41 @@ powerSplitRouter.post(
       data: { overrides: JSON.stringify(overrides), version: { increment: 1 } },
     });
     await audit(row.id, "edit", { override, oldWeightHalf: body.currentWeightHalf, newWeightHalf: body.editedWeightHalf });
+    res.json(toClientBlock(updated as PowerSplitBlockRow));
+  })
+);
+
+// POST /api/power-split/blocks/:id/warmup-prefs — saves the lifter's own
+// warm-up-set-count habit for one main lift (e.g. "I always do 4, not 2"),
+// learned from a live workout. Replaces any existing pref for the same
+// exerciseName+fromWeek rather than appending — repeatedly nudging the
+// count mid-workout stays one row, not a pile of near-duplicates.
+powerSplitRouter.post(
+  "/blocks/:id/warmup-prefs",
+  asyncHandler(async (req, res) => {
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
+    if (!row) return res.status(404).json({ error: "Block not found" });
+
+    const { exerciseName, sets, fromWeek } = req.body as { exerciseName?: string; sets?: number; fromWeek?: number };
+    if (!exerciseName || typeof sets !== "number" || typeof fromWeek !== "number") {
+      return res.status(400).json({ error: "exerciseName, sets and fromWeek are required" });
+    }
+    if (sets < 0 || sets > 6) return res.status(400).json({ error: "sets must be between 0 and 6" });
+
+    const lockedWeekNumbers = parseLockedWeeks(row);
+    if (lockedWeekNumbers.includes(fromWeek)) {
+      return res.status(400).json({ error: `Week ${fromWeek} is locked — warm-up changes only apply to unlocked weeks` });
+    }
+
+    const prefs = parseWarmupPrefs(row).filter((p) => !(p.exerciseName === exerciseName && p.fromWeek === fromWeek));
+    const pref: WarmupPref = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, exerciseName, sets, fromWeek, createdAt: new Date().toISOString() };
+    prefs.push(pref);
+
+    const updated = await prisma.powerSplitBlock.update({
+      where: { id: row.id, version: row.version },
+      data: { warmupPrefs: JSON.stringify(prefs), version: { increment: 1 } },
+    });
+    await audit(row.id, "warmupPref", { pref });
     res.json(toClientBlock(updated as PowerSplitBlockRow));
   })
 );

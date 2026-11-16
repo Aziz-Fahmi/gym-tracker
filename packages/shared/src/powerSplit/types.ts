@@ -133,6 +133,22 @@ export interface Override {
   createdAt: string;
 }
 
+// A lifter's own saved warm-up habit for one main lift — e.g. "I always do
+// 4 warm-up sets, not the default 2" — learned from a live workout instead
+// of configured up front. `sets` replaces the engine's default warm-up
+// count for this exercise from `fromWeek` onward; weights stay
+// auto-calculated by the usual 45%-70% ramp (see warmupPercents). Scoped to
+// one block (new blocks seed their own from the previous block's, same as
+// Override) rather than the user, so it never changes how a past block
+// derived.
+export interface WarmupPref {
+  id: string;
+  exerciseName: string;
+  sets: number; // 0..6
+  fromWeek: number;
+  createdAt: string;
+}
+
 export interface BlockInputs {
   schemaVersion: 1;
   ruleSetVersion: 1;
@@ -141,6 +157,10 @@ export interface BlockInputs {
   bumps: BumpSettings;
   extensionWeeksTaken: number; // how many times "Add week" was pressed
   overrides: Override[];
+  // Optional — absent on blocks created before this feature existed, and
+  // not consumed by `generateBlock` itself (applied as a post-pass by the
+  // server, see apps/server/src/lib/powerSplit.ts).
+  warmupPrefs?: WarmupPref[];
   version: number; // incrementing, for optimistic-concurrency writes
 }
 

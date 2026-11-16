@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowElbowDownRight, CaretRight, Barbell, Bed, Bookmark, Check, Crown, Eye, EyeSlash, Flame, ListPlus, Lock, PencilSimple, PersonSimpleRun, Ruler, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
+import { ArrowElbowDownRight, CaretRight, Barbell, Bed, Bookmark, Check, Crown, Eye, EyeSlash, Flame, ListPlus, PencilSimple, PersonSimpleRun, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import {
   ActivityLogDto,
@@ -21,7 +21,6 @@ import {
   UserDto,
 } from "../api";
 import { WeightChart } from "../components/WeightChart";
-import { MeasurementsCard } from "../components/MeasurementsCard";
 import { PRTable } from "../components/PRTable";
 import { BestLift, UserCard, UserCardSkeleton } from "../components/UserCard";
 import { RankCard } from "../components/RankCard";
@@ -140,7 +139,7 @@ export default function Profile() {
   const { t } = useT();
   const { confirm, dialog } = useConfirm();
   const { promptPair, dialog: promptPairDialog } = usePromptPair();
-  const { weightUnit, distanceUnit, lengthUnit } = useUserUnits();
+  const { weightUnit, distanceUnit } = useUserUnits();
   // Reserve extra bottom space when FloatingWorkoutBar is showing, so its
   // fixed pill doesn't land on top of this page's own bottom buttons
   // (e.g. the workouts-history "Show all" toggle).
@@ -741,30 +740,6 @@ export default function Profile() {
           <WeightChart logs={visibleLogs} unit={weightUnit} onChanged={refreshMetrics} extraComparePhotos={workoutComparePhotos} />
         </Collapsible>
       </div>
-      )}
-
-      {/* Locked on hold pending a rework (2026-10-23) for everyone but admin
-          (2026-10-30) — feature works end to end (MeasurementsCard), but the
-          UX/copy still needs a pass before it's exposed to regular users. */}
-      {user?.isAdmin ? (
-        <div className="mx-4">
-          <MeasurementsCard logs={visibleLogs} unit={lengthUnit} onChanged={refreshMetrics} />
-        </div>
-      ) : (
-        <div className="mx-4">
-          <div className="flex items-center gap-3 p-3.5 rounded-[20px] opacity-50" style={{ background: "var(--color-surface)" }}>
-            <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-500)" }}>
-              <Ruler size={18} weight="fill" />
-            </span>
-            <span className="flex-1 flex flex-col gap-0.5">
-              <span className="text-[15px] font-semibold">Body measurements</span>
-              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                Coming soon — being reworked
-              </span>
-            </span>
-            <Lock size={14} color="var(--color-neutral-600)" />
-          </div>
-        </div>
       )}
 
       {user && !hiddenSections.has("personalRecords") && (

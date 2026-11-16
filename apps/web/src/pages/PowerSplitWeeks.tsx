@@ -145,7 +145,11 @@ export default function PowerSplitWeeksPage() {
       deadlift: halfToKg(summaries.find((s) => s.lift === "deadlift")!.newMaxHalf),
       ohp: halfToKg(summaries.find((s) => s.lift === "ohp")!.newMaxHalf),
     };
-    navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides } });
+    // Warm-up prefs carry forward too, same reasoning as accessoryOverrides
+    // — a saved habit stays a habit across blocks — but `fromWeek` is reset
+    // to 1, since the new block's own week numbers start over.
+    const prefillWarmupPrefs = currentBlock.warmupPrefs.map((p) => ({ ...p, fromWeek: 1 }));
+    navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides, prefillWarmupPrefs } });
   }
 
   const deloadWeek = block.weeks[block.weeks.length - 1];

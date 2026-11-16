@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -30,6 +31,14 @@ export function SingleDatePickerModal({
   );
   const today = new Date();
 
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
   const first = new Date(cursor.y, cursor.m, 1);
   const off = (first.getDay() + 6) % 7;
   const daysInMonth = new Date(cursor.y, cursor.m + 1, 0).getDate();
@@ -53,10 +62,10 @@ export function SingleDatePickerModal({
     onConfirm(merged);
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center p-4 animate-gt-fade" style={{ background: "rgba(0,0,0,.7)" }} onClick={onCancel}>
       <div
-        className="w-full rounded-[28px] p-5 flex flex-col gap-4 animate-gt-modal"
+        className="w-full max-w-lg mx-auto max-h-[85vh] overflow-y-auto rounded-[28px] p-5 flex flex-col gap-4 animate-gt-modal"
         style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -147,6 +156,7 @@ export function SingleDatePickerModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

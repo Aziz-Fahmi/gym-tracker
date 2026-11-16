@@ -7,6 +7,7 @@ import { toDisplayWeight, WeightUnit } from "../lib/units";
 import { CardBackgroundArt } from "./cardBackgrounds";
 import { cardColorStyle } from "./cardColors";
 import { BadgeCrest } from "./BadgeCrest";
+import { MediaViewer } from "./MediaViewer";
 import { useT } from "../i18n/I18nContext";
 
 const AVATAR_EXPANDED = 116;
@@ -51,6 +52,7 @@ export const UserCard = memo(function UserCard({
 }) {
   const { t } = useT();
   const [expanded, setExpanded] = useState(false);
+  const [viewingPhoto, setViewingPhoto] = useState(false);
   const displayName = user.name || (editable ? t("card.you") : user.handle ?? t("card.user"));
   const initial = displayName[0]?.toUpperCase() ?? "?";
   const medalColors = ["#ffd54a", "#c8ccd4", "#d79a5c"];
@@ -74,6 +76,7 @@ export const UserCard = memo(function UserCard({
   }, [editable, user.handle]);
 
   return (
+    <>
     <div
       className="relative mx-4 rounded-[28px] overflow-hidden animate-gt-fade"
       style={{
@@ -150,7 +153,28 @@ export const UserCard = memo(function UserCard({
                   boxShadow: "0 0 0 5px color-mix(in oklab, var(--neon) 16%, transparent)",
                 }}
               >
-                {user.pictureUrl ? <img src={user.pictureUrl} alt="" className="w-full h-full object-cover" /> : <span style={{ color: "var(--color-accent)" }}>{initial}</span>}
+                {user.pictureUrl ? (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label={t("card.viewPhoto")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setViewingPhoto(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" && e.key !== " ") return;
+                      e.stopPropagation();
+                      e.preventDefault();
+                      setViewingPhoto(true);
+                    }}
+                    className="w-full h-full"
+                  >
+                    <img src={user.pictureUrl} alt="" className="w-full h-full object-cover" />
+                  </span>
+                ) : (
+                  <span style={{ color: "var(--color-accent)" }}>{initial}</span>
+                )}
               </div>
             </CardBackgroundArt>
           </div>
@@ -302,6 +326,10 @@ export const UserCard = memo(function UserCard({
         </div>
       )}
     </div>
+    {viewingPhoto && user.pictureUrl && (
+      <MediaViewer items={[{ url: user.pictureUrl, type: "image" }]} initialIndex={0} onClose={() => setViewingPhoto(false)} />
+    )}
+    </>
   );
 });
 

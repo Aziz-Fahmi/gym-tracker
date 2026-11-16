@@ -10,7 +10,7 @@ const LIFT_SHORT: Record<string, string> = {
   ohp: "OHP",
 };
 
-// Same bottom-sheet shell as LevelLadderSheet/MeasurementsSheet. A
+// Same bottom-sheet shell as LevelLadderSheet. A
 // comparison table (lift × tier) instead of a long stack of pill lists —
 // the whole standard fits one glance instead of a scroll.
 export function StrengthInfoSheet({ standards, onClose }: { standards: RankLiftStandards; onClose: () => void }) {

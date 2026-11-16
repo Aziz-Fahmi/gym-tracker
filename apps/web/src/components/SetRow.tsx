@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Minus, Plus, Check, Trophy } from "@phosphor-icons/react";
+import { Minus, Plus, Check, Trophy, DotsSixVertical } from "@phosphor-icons/react";
 import { SetLogDto } from "../api";
 import { toDisplayWeight, toStoredWeight, WeightUnit } from "../lib/units";
 import { SetType, SetTypeSheet } from "./SetTypeSheet";
@@ -26,6 +26,11 @@ export function SetRow({
   onSelectType,
   onFieldChange,
   onDelete,
+  onMoveUp,
+  onMoveDown,
+  onDragPointerDown,
+  rowRef,
+  isDragging = false,
   readOnly = false,
   planned = null,
 }: {
@@ -43,6 +48,15 @@ export function SetRow({
   onSelectType: (type: SetType) => void;
   onFieldChange: (data: Partial<Pick<SetLogDto, "weight" | "reps">>) => void;
   onDelete: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  // Grip-handle drag-to-reorder — present only when there's more than one
+  // set on this entry (see ActiveSession's handleSetDragPointerDown). The
+  // handle's own element is the drag surface; `rowRef` is how the parent's
+  // rAF drag loop gets the DOM node it mutates `transform` on directly.
+  onDragPointerDown?: (e: React.PointerEvent) => void;
+  rowRef?: (el: HTMLElement | null) => void;
+  isDragging?: boolean;
   readOnly?: boolean;
   // Power Split main-lift sets only — the block's planned %TM and RPE/RIR
   // target for this specific set, read-only. Undefined/null for every other
@@ -109,16 +123,28 @@ export function SetRow({
     onFieldChange({ reps: value });
   }
 
+  const handleCol = onDragPointerDown ? "20px " : "";
   const row = (
     <div
       className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
       style={{
         gridTemplateColumns: planned
-          ? `32px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) minmax(0,${COL_FR.tm}fr) minmax(0,${COL_FR.rpe}fr) 44px`
-          : `32px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) 44px`,
+          ? `${handleCol}32px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) minmax(0,${COL_FR.tm}fr) minmax(0,${COL_FR.rpe}fr) 44px`
+          : `${handleCol}32px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) 44px`,
         background: set.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
       }}
     >
+      {onDragPointerDown && (
+        <span
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={onDragPointerDown}
+          aria-label="Drag to reorder set"
+          className="h-12 flex items-center justify-center"
+          style={{ color: "var(--color-neutral-600)", touchAction: "none" }}
+        >
+          <DotsSixVertical size={14} weight="bold" />
+        </span>
+      )}
       <button onClick={() => setTypeSheetOpen(true)} disabled={readOnly} className="h-12 flex flex-col items-center justify-center gap-0.5" aria-label="Select set type">
         <span
           className="text-[17px] font-bold"
@@ -142,6 +168,20 @@ export function SetRow({
             onDelete();
             setTypeSheetOpen(false);
           }}
+          onMoveUp={
+            onMoveUp &&
+            (() => {
+              onMoveUp();
+              setTypeSheetOpen(false);
+            })
+          }
+          onMoveDown={
+            onMoveDown &&
+            (() => {
+              onMoveDown();
+              setTypeSheetOpen(false);
+            })
+          }
           onClose={() => setTypeSheetOpen(false)}
         />
       )}
@@ -261,7 +301,9 @@ export function SetRow({
 
   return (
     <>
-      <div id={`set-${set.id}`}>{readOnly ? row : <SwipeToDelete onDelete={onDelete} compact>{row}</SwipeToDelete>}</div>
+      <div id={`set-${set.id}`} ref={rowRef} style={{ transition: isDragging ? "none" : undefined }}>
+        {readOnly ? row : <SwipeToDelete onDelete={onDelete} compact>{row}</SwipeToDelete>}
+      </div>
 
       {wheelField === "weight" && (
         <NumberWheelPicker

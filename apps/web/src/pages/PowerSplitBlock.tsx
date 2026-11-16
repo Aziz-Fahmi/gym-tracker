@@ -117,16 +117,38 @@ export default function PowerSplitBlockPage() {
   // straight to the next undone one, instead of the lifter having to
   // remember and manually click past what they already finished.
   const [doneDays, setDoneDays] = useState<Set<PsDayId>>(new Set());
+  // The lifter's actual current week/day — independent of whichever week
+  // page they happen to be browsing right now. Without this, "Start
+  // workout" started whatever week/day was on screen: tapping it while
+  // just looking back at an already-finished week (e.g. week 1) re-started
+  // THAT week's day instead of continuing the real current one (e.g. week
+  // 4) — this scans every week of the block, in order, for the first one
+  // that isn't fully logged yet, and the first undone day within it.
+  const [realCurrent, setRealCurrent] = useState<{ weekNumber: number; dayId: PsDayId } | null>(null);
   useEffect(() => {
     if (!block || weekNumber == null) return;
+    const activeBlock = block;
     listSessions()
       .then((sessions) => {
-        const done = new Set<PsDayId>();
-        for (const d of [1, 2, 3, 4] as PsDayId[]) {
-          const name = `Day ${d} — Block ${block.blockNumber}, Week ${weekNumber}`;
-          if (sessions.some((s) => s.name === name && s.status === "completed")) done.add(d);
+        function doneDaysForWeek(wNum: number): Set<PsDayId> {
+          const done = new Set<PsDayId>();
+          for (const d of [1, 2, 3, 4] as PsDayId[]) {
+            const name = `Day ${d} — Block ${activeBlock.blockNumber}, Week ${wNum}`;
+            if (sessions.some((s) => s.name === name && s.status === "completed")) done.add(d);
+          }
+          return done;
         }
-        setDoneDays(done);
+        setDoneDays(doneDaysForWeek(weekNumber));
+
+        let next: { weekNumber: number; dayId: PsDayId } | null = null;
+        for (const w of activeBlock.weeks) {
+          const wDone = doneDaysForWeek(w.weekNumber);
+          if (wDone.size < 4) {
+            next = { weekNumber: w.weekNumber, dayId: ([1, 2, 3, 4] as PsDayId[]).find((d) => !wDone.has(d))! };
+            break;
+          }
+        }
+        setRealCurrent(next);
       })
       .catch(() => {});
   }, [block?.blockNumber, weekNumber]);
@@ -200,14 +222,19 @@ export default function PowerSplitBlockPage() {
     await refresh(() => redoPowerSplit(blockId));
   }
 
-  async function handleStartWorkout(dayWeek: typeof week) {
-    if (!dayWeek) return;
+  async function handleStartWorkout() {
+    // Always the real current week/day (see realCurrent above), never
+    // whichever week/day the lifter happens to be viewing right now.
+    const targetWeekNumber = realCurrent?.weekNumber ?? weekNumber;
+    const targetDayId = realCurrent?.dayId ?? dayId;
+    const targetWeek = currentBlock.weeks.find((w) => w.weekNumber === targetWeekNumber) ?? week;
+    if (!targetWeek) return;
     setStarting(true);
     setError(null);
     try {
       const exerciseList = exercises.length > 0 ? exercises : await getExercises();
       if (exercises.length === 0) setExercises(exerciseList);
-      const session = await startPowerSplitDayWorkout(currentBlock, dayWeek, dayId, exerciseList);
+      const session = await startPowerSplitDayWorkout(currentBlock, targetWeek, targetDayId, exerciseList);
       navigate(`/session/${session.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -348,25 +375,39 @@ export default function PowerSplitBlockPage() {
         })}
       </div>
 
-      {week && (
-        <button
-          onClick={() => handleStartWorkout(week)}
-          disabled={starting || doneDays.has(dayId)}
-          className="btn-primary w-full h-11 text-sm flex items-center justify-center gap-2 disabled:opacity-40"
-        >
-          {doneDays.has(dayId) ? (
-            <>
-              <CheckCircle size={16} weight="bold" />
-              Day {dayId} done
-            </>
-          ) : (
-            <>
-              <Barbell size={16} weight="bold" />
-              {starting ? "Starting..." : `Start Day ${dayId} workout`}
-            </>
-          )}
-        </button>
-      )}
+      {week &&
+        (() => {
+          // realCurrent is, by construction, never a day that's already
+          // done — so once it exists, it's always safe (and correct) to
+          // start, regardless of whether the viewed day/week looks done.
+          const targetDayId = realCurrent?.dayId ?? dayId;
+          const targetWeekNumber = realCurrent?.weekNumber ?? weekNumber;
+          const isTargetDone = !realCurrent && doneDays.has(dayId);
+          const isViewingTarget = targetWeekNumber === weekNumber && targetDayId === dayId;
+          return (
+            <button
+              onClick={() => handleStartWorkout()}
+              disabled={starting || isTargetDone}
+              className="btn-primary w-full h-11 text-sm flex items-center justify-center gap-2 disabled:opacity-40"
+            >
+              {isTargetDone ? (
+                <>
+                  <CheckCircle size={16} weight="bold" />
+                  Day {dayId} done
+                </>
+              ) : (
+                <>
+                  <Barbell size={16} weight="bold" />
+                  {starting
+                    ? "Starting..."
+                    : isViewingTarget
+                      ? `Start Day ${targetDayId} workout`
+                      : `Start Day ${targetDayId} workout (Week ${targetWeekNumber} — your current)`}
+                </>
+              )}
+            </button>
+          );
+        })()}
 
       {week && (
         <div className="flex flex-col gap-3">
