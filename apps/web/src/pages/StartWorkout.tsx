@@ -138,6 +138,7 @@ export default function StartWorkout() {
     if (splitBlock && !autoSelectedSplitRef.current) {
       autoSelectedSplitRef.current = true;
       setSelectedSplitDay(nextSplitDay);
+      setSessionsOpen(true);
     }
   }, [splitBlock, nextSplitDay]);
 
