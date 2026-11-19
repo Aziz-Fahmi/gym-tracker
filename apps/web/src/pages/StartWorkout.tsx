@@ -64,6 +64,12 @@ export default function StartWorkout() {
   // gave no way to tell which week within it you were currently training.
   const [currentWeekInfo, setCurrentWeekInfo] = useState<{ number: number; pos: number; total: number } | null>(null);
   const [currentWeekNumber, setCurrentWeekNumber] = useState<number | null>(null);
+  // True only once the real-progress scan below has actually resolved —
+  // splitBlock itself goes truthy a render earlier, while completedDays is
+  // still its empty initial Set, so gating the auto-select effect on
+  // splitBlock alone picked day 1 every time (nextSplitDay read as 1 before
+  // the real done-days ever landed) and then never ran again.
+  const [progressLoaded, setProgressLoaded] = useState(false);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [startingDay, setStartingDay] = useState<PsDayId | null>(null);
   const [selectedSplitDay, setSelectedSplitDay] = useState<PsDayId | null>(null);
@@ -99,8 +105,9 @@ export default function StartWorkout() {
               setCurrentWeekNumber(weekNumber);
               setCurrentWeekInfo({ number: weekNumber, pos: weekIdx + 1, total: b.weeks.length });
               setCompletedDays(done);
+              setProgressLoaded(true);
             })
-            .catch(() => {});
+            .catch(() => setProgressLoaded(true));
         });
       })
       .catch(() => setLoadingSplit(false));
@@ -135,12 +142,12 @@ export default function StartWorkout() {
   // a fresh "not yet chosen" state to this effect.
   const autoSelectedSplitRef = useRef(false);
   useEffect(() => {
-    if (splitBlock && !autoSelectedSplitRef.current) {
+    if (splitBlock && progressLoaded && !autoSelectedSplitRef.current) {
       autoSelectedSplitRef.current = true;
       setSelectedSplitDay(nextSplitDay);
       setSessionsOpen(true);
     }
-  }, [splitBlock, nextSplitDay]);
+  }, [splitBlock, progressLoaded, nextSplitDay]);
 
   const currentWeek = splitBlock && currentWeekNumber != null ? splitBlock.weeks.find((w) => w.weekNumber === currentWeekNumber) ?? null : null;
   const previewExercises = selectedSplitDay && currentWeek ? currentWeek.days[selectedSplitDay] : [];
