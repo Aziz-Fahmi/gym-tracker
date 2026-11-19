@@ -7,7 +7,7 @@ import { SegmentBar } from "../components/SegmentBar";
 import { getProgram, getPowerSplitBlock, getUser, listPowerSplitBlocks, listSessions, ProgramDetail, PsBlock, PsBlockSummary, SessionDto } from "../api";
 import { computeBodybuildingHealth } from "../lib/bodybuildingHealth";
 import { usePremiumStatus } from "../lib/premium";
-import { DAY_FOCUS, getPersistedDay, getPersistedWeek } from "../lib/powerSplitDisplay";
+import { DAY_FOCUS } from "../lib/powerSplitDisplay";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -63,14 +63,39 @@ export default function PlanBuilder() {
       .catch(() => {});
   }, [psOpenBlock?.id]);
 
-  const psWeekInfo = useMemo(() => {
-    if (!psDetail) return null;
-    const persisted = getPersistedWeek(psDetail.id);
-    const idx = persisted != null ? psDetail.weeks.findIndex((w) => w.weekNumber === persisted) : -1;
-    const pos = idx === -1 ? 1 : idx + 1;
-    return { pos, total: psDetail.weeks.length };
+  const [psWeekInfo, setPsWeekInfo] = useState<{ pos: number; total: number } | null>(null);
+  const [psCurrentDay, setPsCurrentDay] = useState<number | null>(null);
+
+  // Real current week/day from logged progress, not from whichever week/day
+  // Day/Sheet view last happened to have open — see the identical fix in
+  // StartWorkout.tsx and PowerSplitHub.tsx.
+  useEffect(() => {
+    if (!psDetail) {
+      setPsWeekInfo(null);
+      setPsCurrentDay(null);
+      return;
+    }
+    const block = psDetail;
+    listSessions()
+      .then((sessions) => {
+        let weekNumber = block.weeks[0].weekNumber;
+        let done = new Set<number>();
+        for (const w of block.weeks) {
+          const wDone = new Set<number>();
+          for (const d of [1, 2, 3, 4]) {
+            const name = `Day ${d} — Block ${block.blockNumber}, Week ${w.weekNumber}`;
+            if (sessions.some((s) => s.status === "completed" && s.name === name)) wDone.add(d);
+          }
+          weekNumber = w.weekNumber;
+          done = wDone;
+          if (wDone.size < 4) break;
+        }
+        const idx = block.weeks.findIndex((w) => w.weekNumber === weekNumber);
+        setPsWeekInfo({ pos: idx + 1, total: block.weeks.length });
+        setPsCurrentDay([1, 2, 3, 4].find((d) => !done.has(d)) ?? 1);
+      })
+      .catch(() => {});
   }, [psDetail]);
-  const psCurrentDay = psDetail ? getPersistedDay(psDetail.id) ?? 1 : null;
 
   const [bbProgram, setBbProgram] = useState<ProgramDetail | null>(null);
   const [bbSessions, setBbSessions] = useState<SessionDto[]>([]);

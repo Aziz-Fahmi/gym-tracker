@@ -10,8 +10,8 @@ import { Nav } from "../components/Nav";
 import { SegmentBar } from "../components/SegmentBar";
 import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettings } from "@gym-tracker/shared";
 import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
-import { createPowerSplitBlock, getAdminUser, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, PsWarmupPref, updateUser } from "../api";
-import { DAY_FOCUS, getPersistedDay, getPersistedWeek, roleForExercise } from "../lib/powerSplitDisplay";
+import { createPowerSplitBlock, getAdminUser, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, listSessions, PsBlock, PsBlockSummary, PsExerciseBlock, PsHistoryEntry, PsLiftId, PsOverride, PsWarmupPref, updateUser } from "../api";
+import { DAY_FOCUS, roleForExercise } from "../lib/powerSplitDisplay";
 import { usePremiumStatus } from "../lib/premium";
 import { safeSetItem } from "../lib/safeStorage";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
@@ -139,24 +139,43 @@ export default function PowerSplitHub() {
 
   const historyByBlockId = useMemo(() => new Map(history.map((h) => [h.blockId, h])), [history]);
 
-  const currentWeekInfo = useMemo(() => {
-    if (!openBlockDetail) return null;
-    // `PsWeek.locked` has no writer anywhere in the app yet (see
-    // powerSplitDisplay.ts) — every week reports unlocked, so it can't tell
-    // us which week the lifter is actually on. The last-viewed week
-    // persisted by Day/Sheet view is the only real signal available;
-    // defaults to week 1 for a block that's never been opened yet.
-    const persisted = getPersistedWeek(openBlockDetail.id);
-    const idx = persisted != null ? openBlockDetail.weeks.findIndex((w) => w.weekNumber === persisted) : -1;
-    const pos = idx === -1 ? 1 : idx + 1;
-    const weekNumber = idx === -1 ? openBlockDetail.weeks[0].weekNumber : openBlockDetail.weeks[idx].weekNumber;
-    return { pos, total: openBlockDetail.weeks.length, weekNumber };
-  }, [openBlockDetail]);
+  const [currentWeekInfo, setCurrentWeekInfo] = useState<{ pos: number; total: number; weekNumber: number } | null>(null);
+  const [currentDay, setCurrentDay] = useState<number | null>(null);
 
-  // Day view persists its last-open day per block the same way it persists
-  // the week — reused here so the hub's current-block card can show "Day X
-  // of 4" without a dedicated fetch.
-  const currentDay = openBlockDetail ? getPersistedDay(openBlockDetail.id) ?? 1 : null;
+  // The lifter's actual current week/day, from real logged progress — not
+  // from whichever week/day Day/Sheet view last happened to have open.
+  // `PsWeek.locked` has no writer anywhere in the app (see
+  // powerSplitDisplay.ts), so "first unlocked week" can't stand in for "the
+  // week the lifter is actually on" either; this scans every week in order
+  // for the first one with an undone day, same as StartWorkout.tsx and
+  // PowerSplitBlock.tsx's realCurrent.
+  useEffect(() => {
+    if (!openBlockDetail) {
+      setCurrentWeekInfo(null);
+      setCurrentDay(null);
+      return;
+    }
+    const block = openBlockDetail;
+    listSessions()
+      .then((sessions) => {
+        let weekNumber = block.weeks[0].weekNumber;
+        let done = new Set<number>();
+        for (const w of block.weeks) {
+          const wDone = new Set<number>();
+          for (const d of [1, 2, 3, 4]) {
+            const name = `Day ${d} — Block ${block.blockNumber}, Week ${w.weekNumber}`;
+            if (sessions.some((s) => s.status === "completed" && s.name === name)) wDone.add(d);
+          }
+          weekNumber = w.weekNumber;
+          done = wDone;
+          if (wDone.size < 4) break;
+        }
+        const idx = block.weeks.findIndex((w) => w.weekNumber === weekNumber);
+        setCurrentWeekInfo({ pos: idx + 1, total: block.weeks.length, weekNumber });
+        setCurrentDay([1, 2, 3, 4].find((d) => !done.has(d)) ?? 1);
+      })
+      .catch(() => {});
+  }, [openBlockDetail]);
 
   // Mirrors Bodybuilding's model: a self-service lifter can only self-create
   // once premium-gated onto this track; an admin (their own account, or
