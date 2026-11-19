@@ -92,10 +92,17 @@ body {
   border-radius: 999px;
 }
 .btn-primary:hover {
-  background: #ecff70;
+  /* Was a hardcoded hex (#ecff70) — a fixed neon-yellow lighten that ignored
+     the user's chosen theme color, so every primary button visibly flashed
+     true neon on hover/press before settling back to var(--neon) (which the
+     user's choice already recolors) on release. color-mix against the same
+     var the button's own background uses keeps the lighten-on-hover EFFECT
+     while tracking whatever color that actually resolves to. */
+  background: color-mix(in oklab, var(--neon) 75%, white);
 }
 .btn-primary:active {
-  background: #c9e600;
+  /* Was a hardcoded hex (#c9e600) — same fix as :hover above. */
+  background: color-mix(in oklab, var(--neon) 85%, black);
   transform: scale(0.96);
 }
 .btn-primary:disabled {

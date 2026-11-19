@@ -450,7 +450,9 @@ export function FloatingWorkoutBar() {
                   </span>
                 </>
               ) : isRestBar ? (
-                nextSetExerciseName && <span className="flex-1 min-w-0 text-sm font-semibold leading-none truncate">{nextSetExerciseName}</span>
+                // leading-none clipped descenders here too (e.g. "Military"'s
+                // "y") — same fix as nextSetMeta below.
+                nextSetExerciseName && <span className="flex-1 min-w-0 text-sm font-semibold leading-snug truncate">{nextSetExerciseName}</span>
               ) : (
                 <>
                   <span className="w-2 h-2 rounded-full shrink-0 animate-gt-pulse-glow" style={{ background: "var(--neon)", boxShadow: "0 0 10px var(--neon)" }} />
@@ -541,9 +543,28 @@ export function FloatingWorkoutBar() {
                 // its lower hook. leading-snug gives just enough extra
                 // line-height for descenders to render fully while staying
                 // single-line via truncate.
-                <span className="text-xs leading-snug truncate pr-1.5" style={{ color: "var(--color-neutral-500)" }}>
-                  {nextSetMeta}
-                </span>
+                //
+                // formatSetMeta always returns "Set X/Y · <target>" — split
+                // on that separator so the target (the number that actually
+                // matters mid-rest) reads as a bolder, accent-colored value
+                // instead of blending into the dull "Set X/Y" position label.
+                (() => {
+                  const [position, ...rest] = nextSetMeta.split(" · ");
+                  const detail = rest.join(" · ");
+                  return (
+                    <span className="text-xs leading-snug truncate pr-1.5" style={{ color: "var(--color-neutral-500)" }}>
+                      {position}
+                      {detail && (
+                        <>
+                          {" · "}
+                          <span className="font-bold" style={{ color: "var(--color-accent)" }}>
+                            {detail}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  );
+                })()
               )
             : !allSetsDone &&
               nextSetInfo && (

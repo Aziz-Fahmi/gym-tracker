@@ -172,7 +172,7 @@ function ActivityPickerForDay({ onAdd, onCancel }: { onAdd: (activity: ActivityD
               className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm text-left"
               style={{ background: selected?.id === a.id ? "var(--color-accent-900)" : "transparent", color: selected?.id === a.id ? "var(--color-accent-200)" : "var(--color-text)" }}
             >
-              <Icon size={16} />
+              <Icon size={16} color="var(--color-accent)" />
               {a.name}
             </button>
           );

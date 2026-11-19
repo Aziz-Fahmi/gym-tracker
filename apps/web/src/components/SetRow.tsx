@@ -11,7 +11,11 @@ import type { RirStatus } from "@gym-tracker/shared";
 // Locked set-row column ratios (weight:reps:%TM:RPE), hand-tuned on-device
 // and reported back — see commit history for the resize-then-lock tool this
 // replaced.
-const COL_FR = { weight: 1.7, reps: 1, tm: 0.8, rpe: 0.5 };
+// tm bumped 0.8 -> 1 — 0.8 was too tight for "100%" (the widest value this
+// column ever renders) at text-[16px] on a narrow phone, silently clipping
+// to "10" via the `truncate` class that used to be here (removed below;
+// this column never needs to actually truncate, just fit its widest case).
+const COL_FR = { weight: 1.7, reps: 1, tm: 1, rpe: 0.5 };
 
 // One set row — label/warmup chip, weight stepper, reps stepper, done check —
 // ported from the design handoff's set row (Gym Tracker App.dc.html
@@ -242,7 +246,7 @@ export function SetRow({
 
       {planned && (
         <div className="flex items-center justify-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
-          <span className="text-[16px] font-semibold truncate" style={{ fontFamily: "var(--font-display)", color: "var(--color-neutral-400)" }}>
+          <span className="text-[16px] font-semibold whitespace-nowrap" style={{ fontFamily: "var(--font-display)", color: "var(--color-neutral-400)" }}>
             {(() => {
               const pct = livePercent(toStoredWeight(Number(kg), weightUnit));
               return pct != null ? `${Math.round(pct)}%` : "—";

@@ -56,7 +56,6 @@ import {
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { ActivityDurationPicker, formatHoursMinutes } from "../components/ActivityDurationPicker";
 import { getActivityIcon } from "../lib/activityIcons";
-import { tintForSeed } from "../components/cardColors";
 import { ImageCropper } from "../components/ImageCropper";
 import { BackButton } from "../components/BackButton";
 import { safeSetItem } from "../lib/safeStorage";
@@ -128,22 +127,25 @@ function withSetLabels(sets: SetLogDto[]): Array<SetLogDto & { label: string }> 
 }
 
 // A tinted icon circle shared by every activity-card flavor (pending,
-// in-progress, completed) — the tint is derived from the activity's own id
-// (see tintForSeed), not the user's global accent color, so cards for
-// different activities read as visually distinct from each other even when
-// several sit in the same workout.
+// in-progress, completed) — always the user's own app accent color, same as
+// every other activity-icon render site (feed, picker, detail header). A
+// per-activity hashed tint (see tintForSeed) used to be used here instead,
+// to make cards for different activities read as visually distinct, but
+// that meant a given activity's icon could land on a color totally
+// unrelated to (and clashing with) the user's chosen app color — e.g. an
+// activity whose hash happened to land on "neon" showed a bright
+// yellow-green badge even for a user who'd picked violet everywhere else.
 function ActivityIconBadge({ activity }: { activity: ActivityDto }) {
   const Icon = getActivityIcon(activity);
-  const tint = tintForSeed(activity.id);
   return (
     <span
       className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
       style={{
-        background: `color-mix(in oklab, ${tint} 20%, var(--color-surface))`,
-        border: `1px solid color-mix(in oklab, ${tint} 38%, transparent)`,
+        background: "color-mix(in oklab, var(--color-accent) 20%, var(--color-surface))",
+        border: "1px solid color-mix(in oklab, var(--color-accent) 38%, transparent)",
       }}
     >
-      <Icon size={16} color={tint} />
+      <Icon size={16} color="var(--color-accent)" />
     </span>
   );
 }
@@ -857,7 +859,7 @@ function plannedForSet(planned: PlannedSetInfo[] | null, set: SetLogDto & { labe
 
 // Locked set-row column ratios and focused-card layout — hand-tuned
 // on-device and reported back, same numbers as components/SetRow.tsx.
-const SET_ROW_COL_FR = { weight: 1.7, reps: 1, tm: 0.8, rpe: 0.5 };
+const SET_ROW_COL_FR = { weight: 1.7, reps: 1, tm: 1, rpe: 0.5 }; // must mirror SetRow.tsx's COL_FR
 const LOCKED_CARD_LAYOUT = { iconSize: 70, titleFontSize: 20, timerFontSize: 15, buttonScale: 1.4, cardPaddingY: 14, cardRadius: 22 };
 
 export default function ActiveSession() {

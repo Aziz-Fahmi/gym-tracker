@@ -106,6 +106,7 @@ const DEFAULT_ICON_BY_NAME: Record<string, Icon> = {
   Swimming: PersonSimpleSwim,
   Cycling: Bicycle,
   "Martial Arts": HandFist,
+  Judo: HandFist,
   Hiking: PersonSimpleHike,
   Skiing: PersonSimpleSki,
   Snowboarding: PersonSimpleSnowboard,
