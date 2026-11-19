@@ -11,27 +11,42 @@ import { PremiumBadge } from "../components/PremiumBadge";
 import { RoutineCards } from "../components/RoutineCards";
 import { SegmentBar } from "../components/SegmentBar";
 import { SwipeBlocks } from "../components/SwipeBlocks";
-import { createSession, getExercises, getPowerSplitBlock, getUser, listPowerSplitBlocks, listSessions, PsBlock, PsDayId, PsWeek } from "../api";
+import { createSession, getExercises, getPowerSplitBlock, getUser, listPowerSplitBlocks, listSessions, PsBlock, PsDayId, SessionDto } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
-import { getPersistedWeek } from "../lib/powerSplitDisplay";
 import { consumeReturnScroll } from "../lib/returnScroll";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 const DAY_LABELS: Record<PsDayId, string> = { 1: "Day 1", 2: "Day 2", 3: "Day 3", 4: "Day 4" };
 
-// `w.locked` never actually gets set by anything (see powerSplitDisplay.ts)
-// — every week reports unlocked, so "first unlocked week" always resolved
-// to week 1 regardless of how far into the block the lifter actually was.
-// The persisted last-viewed week (same signal the Power Split hub/day/sheet
-// views already share) is the real "which week am I on" answer — every
-// place in this file that needs "the current week" MUST go through this
-// one function so the preview, the done-badges, and the session name a
-// started workout gets all agree on the same week number.
-function resolveCurrentWeek(block: PsBlock): PsWeek {
-  const persisted = getPersistedWeek(block.id);
-  const idx = persisted != null ? block.weeks.findIndex((w) => w.weekNumber === persisted) : -1;
-  return block.weeks[idx === -1 ? 0 : idx];
+// Which of a given week's 4 days already have a completed session logged —
+// same name-matching convention startPowerSplitDayWorkout uses to name them.
+function doneDaysForWeek(sessions: SessionDto[], blockNumber: number, weekNumber: number): Set<PsDayId> {
+  const done = new Set<PsDayId>();
+  for (const d of [1, 2, 3, 4] as PsDayId[]) {
+    const name = `Day ${d} — Block ${blockNumber}, Week ${weekNumber}`;
+    if (sessions.some((s) => s.status === "completed" && s.name === name)) done.add(d);
+  }
+  return done;
+}
+
+// The lifter's actual current week — independent of whichever week they
+// last happened to be *viewing* on the block/day/sheet pages. Those pages
+// persist their own last-viewed week to localStorage purely so their own
+// UI can restore position; merely browsing ahead to a future week there
+// (e.g. to check a number) would silently make this page start that future
+// week's day 1 instead of continuing the real one. So, like PowerSplitBlock's
+// `realCurrent`, this scans every week in order for the first that isn't
+// fully logged yet, falling back to the last week once the whole block is
+// done.
+function findCurrentWeek(block: PsBlock, sessions: SessionDto[]): { weekNumber: number; done: Set<PsDayId> } {
+  let result = { weekNumber: block.weeks[0].weekNumber, done: new Set<PsDayId>() };
+  for (const w of block.weeks) {
+    const done = doneDaysForWeek(sessions, block.blockNumber, w.weekNumber);
+    result = { weekNumber: w.weekNumber, done };
+    if (done.size < 4) break;
+  }
+  return result;
 }
 
 export default function StartWorkout() {
@@ -48,6 +63,7 @@ export default function StartWorkout() {
   // below but not previously surfaced anywhere on this card, so "Block N"
   // gave no way to tell which week within it you were currently training.
   const [currentWeekInfo, setCurrentWeekInfo] = useState<{ number: number; pos: number; total: number } | null>(null);
+  const [currentWeekNumber, setCurrentWeekNumber] = useState<number | null>(null);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [startingDay, setStartingDay] = useState<PsDayId | null>(null);
   const [selectedSplitDay, setSelectedSplitDay] = useState<PsDayId | null>(null);
@@ -76,16 +92,12 @@ export default function StartWorkout() {
         return getPowerSplitBlock(open.id).then((b) => {
           setSplitBlock(b);
           setLoadingSplit(false);
-          const currentWeek = resolveCurrentWeek(b);
-          const weekIdx = b.weeks.findIndex((w) => w.weekNumber === currentWeek.weekNumber);
-          setCurrentWeekInfo({ number: currentWeek.weekNumber, pos: weekIdx + 1, total: b.weeks.length });
-          listSessions()
+          return listSessions()
             .then((sessions) => {
-              const done = new Set<PsDayId>();
-              for (const dayId of [1, 2, 3, 4] as PsDayId[]) {
-                const name = `Day ${dayId} — Block ${b.blockNumber}, Week ${currentWeek.weekNumber}`;
-                if (sessions.some((s) => s.status === "completed" && s.name === name)) done.add(dayId);
-              }
+              const { weekNumber, done } = findCurrentWeek(b, sessions);
+              const weekIdx = b.weeks.findIndex((w) => w.weekNumber === weekNumber);
+              setCurrentWeekNumber(weekNumber);
+              setCurrentWeekInfo({ number: weekNumber, pos: weekIdx + 1, total: b.weeks.length });
               setCompletedDays(done);
             })
             .catch(() => {});
@@ -129,7 +141,7 @@ export default function StartWorkout() {
     }
   }, [splitBlock, nextSplitDay]);
 
-  const currentWeek = splitBlock ? resolveCurrentWeek(splitBlock) : null;
+  const currentWeek = splitBlock && currentWeekNumber != null ? splitBlock.weeks.find((w) => w.weekNumber === currentWeekNumber) ?? null : null;
   const previewExercises = selectedSplitDay && currentWeek ? currentWeek.days[selectedSplitDay] : [];
 
   // Covers both the auto-selected default day (above) and a manual tap —
@@ -153,7 +165,8 @@ export default function StartWorkout() {
     setStartingDay(dayId);
     setError(null);
     try {
-      const week = resolveCurrentWeek(splitBlock);
+      const week = currentWeek;
+      if (!week) return;
       const exerciseList = exercises.length > 0 ? exercises : await getExercises();
       if (exercises.length === 0) setExercises(exerciseList);
       const session = await startPowerSplitDayWorkout(splitBlock, week, dayId, exerciseList);
