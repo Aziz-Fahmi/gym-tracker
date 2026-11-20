@@ -21,6 +21,7 @@
     "import:exercise-dataset": "tsx scripts/import-exercises.ts",
     "setup:exercises": "npm run fetch:exercise-dataset && npm run import:exercise-dataset",
     "star:top-exercises": "tsx scripts/star-top-exercises.ts",
+    "import:stretches-section": "tsx scripts/import-stretches-section.ts",
     "backfill:xp": "tsx scripts/backfill-xp.ts",
     "migrate:media": "tsx scripts/migrate-media-to-disk.ts"
   },

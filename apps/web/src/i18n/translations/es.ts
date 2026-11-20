@@ -393,6 +393,7 @@ const es: Partial<TranslationDict> = {
     core: "Core",
     forearms: "Antebrazos",
     traps: "Trapecios",
+    stretches: "Estiramientos",
     Unassigned: "Sin asignar",
   },
   calendar: {

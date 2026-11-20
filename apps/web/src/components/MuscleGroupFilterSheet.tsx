@@ -7,6 +7,13 @@ import { getMuscleCoverExercise } from "../lib/muscleCover";
 import { EntityImage } from "./EntityImage";
 import { useT } from "../i18n/I18nContext";
 
+// "Stretches" is a library/filter grouping only — deliberately NOT part of
+// the shared MUSCLE_GROUPS export, since that list also drives muscle
+// recovery tracking and program generation, where treating stretches as a
+// trainable muscle would be wrong. Appended here, after everything else, so
+// it reads as its own section rather than alphabetically mixed in.
+const FILTER_MUSCLE_GROUPS = [...MUSCLE_GROUPS, "stretches"];
+
 // Bottom-sheet muscle-group filter — a 2-column grid of tiles, each showing
 // a representative exercise's photo (same picks as the library's own muscle
 // overview) instead of a plain text chip, mirroring a reference design the
@@ -59,7 +66,7 @@ export function MuscleGroupFilterSheet({
         <div className="text-base font-semibold text-center">{t("library.muscleGroup")}</div>
 
         <div className="grid grid-cols-2 gap-2 overflow-y-auto">
-          {MUSCLE_GROUPS.map((muscle) => {
+          {FILTER_MUSCLE_GROUPS.map((muscle) => {
             const cover = getMuscleCoverExercise(muscle, exercises);
             const isSelected = selected.includes(muscle);
             return (

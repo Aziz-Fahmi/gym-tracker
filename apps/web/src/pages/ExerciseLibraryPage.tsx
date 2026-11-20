@@ -70,6 +70,7 @@ const MUSCLE_COVER_EXERCISE: Record<string, string> = {
   shoulders: "Barbell Standing Wide Military Press",
   triceps: "Cable Pushdown",
   traps: "Lever Shrug",
+  stretches: "Hamstring Stretch",
 };
 
 // Navigating to an exercise's detail page is a real route change, so this

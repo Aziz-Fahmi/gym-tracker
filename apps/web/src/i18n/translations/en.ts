@@ -423,6 +423,7 @@ const en = {
     core: "Core",
     forearms: "Forearms",
     traps: "Traps",
+    stretches: "Stretches",
     Unassigned: "Unassigned",
   },
   calendar: {

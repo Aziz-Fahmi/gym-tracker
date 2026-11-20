@@ -18,6 +18,7 @@ export const MUSCLE_COVER_EXERCISE: Record<string, string> = {
   shoulders: "Barbell Standing Wide Military Press",
   triceps: "Cable Pushdown",
   traps: "Lever Shrug",
+  stretches: "Hamstring Stretch",
 };
 
 export function getMuscleCoverExercise(muscle: string, exercises: Exercise[]): Exercise | undefined {
