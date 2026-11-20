@@ -22,6 +22,11 @@ export interface WorkoutSettings {
   // to keep that choice (prompted in the finish-review screen). Not exposed
   // as a toggle in this sheet — it's set via that prompt, not edited here.
   psFinisherActivity: { id: string; name: string; icon: string | null; minutes: number } | null;
+  // Shows a light-cardio-and-dynamic-warmup prompt at the start of every
+  // workout, and a cardio-and-static-stretch one once every exercise is
+  // done — on by default, with this as the one place to turn it off for
+  // lifters who already have their own warm-up routine.
+  suggestWarmupCooldown: boolean;
 }
 
 export const DEFAULT_WORKOUT_SETTINGS: WorkoutSettings = {
@@ -31,6 +36,7 @@ export const DEFAULT_WORKOUT_SETTINGS: WorkoutSettings = {
   allowSupersets: true,
   weightIncrementKg: 1.25,
   psFinisherActivity: null,
+  suggestWarmupCooldown: true,
 };
 
 function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
@@ -214,6 +220,16 @@ export function WorkoutSettingsSheet({
             </span>
           </div>
           <Switch on={draft.showOverloadHints} onClick={() => update({ showOverloadHints: !draft.showOverloadHints })} label="Toggle overload suggestions" />
+        </div>
+
+        <div className="flex items-center gap-3 py-1">
+          <div className="flex-1 flex flex-col gap-0.5">
+            <span className="text-sm font-medium">Warm-up & cooldown tips</span>
+            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              Suggests light cardio and a few moves at the start and end of every workout.
+            </span>
+          </div>
+          <Switch on={draft.suggestWarmupCooldown} onClick={() => update({ suggestWarmupCooldown: !draft.suggestWarmupCooldown })} label="Toggle warm-up and cooldown tips" />
         </div>
 
         <button onClick={onClose} className="btn-primary w-full h-11 text-sm mt-1">

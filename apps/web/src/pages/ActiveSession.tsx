@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type { Exercise, ProgramType, RirStatus } from "@gym-tracker/shared";
 import { halfToKg, kgToHalf, rirStatus } from "@gym-tracker/shared";
 import { round1 } from "../lib/powerSplitDisplay";
-import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, DotsSixVertical, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Timer, Trash, TrendUp, Trophy, Warning, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, CheckCircle, Circle, DotsSixVertical, Fire, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Timer, Trash, TrendUp, Trophy, Warning, Wind, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
   ActivityLogDto,
@@ -402,6 +402,148 @@ export function SessionActivityCard({
   );
 }
 
+// Machine/floor cardio a lifter would actually find at a gym — deliberately
+// excludes anything outdoor or sport-specific (Skiing, Judo, Horseback
+// Riding, …) that the general activity library also carries, since those
+// aren't realistic "do 5 minutes of this before you lift" suggestions.
+// Order matters: the first one resolved from the library is the default pick.
+const BASIC_GYM_CARDIO_NAMES = ["Treadmill", "Stationary Bike", "Elliptical", "Rowing Machine", "Stair Climber", "Assault Bike"];
+const DYNAMIC_WARMUP_MOVES = ["Arm circles", "Leg swings", "Bodyweight squats", "Walking lunges", "Hip openers", "Band pull-aparts"];
+const STATIC_STRETCH_MOVES = ["Hamstring stretch", "Quad stretch", "Chest & shoulder stretch", "Hip flexor stretch", "Lat stretch", "Calf stretch"];
+
+// The warm-up (start of workout) and cooldown (once every exercise is done)
+// suggestion card — same shape for both, just flipped content: a light-cardio
+// activity pick with an Add button, plus a non-logged checklist of moves
+// (dynamic warm-ups before lifting, static stretches after). Deliberately
+// NOT turned into trackable sets/reps — these are reminders, not something
+// worth cluttering the workout's actual logged data with.
+function WarmupCooldownCard({
+  kind,
+  options,
+  defaultMinutes,
+  onAdd,
+  onDismiss,
+}: {
+  kind: "warmup" | "cooldown";
+  options: ActivityDto[];
+  defaultMinutes: number;
+  onAdd: (activity: ActivityDto, minutes: number) => void;
+  onDismiss: () => void;
+}) {
+  const [selected, setSelected] = useState(options[0]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const moves = kind === "warmup" ? DYNAMIC_WARMUP_MOVES : STATIC_STRETCH_MOVES;
+  const Icon = kind === "warmup" ? Fire : Wind;
+  const title = kind === "warmup" ? "Warm up first" : "Cool down";
+  const description =
+    kind === "warmup"
+      ? `Start with ${defaultMinutes} min of light cardio, low intensity, to get your blood flowing.`
+      : `Finish with ${defaultMinutes}+ min of light cardio to bring your heart rate back down.`;
+  const movesLabel = kind === "warmup" ? "Dynamic warm-ups" : "Static stretches";
+  const SelectedIcon = getActivityIcon(selected);
+
+  return (
+    <div className="mx-4 rounded-[20px] p-3.5 flex flex-col gap-3" style={{ background: "var(--color-surface)", border: "1px solid var(--color-neutral-800)" }}>
+      <div className="flex items-center gap-2.5">
+        <span
+          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: "color-mix(in oklab, var(--neon) 16%, transparent)", color: "var(--neon)" }}
+        >
+          <Icon size={18} weight="duotone" />
+        </span>
+        <div className="flex-1 min-w-0 flex flex-col">
+          <span className="text-[15px] font-semibold">{title}</span>
+          <span className="text-xs" style={{ color: "var(--color-neutral-400)" }}>
+            {description}
+          </span>
+        </div>
+        <button
+          onClick={onDismiss}
+          aria-label="Dismiss"
+          className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+          style={{ color: "var(--color-neutral-500)" }}
+        >
+          <X size={14} />
+        </button>
+      </div>
+
+      <div className="flex items-center gap-2 rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }}>
+        <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)" }}>
+          <SelectedIcon size={16} color="var(--color-accent)" />
+        </span>
+        <span className="flex-1 min-w-0 text-sm font-medium truncate">{selected.name}</span>
+        <button
+          onClick={() => setPickerOpen((v) => !v)}
+          className="text-xs font-semibold px-2.5 h-8 rounded-full shrink-0"
+          style={{ color: "var(--color-accent)", background: "var(--color-accent-900)" }}
+        >
+          Change
+        </button>
+        <button
+          onClick={() => onAdd(selected, defaultMinutes)}
+          className="h-8 px-3 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0"
+          style={{ background: "var(--neon)", color: "#0a0a0a" }}
+        >
+          <Plus size={13} weight="bold" /> Add
+        </button>
+      </div>
+
+      {pickerOpen && (
+        <div className="grid grid-cols-2 gap-1.5">
+          {options.map((opt) => {
+            const OptIcon = getActivityIcon(opt);
+            const on = opt.id === selected.id;
+            return (
+              <button
+                key={opt.id}
+                onClick={() => {
+                  setSelected(opt);
+                  setPickerOpen(false);
+                }}
+                className="h-10 rounded-xl px-2.5 flex items-center gap-2 text-left text-xs font-semibold overflow-hidden"
+                style={{ background: on ? "var(--neon)" : "var(--color-neutral-900)", color: on ? "#0a0a0a" : "var(--color-text)" }}
+              >
+                <OptIcon size={14} />
+                <span className="truncate">{opt.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+          {movesLabel}
+        </span>
+        <div className="flex flex-col">
+          {moves.map((move) => {
+            const done = checked.has(move);
+            return (
+              <button
+                key={move}
+                onClick={() =>
+                  setChecked((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(move)) next.delete(move);
+                    else next.add(move);
+                    return next;
+                  })
+                }
+                className="flex items-center gap-2 h-8 px-1 text-left text-sm"
+                style={{ color: done ? "var(--color-neutral-500)" : "var(--color-text)", textDecoration: done ? "line-through" : undefined }}
+              >
+                {done ? <CheckCircle size={16} weight="fill" color="var(--neon)" /> : <Circle size={16} color="var(--color-neutral-600)" />}
+                {move}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // An activity picked for this session but not logged yet — same shape as an
 // exercise entry card: icon + name header, notes right underneath, then a
 // single "set" row for the duration. Tapping the duration opens the same
@@ -417,12 +559,21 @@ function PendingActivityCard({
   onDismiss,
   onReplace,
   onDraftChange,
+  onDragPointerDown,
+  rowRef,
+  isDragging,
 }: {
   activity: ActivityDto;
   initialMinutes?: number;
   initialDistance?: string;
   distanceUnit: DistanceUnit;
   onComplete: (sec: number, notes: string, distance: string) => void;
+  // Reorders among sibling pending activities (e.g. a warm-up pick above the
+  // Power Split finisher) — only passed when there's more than one, same
+  // drag-handle convention as exercise entries/sets elsewhere on this page.
+  onDragPointerDown?: (e: React.PointerEvent) => void;
+  rowRef?: (el: HTMLDivElement | null) => void;
+  isDragging?: boolean;
   onDismiss: () => void;
   onReplace: () => void;
   // Mirrors the in-progress duration/notes/distance up to the parent so a
@@ -452,6 +603,16 @@ function PendingActivityCard({
   const cardBody = (
     <div className="rounded-[18px] p-3.5 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
       <div className="flex items-center gap-2.5">
+        {onDragPointerDown && (
+          <span
+            onPointerDown={onDragPointerDown}
+            aria-label="Drag to reorder"
+            className="shrink-0 -ml-1 flex items-center justify-center w-6 h-9"
+            style={{ color: "var(--color-neutral-600)", touchAction: "none" }}
+          >
+            <DotsSixVertical size={16} weight="bold" />
+          </span>
+        )}
         <ActivityIconBadge activity={activity} />
         <span className="flex-1 text-[15px] font-semibold">{activity.name}</span>
         <DropdownMenu
@@ -541,7 +702,7 @@ function PendingActivityCard({
   // dropdown's "Remove activity" stays too, as a slower but more discoverable
   // fallback for anyone who hasn't noticed the swipe gesture yet.
   return (
-    <div className="mx-4">
+    <div className="mx-4" ref={rowRef} style={{ transition: isDragging ? "none" : undefined }}>
       <SwipeToDelete onDelete={onDismiss} compact radius={18}>
         {cardBody}
       </SwipeToDelete>
@@ -1180,6 +1341,174 @@ export default function ActiveSession() {
     if (!allSetsJustDone || readOnly || pendingFreeformActivities.length === 0) return;
     pendingActivityRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [allSetsJustDone, readOnly, pendingFreeformActivities.length]);
+  // The basic-gym-cardio activities offered by the warm-up/cooldown cards
+  // below — resolved from the real activity library (not hardcoded ids) so
+  // they match whatever's actually in this account's/gym's library, same
+  // approach as the Power Split finisher seed a bit above.
+  const [warmupCooldownActivities, setWarmupCooldownActivities] = useState<ActivityDto[]>([]);
+  useEffect(() => {
+    getActivities()
+      .then((all) => {
+        const byName = new Map(all.map((a) => [a.name, a]));
+        setWarmupCooldownActivities(BASIC_GYM_CARDIO_NAMES.map((n) => byName.get(n)).filter((a): a is ActivityDto => !!a));
+      })
+      .catch(() => {});
+  }, []);
+  // Each card is resolved (added or dismissed) at most once per session —
+  // localStorage, not state, so it survives the navigate-away-and-back
+  // remount the same way the Power Split finisher's resolved flag does.
+  const warmupResolvedKey = id ? `gym-tracker-warmup-resolved-${id}` : null;
+  const cooldownResolvedKey = id ? `gym-tracker-cooldown-resolved-${id}` : null;
+  const [warmupResolved, setWarmupResolved] = useState(() => !!warmupResolvedKey && localStorage.getItem(warmupResolvedKey) === "1");
+  const [cooldownResolved, setCooldownResolved] = useState(() => !!cooldownResolvedKey && localStorage.getItem(cooldownResolvedKey) === "1");
+  function markWarmupResolved() {
+    if (warmupResolvedKey) {
+      try {
+        localStorage.setItem(warmupResolvedKey, "1");
+      } catch {
+        // non-critical — worst case the card reappears after a reload
+      }
+    }
+    setWarmupResolved(true);
+  }
+  function markCooldownResolved() {
+    if (cooldownResolvedKey) {
+      try {
+        localStorage.setItem(cooldownResolvedKey, "1");
+      } catch {
+        // non-critical — worst case the card reappears after a reload
+      }
+    }
+    setCooldownResolved(true);
+  }
+  // Prepended, not appended — a freshly-added warm-up activity is meant to be
+  // done FIRST, ahead of anything else already pending (e.g. a Power Split
+  // finisher seeded at the end). The cooldown pick, by contrast, belongs
+  // wherever "Add Activity" normally puts things: at the end.
+  function handleAddWarmupActivity(activity: ActivityDto, minutes: number) {
+    setPendingFreeformActivities((prev) => [{ key: crypto.randomUUID(), activity, minutes, notes: "", distance: "" }, ...prev]);
+    markWarmupResolved();
+  }
+  function handleAddCooldownActivity(activity: ActivityDto, minutes: number) {
+    setPendingFreeformActivities((prev) => [...prev, { key: crypto.randomUUID(), activity, minutes, notes: "", distance: "" }]);
+    markCooldownResolved();
+  }
+  // "At the beginning" — only while nothing's been logged yet this session;
+  // once a single set is checked off, re-showing "start with light cardio"
+  // would just be in the way of a workout already under way.
+  const noSetsLoggedYet = session ? session.entries.every((e) => e.sets.every((s) => !s.isDone)) : true;
+  const sessionInProgress = session?.status === "in_progress";
+  // Drag-to-reorder among sibling pending activities (e.g. a freshly-added
+  // warm-up pick sitting above the Power Split finisher) — same rAF/
+  // slot-math pattern as the exercise-entry and set drag handles above,
+  // just reordering this plain client-side array directly instead of
+  // PATCHing a server orderIndex, since nothing here is logged yet.
+  const [draggingPendingKey, setDraggingPendingKey] = useState<string | null>(null);
+  const [pendingDragOrder, setPendingDragOrder] = useState<string[] | null>(null);
+  const pendingDragStateRef = useRef<{ key: string } | null>(null);
+  const pendingRowRefs = useRef(new Map<string, HTMLElement>());
+  const displayedPendingActivities = pendingDragOrder
+    ? pendingDragOrder.map((k) => pendingFreeformActivities.find((p) => p.key === k)).filter((p): p is (typeof pendingFreeformActivities)[number] => !!p)
+    : pendingFreeformActivities;
+  function handlePendingActivityDragPointerDown(key: string, e: React.PointerEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    if (pendingDragStateRef.current) return;
+    const pointerId = e.pointerId;
+    const order = pendingFreeformActivities.map((p) => p.key);
+    const index = order.indexOf(key);
+    const elOrNull = pendingRowRefs.current.get(key);
+    if (!elOrNull || index < 0) return;
+    const el: HTMLElement = elOrNull;
+
+    const startRect = el.getBoundingClientRect();
+    const neighborKey = order[index + 1] ?? order[index - 1];
+    const neighborEl = neighborKey ? pendingRowRefs.current.get(neighborKey) : undefined;
+    const slotHeight = neighborEl ? Math.abs(neighborEl.getBoundingClientRect().top - startRect.top) || startRect.height + 12 : startRect.height + 12;
+    const startOrder = order;
+    const n = startOrder.length;
+    const posOrder = startOrder.map((_, i) => i);
+    let currentSlot = index;
+
+    pendingDragStateRef.current = { key };
+    setDraggingPendingKey(key);
+    const startY = e.clientY;
+    let latestY = e.clientY;
+    let rafId: number | null = null;
+    const DRAG_ARM_PX = 8;
+    let armed = false;
+    let armY = 0;
+
+    el.style.transition = "none";
+    el.style.zIndex = "10";
+    el.style.position = "relative";
+    el.style.boxShadow = "var(--shadow-md)";
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function processFrame() {
+      rafId = null;
+      if (!pendingDragStateRef.current) return;
+      const y = latestY;
+      if (!armed) {
+        if (Math.abs(y - startY) < DRAG_ARM_PX) {
+          el.style.transform = `translateY(${y - startY}px) scale(1.02)`;
+          return;
+        }
+        armed = true;
+        armY = y;
+      }
+      let desiredSlot = index + Math.round((y - armY) / slotHeight);
+      if (desiredSlot < 0) desiredSlot = 0;
+      if (desiredSlot > n - 1) desiredSlot = n - 1;
+
+      if (desiredSlot !== currentSlot) {
+        const originalIdx = posOrder[currentSlot];
+        posOrder.splice(currentSlot, 1);
+        posOrder.splice(desiredSlot, 0, originalIdx);
+        currentSlot = desiredSlot;
+        setPendingDragOrder(posOrder.map((i) => startOrder[i]));
+      }
+
+      const committedShift = (currentSlot - index) * slotHeight;
+      el.style.transform = `translateY(${y - startY - committedShift}px) scale(1.02)`;
+    }
+
+    function onMove(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId || !pendingDragStateRef.current) return;
+      ev.preventDefault();
+      latestY = ev.clientY;
+      if (rafId == null) rafId = requestAnimationFrame(processFrame);
+    }
+
+    function onUp(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId) return;
+      pendingDragStateRef.current = null;
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      setDraggingPendingKey(null);
+      document.body.style.overflow = prevOverflow;
+      el.style.transition = "none";
+      el.style.transform = "";
+      el.style.boxShadow = "";
+      el.style.position = "";
+      el.style.zIndex = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+
+      const finalOrder = posOrder.map((i) => startOrder[i]);
+      setPendingDragOrder(null);
+      setPendingFreeformActivities((prev) => finalOrder.map((k) => prev.find((p) => p.key === k)).filter((p): p is (typeof prev)[number] => !!p));
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
   // Restored from localStorage so navigating away (e.g. to Home via the
   // floating bar) and back doesn't reset the page to the first exercise —
   // the whole page unmounts/remounts on that round trip, so plain React
@@ -1400,6 +1729,10 @@ export default function ActiveSession() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workoutSettings]);
+  const showWarmupCard =
+    !readOnly && sessionInProgress && workoutSettings.suggestWarmupCooldown && !warmupResolved && warmupCooldownActivities.length > 0 && noSetsLoggedYet;
+  const showCooldownCard =
+    !readOnly && sessionInProgress && workoutSettings.suggestWarmupCooldown && !cooldownResolved && warmupCooldownActivities.length > 0 && allSetsJustDone;
   // Rest timers live here (keyed by entry id), NOT inside ExerciseRestTimer —
   // that component only ever renders for the focused exercise, so if it owned
   // the countdown itself, switching focus to a different exercise mid-rest
@@ -3622,6 +3955,16 @@ export default function ActiveSession() {
         </div>
       </div>
 
+      {showWarmupCard && (
+        <WarmupCooldownCard
+          kind="warmup"
+          options={warmupCooldownActivities}
+          defaultMinutes={5}
+          onAdd={handleAddWarmupActivity}
+          onDismiss={markWarmupResolved}
+        />
+      )}
+
       {sortedEntries.length === 0 && (
         <div className="px-5 flex flex-col gap-1">
           <div className="text-[17px] font-semibold">No exercises yet</div>
@@ -4305,6 +4648,16 @@ export default function ActiveSession() {
           );
         })}
 
+        {showCooldownCard && (
+          <WarmupCooldownCard
+            kind="cooldown"
+            options={warmupCooldownActivities}
+            defaultMinutes={10}
+            onAdd={handleAddCooldownActivity}
+            onDismiss={markCooldownResolved}
+          />
+        )}
+
         {session.activityLogs.map((log) => (
           <SessionActivityCard
             key={log.id}
@@ -4323,7 +4676,7 @@ export default function ActiveSession() {
 
         {!readOnly && pendingFreeformActivities.length > 0 && (
           <div ref={pendingActivityRef} className="flex flex-col gap-3">
-            {pendingFreeformActivities.map(({ key, activity, minutes, distance }) => (
+            {displayedPendingActivities.map(({ key, activity, minutes, distance }) => (
               <PendingActivityCard
                 key={key}
                 activity={activity}
@@ -4336,6 +4689,14 @@ export default function ActiveSession() {
                 onDraftChange={(minutes, notes, distance) =>
                   setPendingFreeformActivities((prev) => prev.map((p) => (p.key === key ? { ...p, minutes, notes, distance } : p)))
                 }
+                onDragPointerDown={
+                  !readOnly && pendingFreeformActivities.length > 1 ? (e) => handlePendingActivityDragPointerDown(key, e) : undefined
+                }
+                rowRef={(el) => {
+                  if (el) pendingRowRefs.current.set(key, el);
+                  else pendingRowRefs.current.delete(key);
+                }}
+                isDragging={draggingPendingKey === key}
               />
             ))}
           </div>
