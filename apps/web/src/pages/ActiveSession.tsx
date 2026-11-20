@@ -407,8 +407,34 @@ export function SessionActivityCard({
 // search on the common case.
 const WARMUP_DEFAULT_ACTIVITY_NAME = "Treadmill";
 const FINISHER_DEFAULT_ACTIVITY_NAME = "Cycling";
-const DYNAMIC_WARMUP_MOVES = ["Arm circles", "Leg swings", "Bodyweight squats", "Walking lunges", "Hip openers", "Band pull-aparts"];
-const STATIC_STRETCH_MOVES = ["Hamstring stretch", "Quad stretch", "Chest & shoulder stretch", "Hip flexor stretch", "Lat stretch", "Calf stretch"];
+
+interface WarmupMove {
+  name: string;
+  // Real photo/GIF pulled from the same gymvisual exercise media already
+  // mirrored at /api/media/exercises for the library — picked because a
+  // match actually exists there, not invented. Several "textbook" warm-up
+  // names (arm circles, leg swings, hip openers, band pull-aparts) have no
+  // real match in either exercise source we have, so this list sticks to
+  // moves that do.
+  thumb: string;
+  gif: string;
+}
+const DYNAMIC_WARMUP_MOVES: WarmupMove[] = [
+  { name: "Walking lunges", thumb: "/api/media/exercises/images/1460-IZVHb27.jpg", gif: "/api/media/exercises/videos/1460-IZVHb27.gif" },
+  { name: "Wrist circles", thumb: "/api/media/exercises/images/1428-2zNKRUB.jpg", gif: "/api/media/exercises/videos/1428-2zNKRUB.gif" },
+  { name: "Ankle circles", thumb: "/api/media/exercises/images/1368-uL9CsKm.jpg", gif: "/api/media/exercises/videos/1368-uL9CsKm.gif" },
+  { name: "High knees", thumb: "/api/media/exercises/images/3655-J9zIWig.jpg", gif: "/api/media/exercises/videos/3655-J9zIWig.gif" },
+  { name: "Inchworm", thumb: "/api/media/exercises/images/1471-ZgsNQ6d.jpg", gif: "/api/media/exercises/videos/1471-ZgsNQ6d.gif" },
+  { name: "World's Greatest Stretch", thumb: "/api/media/exercises/images/1604-DFGXwZr.jpg", gif: "/api/media/exercises/videos/1604-DFGXwZr.gif" },
+];
+const STATIC_STRETCH_MOVES: WarmupMove[] = [
+  { name: "Hamstring stretch", thumb: "/api/media/exercises/images/1511-99rWm7w.jpg", gif: "/api/media/exercises/videos/1511-99rWm7w.gif" },
+  { name: "Quad stretch", thumb: "/api/media/exercises/images/0613-BWnJR72.jpg", gif: "/api/media/exercises/videos/0613-BWnJR72.gif" },
+  { name: "Chest & shoulder stretch", thumb: "/api/media/exercises/images/1271-Uto7l43.jpg", gif: "/api/media/exercises/videos/1271-Uto7l43.gif" },
+  { name: "Hip flexor stretch", thumb: "/api/media/exercises/images/1559-2LQkNPW.jpg", gif: "/api/media/exercises/videos/1559-2LQkNPW.gif" },
+  { name: "Lat stretch", thumb: "/api/media/exercises/images/1346-f38OEuO.jpg", gif: "/api/media/exercises/videos/1346-f38OEuO.gif" },
+  { name: "Calf stretch", thumb: "/api/media/exercises/images/1377-m0tCHqc.jpg", gif: "/api/media/exercises/videos/1377-m0tCHqc.gif" },
+];
 // Curated, gym-basic cardio machines only (no ski erg/judo/etc.) — shown as
 // quick-pick chips under "Change" so swapping the suggestion is a single tap
 // instead of a full search. "Browse more" still reaches the whole library.
@@ -644,7 +670,7 @@ function WarmupCooldownCard({
           </span>
           {checked.size < moves.length && (
             <button
-              onClick={() => onCardStateChange({ checked: moves })}
+              onClick={() => onCardStateChange({ checked: moves.map((m) => m.name) })}
               className="text-xs font-semibold"
               style={{ color: "var(--color-accent)" }}
             >
@@ -652,23 +678,31 @@ function WarmupCooldownCard({
             </button>
           )}
         </div>
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-1">
           {moves.map((move) => {
-            const done = checked.has(move);
+            const done = checked.has(move.name);
             return (
               <button
-                key={move}
+                key={move.name}
                 onClick={() => {
                   const next = new Set(checked);
-                  if (next.has(move)) next.delete(move);
-                  else next.add(move);
+                  if (next.has(move.name)) next.delete(move.name);
+                  else next.add(move.name);
                   onCardStateChange({ checked: Array.from(next) });
                 }}
-                className="flex items-center gap-2 h-8 px-1 text-left text-sm"
-                style={{ color: done ? "var(--color-neutral-500)" : "var(--color-text)", textDecoration: done ? "line-through" : undefined }}
+                className="flex items-center gap-2 h-11 px-1 text-left text-sm"
+                style={{ color: done ? "var(--color-neutral-500)" : "var(--color-text)" }}
               >
+                <img
+                  src={move.thumb}
+                  alt=""
+                  className="w-8 h-8 rounded-lg object-cover shrink-0"
+                  style={{ background: "var(--color-neutral-900)", opacity: done ? 0.5 : 1 }}
+                />
+                <span className="flex-1 min-w-0 truncate" style={{ textDecoration: done ? "line-through" : undefined }}>
+                  {move.name}
+                </span>
                 {done ? <CheckCircle size={16} weight="fill" color="var(--neon)" /> : <Circle size={16} color="var(--color-neutral-600)" />}
-                {move}
               </button>
             );
           })}
