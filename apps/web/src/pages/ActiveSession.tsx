@@ -421,12 +421,18 @@ function WarmupCooldownCard({
   kind,
   options,
   defaultMinutes,
+  activityAdded,
   onAdd,
   onDismiss,
 }: {
   kind: "warmup" | "cooldown";
   options: ActivityDto[];
   defaultMinutes: number;
+  // Once the activity's been added, the pick-and-Add row below retires into
+  // a plain confirmation line — but the card itself (and its checklist)
+  // keeps showing, since adding the activity isn't the same as being done
+  // with the warm-up/cooldown.
+  activityAdded: boolean;
   onAdd: (activity: ActivityDto, minutes: number) => void;
   onDismiss: () => void;
 }) {
@@ -468,28 +474,37 @@ function WarmupCooldownCard({
         </button>
       </div>
 
-      <div className="flex items-center gap-2 rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }}>
-        <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)" }}>
-          <SelectedIcon size={16} color="var(--color-accent)" />
-        </span>
-        <span className="flex-1 min-w-0 text-sm font-medium truncate">{selected.name}</span>
-        <button
-          onClick={() => setPickerOpen((v) => !v)}
-          className="text-xs font-semibold px-2.5 h-8 rounded-full shrink-0"
-          style={{ color: "var(--color-accent)", background: "var(--color-accent-900)" }}
-        >
-          Change
-        </button>
-        <button
-          onClick={() => onAdd(selected, defaultMinutes)}
-          className="h-8 px-3 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0"
-          style={{ background: "var(--neon)", color: "#0a0a0a" }}
-        >
-          <Plus size={13} weight="bold" /> Add
-        </button>
-      </div>
+      {activityAdded ? (
+        <div className="flex items-center gap-2 rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }}>
+          <CheckCircle size={18} weight="fill" color="var(--neon)" />
+          <span className="flex-1 min-w-0 text-sm" style={{ color: "var(--color-neutral-400)" }}>
+            Added {selected.name} to your {kind === "warmup" ? "warm-up" : "cooldown"}.
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 rounded-2xl p-2" style={{ background: "var(--color-neutral-900)" }}>
+          <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: "var(--color-neutral-800)" }}>
+            <SelectedIcon size={16} color="var(--color-accent)" />
+          </span>
+          <span className="flex-1 min-w-0 text-sm font-medium truncate">{selected.name}</span>
+          <button
+            onClick={() => setPickerOpen((v) => !v)}
+            className="text-xs font-semibold px-2.5 h-8 rounded-full shrink-0"
+            style={{ color: "var(--color-accent)", background: "var(--color-accent-900)" }}
+          >
+            Change
+          </button>
+          <button
+            onClick={() => onAdd(selected, defaultMinutes)}
+            className="h-8 px-3 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0"
+            style={{ background: "var(--neon)", color: "#0a0a0a" }}
+          >
+            <Plus size={13} weight="bold" /> Add
+          </button>
+        </div>
+      )}
 
-      {pickerOpen && (
+      {!activityAdded && pickerOpen && (
         <div className="grid grid-cols-2 gap-1.5">
           {options.map((opt) => {
             const OptIcon = getActivityIcon(opt);
@@ -1354,13 +1369,23 @@ export default function ActiveSession() {
       })
       .catch(() => {});
   }, []);
-  // Each card is resolved (added or dismissed) at most once per session —
+  // Each card is fully dismissed (the X) at most once per session —
   // localStorage, not state, so it survives the navigate-away-and-back
   // remount the same way the Power Split finisher's resolved flag does.
+  // Separate from "activity added": tapping Add only needs to retire the
+  // activity-pick row, NOT the whole card — the checklist underneath (the
+  // actual dynamic warm-ups/static stretches) stays visible and usable until
+  // the lifter either works through it or dismisses the card outright.
   const warmupResolvedKey = id ? `gym-tracker-warmup-resolved-${id}` : null;
   const cooldownResolvedKey = id ? `gym-tracker-cooldown-resolved-${id}` : null;
+  const warmupActivityAddedKey = id ? `gym-tracker-warmup-activity-added-${id}` : null;
+  const cooldownActivityAddedKey = id ? `gym-tracker-cooldown-activity-added-${id}` : null;
   const [warmupResolved, setWarmupResolved] = useState(() => !!warmupResolvedKey && localStorage.getItem(warmupResolvedKey) === "1");
   const [cooldownResolved, setCooldownResolved] = useState(() => !!cooldownResolvedKey && localStorage.getItem(cooldownResolvedKey) === "1");
+  const [warmupActivityAdded, setWarmupActivityAdded] = useState(() => !!warmupActivityAddedKey && localStorage.getItem(warmupActivityAddedKey) === "1");
+  const [cooldownActivityAdded, setCooldownActivityAdded] = useState(
+    () => !!cooldownActivityAddedKey && localStorage.getItem(cooldownActivityAddedKey) === "1"
+  );
   function markWarmupResolved() {
     if (warmupResolvedKey) {
       try {
@@ -1387,11 +1412,25 @@ export default function ActiveSession() {
   // wherever "Add Activity" normally puts things: at the end.
   function handleAddWarmupActivity(activity: ActivityDto, minutes: number) {
     setPendingFreeformActivities((prev) => [{ key: crypto.randomUUID(), activity, minutes, notes: "", distance: "" }, ...prev]);
-    markWarmupResolved();
+    if (warmupActivityAddedKey) {
+      try {
+        localStorage.setItem(warmupActivityAddedKey, "1");
+      } catch {
+        // non-critical
+      }
+    }
+    setWarmupActivityAdded(true);
   }
   function handleAddCooldownActivity(activity: ActivityDto, minutes: number) {
     setPendingFreeformActivities((prev) => [...prev, { key: crypto.randomUUID(), activity, minutes, notes: "", distance: "" }]);
-    markCooldownResolved();
+    if (cooldownActivityAddedKey) {
+      try {
+        localStorage.setItem(cooldownActivityAddedKey, "1");
+      } catch {
+        // non-critical
+      }
+    }
+    setCooldownActivityAdded(true);
   }
   // "At the beginning" — only while nothing's been logged yet this session;
   // once a single set is checked off, re-showing "start with light cardio"
@@ -3960,6 +3999,7 @@ export default function ActiveSession() {
           kind="warmup"
           options={warmupCooldownActivities}
           defaultMinutes={5}
+          activityAdded={warmupActivityAdded}
           onAdd={handleAddWarmupActivity}
           onDismiss={markWarmupResolved}
         />
@@ -4653,6 +4693,7 @@ export default function ActiveSession() {
             kind="cooldown"
             options={warmupCooldownActivities}
             defaultMinutes={10}
+            activityAdded={cooldownActivityAdded}
             onAdd={handleAddCooldownActivity}
             onDismiss={markCooldownResolved}
           />

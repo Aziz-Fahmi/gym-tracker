@@ -11,6 +11,7 @@ import { MuscleGroupFilterSheet } from "../components/MuscleGroupFilterSheet";
 import { EquipmentFilterSheet } from "../components/EquipmentFilterSheet";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
 const DRAFT_KEY = "exercise-picker-page";
@@ -32,6 +33,13 @@ export default function ExercisePickerPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t, tRaw } = useT();
+  // The floating workout bar (FloatingWorkoutBar.tsx) is a global, portaled
+  // `position: fixed` pill that stays mounted while a workout's in progress
+  // — including on this page, reached mid-workout via "+ Add exercise". It
+  // sat on the exact same bottom-3.5 band as this page's own sticky
+  // Cancel/Add bar (no bottom Nav here to clear instead), covering it
+  // entirely once a lifter had anything selected.
+  const hasFloatingBar = useActiveWorkoutBar();
   const returnTo = (location.state as { returnTo?: string } | null)?.returnTo ?? "/workout/builder";
   const excludeIds = (location.state as { excludeIds?: string[] } | null)?.excludeIds ?? [];
   // "Replace this exercise" callers (ActiveSession's live-workout swap) want
@@ -308,7 +316,10 @@ export default function ExercisePickerPage() {
         )}
       </div>
 
-      <div className="sticky bottom-0 flex gap-2 p-4 pt-2" style={{ background: "var(--color-bg)", borderTop: "1px solid var(--color-neutral-800)" }}>
+      <div
+        className="sticky flex gap-2 p-4 pt-2"
+        style={{ bottom: hasFloatingBar ? 92 : 0, background: "var(--color-bg)", borderTop: "1px solid var(--color-neutral-800)" }}
+      >
         <button onClick={() => navigate(-1)} className="flex-1 h-11 rounded-full text-sm" style={{ border: "1px solid var(--color-divider)" }}>
           {t("common.cancel")}
         </button>
