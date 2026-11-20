@@ -1684,19 +1684,44 @@ export default function ActiveSession() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.entries]);
 
-  // Deep-link from the feed's PR chip — jump straight to the exercise that
-  // earned the PR instead of whatever the normal default-focus logic above
-  // would have picked. Applied once per page load (not every time `entries`
-  // happens to change) so manually moving focus away from it afterward sticks.
-  const justDeepLinkedRef = useRef(false);
+  // Deep-link from the feed's PR chip (or the exercise history list's "jump
+  // to this workout") — jump straight to the exercise that earned the PR
+  // instead of whatever the normal default-focus logic above would have
+  // picked. Applied once per page load (not every time `entries` happens to
+  // change) so manually moving focus away from it afterward sticks.
   useEffect(() => {
     if (!session || !highlightExerciseId || highlightAppliedRef.current) return;
     const entry = session.entries.find((e) => e.exerciseId === highlightExerciseId);
     if (!entry) return;
     highlightAppliedRef.current = true;
-    justDeepLinkedRef.current = true;
     setFocusDir(0);
     setFocusedEntryId(entry.id);
+    // `setFocusedEntryId` is a no-op re-render (not a real state change) if
+    // this exact session was ever opened before in this browser with this
+    // same exercise already the last-focused one (focusedEntryId's initial
+    // state restores from localStorage) — a very real case for a *completed*
+    // session, since whatever was focused the moment the lifter hit Finish
+    // is exactly what gets persisted. The scroll effect below only reacts to
+    // `focusedEntryId` actually *changing*, so on that no-op visit it never
+    // reruns at all, and the page is left wherever the SPA route change
+    // happened to leave window.scrollY (client-side routing doesn't reset
+    // scroll to 0 the way a real page load does) — which can easily land
+    // mid-card, well past this exercise's own header. Scheduling the same
+    // scroll-and-correct sequence here too, unconditionally, means this
+    // deep link always re-positions the page regardless of whether the
+    // focus state itself changed.
+    const frame1 = requestAnimationFrame(() => {
+      const frame2 = requestAnimationFrame(() => scrollToFocusedCardRef.current());
+      deepLinkScrollFrameRef.current = frame2;
+    });
+    deepLinkScrollFrameRef.current = frame1;
+    const correction1 = window.setTimeout(() => scrollToFocusedCardRef.current(), 250);
+    const correction2 = window.setTimeout(() => scrollToFocusedCardRef.current(), 700);
+    return () => {
+      if (deepLinkScrollFrameRef.current != null) cancelAnimationFrame(deepLinkScrollFrameRef.current);
+      window.clearTimeout(correction1);
+      window.clearTimeout(correction2);
+    };
   }, [session, highlightExerciseId]);
 
   // Once the highlighted exercise's card has expanded (above) and this
@@ -1734,6 +1759,48 @@ export default function ActiveSession() {
     return () => window.clearTimeout(timeoutId);
   }, [session, highlightSetId]);
 
+  // The actual scroll-to-focused-card calculation, kept in a ref (not state)
+  // so the deep-link effect above can invoke the latest version of it
+  // directly and unconditionally — it can't just depend on `focusedEntryId`
+  // changing the way the effect below does, since restoring a previously-
+  // persisted focus that happens to already equal the deep-linked exercise
+  // is a legitimate no-op re-render, and the page still needs repositioning
+  // on that visit.
+  const scrollToFocusedCardRef = useRef(() => {});
+  scrollToFocusedCardRef.current = () => {
+    const card = focusedCardRef.current;
+    if (!card) return;
+    // `block: "center"` used to let the sticky header overlay the top of
+    // the newly-focused card (its name/photo would land underneath the
+    // header since scrollIntoView has no idea a sticky element is
+    // covering part of the viewport) — reserving the header's real
+    // height as scroll-margin and scrolling to "start" instead keeps the
+    // exercise's top actually visible. Computed and applied as a manual
+    // `window.scrollTo` rather than CSS `scroll-margin-top` +
+    // `scrollIntoView` — some mobile browsers (older Android WebView/
+    // Safari builds) don't honor scroll-margin on an element scrolled via
+    // `scrollIntoView`, so the card landed flush with the viewport top,
+    // hidden under the sticky header, until the user scrolled down a bit
+    // more by hand to clear it. Computing the target scroll position
+    // directly has no such dependency.
+    const headerHeight =
+      (stickyHeaderRef.current?.getBoundingClientRect().height ?? 0) +
+      (headerSticky ? statsGridRef.current?.getBoundingClientRect().height ?? 0 : 0);
+    const cardTop = card.getBoundingClientRect().top + window.scrollY;
+    // Instant, not "smooth" — stepping forward collapses the
+    // previously-focused card above the new target in the very same
+    // paint this scroll reacts to. A *smooth* scroll samples its target
+    // position across several frames while that collapse is still
+    // settling, so the scroll distance itself kept changing mid-flight —
+    // compounded with the new card's own `gt-slide-l` CSS entrance
+    // animation running at the same time, two independently-animating
+    // motions stacked and read as a jarring crop/zoom. An instant jump
+    // has nothing to desync from; the slide-in animation alone already
+    // carries the sense of motion.
+    window.scrollTo({ top: Math.max(0, cardTop - headerHeight - 12), behavior: "auto" });
+  };
+  const deepLinkScrollFrameRef = useRef<number | null>(null);
+
   // Scroll whichever exercise just became focused into view — tapping a
   // collapsed row far down the list expands it in place, not at the top, so
   // the page needs to follow it there rather than leaving the user looking at
@@ -1750,66 +1817,13 @@ export default function ActiveSession() {
     // new target and doesn't move it. The extra frame waits for that layout
     // to settle first (same pattern used for ExerciseLibraryPage's scroll
     // restore, for the same class of reason).
-    const applyScroll = () => {
-      const card = focusedCardRef.current;
-      if (!card) return;
-      // `block: "center"` used to let the sticky header overlay the top of
-      // the newly-focused card (its name/photo would land underneath the
-      // header since scrollIntoView has no idea a sticky element is
-      // covering part of the viewport) — reserving the header's real
-      // height as scroll-margin and scrolling to "start" instead keeps the
-      // exercise's top actually visible. Computed and applied as a manual
-      // `window.scrollTo` rather than CSS `scroll-margin-top` +
-      // `scrollIntoView` — some mobile browsers (older Android WebView/
-      // Safari builds) don't honor scroll-margin on an element scrolled via
-      // `scrollIntoView`, so the card landed flush with the viewport top,
-      // hidden under the sticky header, until the user scrolled down a bit
-      // more by hand to clear it. Computing the target scroll position
-      // directly has no such dependency.
-      const headerHeight =
-        (stickyHeaderRef.current?.getBoundingClientRect().height ?? 0) +
-        (headerSticky ? statsGridRef.current?.getBoundingClientRect().height ?? 0 : 0);
-      const cardTop = card.getBoundingClientRect().top + window.scrollY;
-      // Instant, not "smooth" — stepping forward collapses the
-      // previously-focused card above the new target in the very same
-      // paint this scroll reacts to. A *smooth* scroll samples its target
-      // position across several frames while that collapse is still
-      // settling, so the scroll distance itself kept changing mid-flight —
-      // compounded with the new card's own `gt-slide-l` CSS entrance
-      // animation running at the same time, two independently-animating
-      // motions stacked and read as a jarring crop/zoom. An instant jump
-      // has nothing to desync from; the slide-in animation alone already
-      // carries the sense of motion.
-      window.scrollTo({ top: Math.max(0, cardTop - headerHeight - 12), behavior: "auto" });
-    };
     const frame1 = requestAnimationFrame(() => {
-      const frame2 = requestAnimationFrame(applyScroll);
+      const frame2 = requestAnimationFrame(() => scrollToFocusedCardRef.current());
       scrollFrameRef.current = frame2;
     });
     scrollFrameRef.current = frame1;
-    // A fresh page load landing straight on a deep-linked exercise (the
-    // history list's "jump to this exercise" link, or the feed's PR chip)
-    // races the exercise's own image/GIF loading in — the double-rAF above
-    // only waits for *layout we already triggered* (the previous card's
-    // collapse) to settle, not for an async image fetch that resizes
-    // something above this card afterward and leaves the jump short, landing
-    // mid-card instead of at its top. Re-measuring and re-jumping a couple
-    // times shortly after covers that without smooth-scrolling (which would
-    // visibly fight the corrections) or guessing a fixed image load time.
-    // Scoped to just this one deep-link moment — re-applying this mid-workout
-    // every time the lifter steps to a different exercise would fight a
-    // manual scroll they make in the same half-second.
-    let correction1: number | undefined;
-    let correction2: number | undefined;
-    if (justDeepLinkedRef.current) {
-      justDeepLinkedRef.current = false;
-      correction1 = window.setTimeout(applyScroll, 250);
-      correction2 = window.setTimeout(applyScroll, 700);
-    }
     return () => {
       if (scrollFrameRef.current != null) cancelAnimationFrame(scrollFrameRef.current);
-      if (correction1 != null) window.clearTimeout(correction1);
-      if (correction2 != null) window.clearTimeout(correction2);
     };
   }, [focusedEntryId]);
 
