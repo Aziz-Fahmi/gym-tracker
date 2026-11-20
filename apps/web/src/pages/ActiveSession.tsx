@@ -409,6 +409,47 @@ const WARMUP_DEFAULT_ACTIVITY_NAME = "Treadmill";
 const FINISHER_DEFAULT_ACTIVITY_NAME = "Cycling";
 const DYNAMIC_WARMUP_MOVES = ["Arm circles", "Leg swings", "Bodyweight squats", "Walking lunges", "Hip openers", "Band pull-aparts"];
 const STATIC_STRETCH_MOVES = ["Hamstring stretch", "Quad stretch", "Chest & shoulder stretch", "Hip flexor stretch", "Lat stretch", "Calf stretch"];
+// Curated, gym-basic cardio machines only (no ski erg/judo/etc.) — shown as
+// quick-pick chips under "Change" so swapping the suggestion is a single tap
+// instead of a full search. "Browse more" still reaches the whole library.
+const WARMUP_COOLDOWN_QUICK_PICK_NAMES = ["Treadmill", "Stationary Bike", "Elliptical", "Cycling", "Rowing Machine"];
+
+interface WarmupCardState {
+  selectedActivityId: string | null;
+  activityAdded: boolean;
+  activityMinutes: number;
+  activityDone: boolean;
+  checked: string[];
+}
+
+// Lifted out of WarmupCooldownCard and persisted (localStorage, keyed by
+// session id) for the same reason warmupResolved/warmupShown already are —
+// "+ Add exercise" navigates to ExercisePickerPage and back, which is a real
+// route change that remounts ActiveSession and would otherwise wipe any
+// plain useState the card held (the activity picked, its done state, which
+// checklist items were ticked).
+function useWarmupCardState(storageKey: string | null, defaultMinutes: number) {
+  const [state, setState] = useState<WarmupCardState>(() => {
+    if (storageKey) {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) return JSON.parse(raw) as WarmupCardState;
+      } catch {
+        // fall through to defaults
+      }
+    }
+    return { selectedActivityId: null, activityAdded: false, activityMinutes: defaultMinutes, activityDone: false, checked: [] };
+  });
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch {
+      // non-critical — worst case this resets on reload
+    }
+  }, [storageKey, state]);
+  return [state, setState] as const;
+}
 
 // The warm-up (start of workout) and cooldown (once every exercise is done)
 // suggestion card — same shape for both, just flipped content: a light-cardio
@@ -422,42 +463,54 @@ function WarmupCooldownCard({
   defaultActivity,
   defaultMinutes,
   onDismiss,
+  cardState,
+  onCardStateChange,
+  onBrowseMore,
 }: {
   kind: "warmup" | "cooldown";
-  // The full activity library, not just a short basic-cardio list — the
-  // lifter can swap to anything here, not only gym cardio machines.
+  // The full activity library — only used to resolve whatever the lifter
+  // picked (quick-pick chip or the full "Browse more" page), not rendered
+  // as a search grid here anymore.
   options: ActivityDto[];
   defaultActivity: ActivityDto;
   defaultMinutes: number;
   onDismiss: () => void;
+  cardState: WarmupCardState;
+  onCardStateChange: (patch: Partial<WarmupCardState>) => void;
+  onBrowseMore: () => void;
 }) {
-  const [selected, setSelected] = useState(defaultActivity);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerQuery, setPickerQuery] = useState("");
-  const [checked, setChecked] = useState<Set<string>>(new Set());
-  // Deliberately NOT routed through pendingFreeformActivities/ActivityLogDto
-  // — this is a reminder, not a real logged activity (no duration counted
-  // toward XP, no history entry), so it's self-contained local state, same
-  // as the checklist below it. Keeping it fully inside this card (instead of
-  // appending to the session's real activity list) is also what keeps it
-  // visible right here, docked above the checklist, rather than scrolled
-  // away among whatever else is pending further down the page.
-  const [activityAdded, setActivityAdded] = useState(false);
-  const [activityMinutes, setActivityMinutes] = useState(defaultMinutes);
-  const [activityDone, setActivityDone] = useState(false);
   const [durationPickerOpen, setDurationPickerOpen] = useState(false);
   const moves = kind === "warmup" ? DYNAMIC_WARMUP_MOVES : STATIC_STRETCH_MOVES;
   const Icon = kind === "warmup" ? Fire : Wind;
-  const title = kind === "warmup" ? "Warm up first" : "Finisher";
+  const title = kind === "warmup" ? "Warm up" : "Finisher";
   const description =
     kind === "warmup"
       ? `Start with ${defaultMinutes} min of light cardio, low intensity, to get your blood flowing.`
       : `Finish with ${defaultMinutes}+ min of light cardio to bring your heart rate back down.`;
   const movesLabel = kind === "warmup" ? "Dynamic warm-ups" : "Static stretches";
+  const selected = (cardState.selectedActivityId && options.find((o) => o.id === cardState.selectedActivityId)) || defaultActivity;
+  const activityAdded = cardState.activityAdded;
+  const activityMinutes = cardState.activityMinutes;
+  const activityDone = cardState.activityDone;
+  const checked = new Set(cardState.checked);
   const SelectedIcon = getActivityIcon(selected);
-  const pickerResults = pickerQuery.trim()
-    ? options.filter((o) => o.name.toLowerCase().includes(pickerQuery.trim().toLowerCase()))
-    : options;
+  // Default activity plus a couple of other basic gym-cardio machines, so
+  // swapping the suggestion is a single tap — "Browse more" still reaches
+  // the whole activity library for anything else.
+  const quickPicks = (() => {
+    const seen = new Set<string>();
+    const list: ActivityDto[] = [];
+    for (const name of [defaultActivity.name, ...WARMUP_COOLDOWN_QUICK_PICK_NAMES]) {
+      const match = options.find((o) => o.name === name);
+      if (match && !seen.has(match.id)) {
+        seen.add(match.id);
+        list.push(match);
+        if (list.length === 3) break;
+      }
+    }
+    return list;
+  })();
 
   return (
     <div className="mx-4 rounded-[20px] p-3.5 flex flex-col gap-3" style={{ background: "var(--color-surface)", border: "1px solid var(--color-neutral-800)" }}>
@@ -503,7 +556,7 @@ function WarmupCooldownCard({
             {formatHoursMinutes(activityMinutes)}
           </button>
           <button
-            onClick={() => setActivityDone((v) => !v)}
+            onClick={() => onCardStateChange({ activityDone: !activityDone })}
             aria-label={activityDone ? "Mark not done" : "Mark done"}
             className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
             style={{ background: activityDone ? "var(--neon)" : "var(--color-neutral-800)", color: activityDone ? "#0a0a0a" : "var(--color-neutral-400)" }}
@@ -511,10 +564,7 @@ function WarmupCooldownCard({
             <Check size={14} weight="bold" />
           </button>
           <button
-            onClick={() => {
-              setActivityAdded(false);
-              setActivityDone(false);
-            }}
+            onClick={() => onCardStateChange({ activityAdded: false, activityDone: false })}
             aria-label="Remove"
             className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
             style={{ color: "var(--color-neutral-500)" }}
@@ -525,7 +575,7 @@ function WarmupCooldownCard({
             <ActivityDurationPicker
               initialMinutes={activityMinutes}
               onDone={(m) => {
-                setActivityMinutes(m);
+                onCardStateChange({ activityMinutes: m });
                 setDurationPickerOpen(false);
               }}
               onCancel={() => setDurationPickerOpen(false)}
@@ -546,10 +596,7 @@ function WarmupCooldownCard({
             Change
           </button>
           <button
-            onClick={() => {
-              setActivityMinutes(defaultMinutes);
-              setActivityAdded(true);
-            }}
+            onClick={() => onCardStateChange({ activityMinutes: defaultMinutes, activityAdded: true })}
             className="h-8 px-3 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0"
             style={{ background: "var(--neon)", color: "#0a0a0a" }}
           >
@@ -560,61 +607,63 @@ function WarmupCooldownCard({
 
       {!activityAdded && pickerOpen && (
         <div className="flex flex-col gap-1.5">
-          <input
-            autoFocus
-            value={pickerQuery}
-            onChange={(e) => setPickerQuery(e.target.value)}
-            placeholder="Search activities…"
-            className="w-full h-9 px-3 rounded-xl text-xs outline-none"
-            style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-          />
-          <div className="grid grid-cols-2 gap-1.5 max-h-[200px] overflow-y-auto">
-            {pickerResults.map((opt) => {
+          <div className="flex flex-wrap gap-1.5">
+            {quickPicks.map((opt) => {
               const OptIcon = getActivityIcon(opt);
               const on = opt.id === selected.id;
               return (
                 <button
                   key={opt.id}
                   onClick={() => {
-                    setSelected(opt);
+                    onCardStateChange({ selectedActivityId: opt.id });
                     setPickerOpen(false);
-                    setPickerQuery("");
                   }}
-                  className="h-10 rounded-xl px-2.5 flex items-center gap-2 text-left text-xs font-semibold overflow-hidden"
+                  className="h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold shrink-0"
                   style={{ background: on ? "var(--neon)" : "var(--color-neutral-900)", color: on ? "#0a0a0a" : "var(--color-text)" }}
                 >
                   <OptIcon size={14} />
-                  <span className="truncate">{opt.name}</span>
+                  {opt.name}
                 </button>
               );
             })}
-            {pickerResults.length === 0 && (
-              <span className="col-span-2 text-xs px-1 py-2" style={{ color: "var(--color-neutral-500)" }}>
-                No activities match "{pickerQuery}".
-              </span>
-            )}
           </div>
+          <button
+            onClick={onBrowseMore}
+            className="h-9 px-3 rounded-xl text-xs font-semibold text-left"
+            style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)" }}
+          >
+            Browse more…
+          </button>
         </div>
       )}
 
       <div className="flex flex-col gap-1">
-        <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-400)" }}>
-          {movesLabel}
-        </span>
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+            {movesLabel}
+          </span>
+          {checked.size < moves.length && (
+            <button
+              onClick={() => onCardStateChange({ checked: moves })}
+              className="text-xs font-semibold"
+              style={{ color: "var(--color-accent)" }}
+            >
+              Complete all
+            </button>
+          )}
+        </div>
         <div className="flex flex-col">
           {moves.map((move) => {
             const done = checked.has(move);
             return (
               <button
                 key={move}
-                onClick={() =>
-                  setChecked((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(move)) next.delete(move);
-                    else next.add(move);
-                    return next;
-                  })
-                }
+                onClick={() => {
+                  const next = new Set(checked);
+                  if (next.has(move)) next.delete(move);
+                  else next.add(move);
+                  onCardStateChange({ checked: Array.from(next) });
+                }}
                 className="flex items-center gap-2 h-8 px-1 text-left text-sm"
                 style={{ color: done ? "var(--color-neutral-500)" : "var(--color-text)", textDecoration: done ? "line-through" : undefined }}
               >
@@ -1126,10 +1175,20 @@ export default function ActiveSession() {
       pickedExerciseIds?: string[];
       pickedExercises?: Exercise[];
       pickedActivity?: ActivityDto;
-      meta?: { replaceEntryId?: string };
+      meta?: { replaceEntryId?: string; warmupCooldownPick?: "warmup" | "cooldown" };
     } | null;
     if (!state?.pickedExerciseIds?.length && !state?.pickedActivity) return;
     const replaceEntryId = state.meta?.replaceEntryId;
+    const warmupCooldownPick = state.meta?.warmupCooldownPick;
+    if (warmupCooldownPick && state.pickedActivity) {
+      // Came back from the warm-up/finisher card's "Browse more" — resolve
+      // into that card's own persisted state, not the generic pending-
+      // activities list (this pick is still just a lightweight suggestion).
+      const patch = warmupCooldownPick === "warmup" ? patchWarmupCardState : patchCooldownCardState;
+      patch({ selectedActivityId: state.pickedActivity.id });
+      navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+      return;
+    }
     if (replaceEntryId && state.pickedExercises?.[0]) {
       // Came back from "replace exercise" (a full-page library pick, not the
       // inline swap picker) — repoint that specific entry instead of adding
@@ -1436,6 +1495,20 @@ export default function ActiveSession() {
     warmupCooldownActivities.find((a) => a.name === WARMUP_DEFAULT_ACTIVITY_NAME) ?? warmupCooldownActivities[0];
   const cooldownDefaultActivity =
     warmupCooldownActivities.find((a) => a.name === FINISHER_DEFAULT_ACTIVITY_NAME) ?? warmupCooldownActivities[0];
+  // The activity picked/added/done state and checklist progress for each
+  // card — lifted out of WarmupCooldownCard and persisted so "+ Add
+  // exercise" (a real route change to ExercisePickerPage and back) doesn't
+  // wipe it out from under the lifter.
+  const warmupCardStateKey = id ? `gym-tracker-warmup-card-${id}` : null;
+  const cooldownCardStateKey = id ? `gym-tracker-cooldown-card-${id}` : null;
+  const [warmupCardState, setWarmupCardStateRaw] = useWarmupCardState(warmupCardStateKey, 5);
+  const [cooldownCardState, setCooldownCardStateRaw] = useWarmupCardState(cooldownCardStateKey, 10);
+  function patchWarmupCardState(patch: Partial<WarmupCardState>) {
+    setWarmupCardStateRaw((prev) => ({ ...prev, ...patch }));
+  }
+  function patchCooldownCardState(patch: Partial<WarmupCardState>) {
+    setCooldownCardStateRaw((prev) => ({ ...prev, ...patch }));
+  }
   // Each card is fully dismissed (the X) at most once per session —
   // localStorage, not state, so it survives the navigate-away-and-back
   // remount the same way the Power Split finisher's resolved flag does.
@@ -4067,6 +4140,9 @@ export default function ActiveSession() {
           defaultActivity={warmupDefaultActivity}
           defaultMinutes={5}
           onDismiss={markWarmupResolved}
+          cardState={warmupCardState}
+          onCardStateChange={patchWarmupCardState}
+          onBrowseMore={() => navigate("/activities/pick", { state: { returnTo: `/session/${id}`, meta: { warmupCooldownPick: "warmup" } } })}
         />
       )}
 
@@ -4760,6 +4836,9 @@ export default function ActiveSession() {
             defaultActivity={cooldownDefaultActivity}
             defaultMinutes={10}
             onDismiss={markCooldownResolved}
+            cardState={cooldownCardState}
+            onCardStateChange={patchCooldownCardState}
+            onBrowseMore={() => navigate("/activities/pick", { state: { returnTo: `/session/${id}`, meta: { warmupCooldownPick: "cooldown" } } })}
           />
         )}
 

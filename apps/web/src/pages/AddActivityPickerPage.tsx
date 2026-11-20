@@ -19,7 +19,7 @@ export default function AddActivityPickerPage() {
   // reserving space for it here too, that bar sits on top of (and blocks
   // taps on) the last couple rows of this list.
   const hasFloatingBar = useActiveWorkoutBar();
-  const state = location.state as { returnTo?: string; excludeIds?: string[] } | null;
+  const state = location.state as { returnTo?: string; excludeIds?: string[]; meta?: Record<string, unknown> } | null;
   const returnTo = state?.returnTo ?? "/workout/activities";
   const excludeIds = state?.excludeIds ?? [];
 
@@ -41,7 +41,7 @@ export default function AddActivityPickerPage() {
   const filtered = q ? selectable.filter((a) => a.name.toLowerCase().includes(q)) : selectable;
 
   function handlePick(a: ActivityDto) {
-    navigate(returnTo, { replace: true, state: { pickedActivity: a } });
+    navigate(returnTo, { replace: true, state: { pickedActivity: a, meta: state?.meta } });
   }
 
   return (
