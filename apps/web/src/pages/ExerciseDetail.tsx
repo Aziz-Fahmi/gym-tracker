@@ -474,7 +474,7 @@ export default function ExerciseDetail() {
             ? undefined
             : () => {
                 saveReturnScroll();
-                navigate(`/session/${row.sessionId}`);
+                navigate(`/session/${row.sessionId}?highlightExercise=${exerciseId}`);
               }
         }
         className="rounded-2xl p-3 flex flex-col gap-1 text-left"
