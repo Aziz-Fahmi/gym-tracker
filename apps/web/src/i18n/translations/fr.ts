@@ -529,7 +529,6 @@ const fr: Partial<TranslationDict> = {
   },
   library: {
     title: "Bibliothèque d'exercices",
-    byMuscle: "Par muscle",
     addExercise: "Ajouter un exercice",
     replaceExercise: "Remplacer l'exercice",
     tapToReplace: "Appuyez sur un exercice pour le remplacer",

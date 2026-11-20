@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, Books, Play, PersonSimpleRun, MagicWand } from "@phosphor-icons/react";
+import { Barbell, Books, Play, PersonSimpleRun, MagicWand, Wind } from "@phosphor-icons/react";
 import { getActivities, getExercises } from "../api";
 import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
@@ -31,12 +31,12 @@ export default function WorkoutHub() {
   const hasFloatingBar = useActiveWorkoutBar();
   const { t } = useT();
   const { isPremium, premiumTrack } = usePremiumStatus();
-  const [counts, setCounts] = useState({ activities: 0, library: 0 });
+  const [counts, setCounts] = useState({ activities: 0, library: 0, stretches: 0 });
 
   useEffect(() => {
-    Promise.all([getActivities(), getExercises()])
-      .then(([activities, exercises]) => {
-        setCounts({ activities: activities.length, library: exercises.length });
+    Promise.all([getActivities(), getExercises(), getExercises({ muscleGroup: "stretches" })])
+      .then(([activities, exercises, stretches]) => {
+        setCounts({ activities: activities.length, library: exercises.length, stretches: stretches.length });
       })
       .catch(() => {});
   }, []);
@@ -95,6 +95,15 @@ export default function WorkoutHub() {
           count={counts.library}
           countLabel={formatLibraryCount(counts.library)}
           delay="0.16s"
+        />
+        <NavCard
+          onClick={() => navigate("/workout/stretches")}
+          icon={<Wind size={20} color="var(--color-accent)" />}
+          circle={<Wind size={30} weight="duotone" color="var(--color-accent)" />}
+          title="Stretches"
+          sub={`${counts.stretches} warm-ups & stretches`}
+          count={counts.stretches}
+          delay="0.24s"
         />
       </div>
 

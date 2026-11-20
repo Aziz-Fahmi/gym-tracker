@@ -30,6 +30,7 @@ const StartWorkout = lazy(() => import("./pages/StartWorkout"));
 const RoutinesManage = lazy(() => import("./pages/RoutinesManage"));
 const ActivitiesPicker = lazy(() => import("./pages/ActivitiesPicker"));
 const ExerciseLibraryPage = lazy(() => import("./pages/ExerciseLibraryPage"));
+const StretchesPage = lazy(() => import("./pages/StretchesPage"));
 const ExerciseDetail = lazy(() => import("./pages/ExerciseDetail"));
 const ExercisePickerPage = lazy(() => import("./pages/ExercisePickerPage"));
 const AddActivityPickerPage = lazy(() => import("./pages/AddActivityPickerPage"));
@@ -179,6 +180,7 @@ export default function App() {
         <Route path="/workout/routines" element={<RoutinesManage />} />
         <Route path="/workout/activities" element={<ActivitiesPicker />} />
         <Route path="/workout/library" element={<ExerciseLibraryPage />} />
+        <Route path="/workout/stretches" element={<StretchesPage />} />
         <Route path="/workout/library/pick" element={<ExercisePickerPage />} />
         <Route path="/activities/pick" element={<AddActivityPickerPage />} />
         <Route path="/workout/builder" element={<WorkoutBuilderPage />} />
