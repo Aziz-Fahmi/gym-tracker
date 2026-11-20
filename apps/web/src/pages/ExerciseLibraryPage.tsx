@@ -410,9 +410,15 @@ export default function ExerciseLibraryPage() {
     const rest = ordered.filter((ex) => !ex.starredMuscles.includes(m));
     return [...starred, ...rest];
   }
+  // "Stretches" is a library section of its own, not a muscle — kept out of
+  // the muscle tiles grid below (and out of the shared MUSCLE_GROUPS
+  // vocabulary entirely, see MuscleGroupFilterSheet's own comment) so it
+  // doesn't read as "just another muscle" mixed in among chest/back/etc.
   const tiles = Array.from(byMusclePrimary.keys())
+    .filter((m) => m !== "stretches")
     .sort((a, b) => a.localeCompare(b))
     .map((m) => [m, allForMuscle(m)] as const);
+  const stretchesList = allForMuscle("stretches");
   const activeList = activeMuscle ? allForMuscle(activeMuscle) : [];
 
   return (
@@ -518,6 +524,50 @@ export default function ExerciseLibraryPage() {
             onClose={() => setEquipmentSheetOpen(false)}
             resultCount={activeMuscle ? activeList.length : filteredExercises.length}
           />
+        )}
+
+        {!activeMuscle && stretchesList.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+              {tRaw("muscles.stretches")}
+            </span>
+            <button
+              onClick={() => setActiveMuscle("stretches")}
+              className="relative overflow-hidden rounded-[22px] h-24 animate-gt-rise active:scale-95 transition-transform duration-150"
+            >
+              <div className="absolute inset-0">
+                {(() => {
+                  const designated = MUSCLE_COVER_EXERCISE.stretches;
+                  const cover =
+                    (designated ? exerciseByName.get(designated.toLowerCase()) : undefined) ??
+                    stretchesList.find((e) => e.imageUrl) ??
+                    stretchesList.find((e) => e.demoImageUrl) ??
+                    stretchesList[0];
+                  return <EntityImage name={cover.name} imageUrl={cover.imageUrl} thumbPath={cover.thumbPath} demoImageUrl={cover.demoImageUrl} />;
+                })()}
+              </div>
+              <span
+                className="absolute inset-0 p-3.5 flex items-end justify-between gap-1.5"
+                style={{ background: "linear-gradient(to top, var(--color-bg), transparent)", paddingTop: 28 }}
+              >
+                <span className="text-base font-semibold capitalize" style={{ color: "var(--color-text)" }}>
+                  {tRaw("muscles.stretches")}
+                </span>
+                <span
+                  className="min-w-[26px] h-[26px] px-2 rounded-full text-xs font-bold flex items-center justify-center"
+                  style={{ background: "var(--neon)", color: "#0a0a0a" }}
+                >
+                  {stretchesList.length}
+                </span>
+              </span>
+            </button>
+          </div>
+        )}
+
+        {!activeMuscle && tiles.length > 0 && stretchesList.length > 0 && (
+          <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-400)" }}>
+            {t("library.byMuscle")}
+          </span>
         )}
 
         {!activeMuscle ? (

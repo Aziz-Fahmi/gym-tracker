@@ -558,6 +558,7 @@ const en = {
   },
   library: {
     title: "Exercise Library",
+    byMuscle: "By muscle",
     addExercise: "Add exercise",
     replaceExercise: "Replace exercise",
     tapToReplace: "Tap an exercise to replace with",
