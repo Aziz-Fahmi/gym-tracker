@@ -316,9 +316,16 @@ export default function ExercisePickerPage() {
         )}
       </div>
 
+      {/* `bottom: 0`, always — shifting the whole bar up to clear the
+          floating pill (instead of padding it) left a gap between the two
+          where the scrollable list underneath showed through, since nothing
+          covered that band. Padding the bar's own bottom instead keeps its
+          solid background spanning all the way to the true screen edge,
+          behind the floating pill, while still pushing the buttons up clear
+          of it. */}
       <div
-        className="sticky flex gap-2 p-4 pt-2"
-        style={{ bottom: hasFloatingBar ? 92 : 0, background: "var(--color-bg)", borderTop: "1px solid var(--color-neutral-800)" }}
+        className="sticky bottom-0 flex gap-2 p-4 pt-2"
+        style={{ paddingBottom: hasFloatingBar ? 96 : 16, background: "var(--color-bg)", borderTop: "1px solid var(--color-neutral-800)" }}
       >
         <button onClick={() => navigate(-1)} className="flex-1 h-11 rounded-full text-sm" style={{ border: "1px solid var(--color-divider)" }}>
           {t("common.cancel")}
