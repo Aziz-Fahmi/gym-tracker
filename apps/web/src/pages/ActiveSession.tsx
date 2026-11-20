@@ -402,12 +402,11 @@ export function SessionActivityCard({
   );
 }
 
-// Machine/floor cardio a lifter would actually find at a gym — deliberately
-// excludes anything outdoor or sport-specific (Skiing, Judo, Horseback
-// Riding, …) that the general activity library also carries, since those
-// aren't realistic "do 5 minutes of this before you lift" suggestions.
-// Order matters: the first one resolved from the library is the default pick.
-const BASIC_GYM_CARDIO_NAMES = ["Treadmill", "Stationary Bike", "Elliptical", "Rowing Machine", "Stair Climber", "Assault Bike"];
+// Sensible starting pick for each card — the lifter can swap to anything in
+// their activity library from the "Change" picker below, these just save a
+// search on the common case.
+const WARMUP_DEFAULT_ACTIVITY_NAME = "Treadmill";
+const FINISHER_DEFAULT_ACTIVITY_NAME = "Cycling";
 const DYNAMIC_WARMUP_MOVES = ["Arm circles", "Leg swings", "Bodyweight squats", "Walking lunges", "Hip openers", "Band pull-aparts"];
 const STATIC_STRETCH_MOVES = ["Hamstring stretch", "Quad stretch", "Chest & shoulder stretch", "Hip flexor stretch", "Lat stretch", "Calf stretch"];
 
@@ -420,16 +419,21 @@ const STATIC_STRETCH_MOVES = ["Hamstring stretch", "Quad stretch", "Chest & shou
 function WarmupCooldownCard({
   kind,
   options,
+  defaultActivity,
   defaultMinutes,
   onDismiss,
 }: {
   kind: "warmup" | "cooldown";
+  // The full activity library, not just a short basic-cardio list — the
+  // lifter can swap to anything here, not only gym cardio machines.
   options: ActivityDto[];
+  defaultActivity: ActivityDto;
   defaultMinutes: number;
   onDismiss: () => void;
 }) {
-  const [selected, setSelected] = useState(options[0]);
+  const [selected, setSelected] = useState(defaultActivity);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   // Deliberately NOT routed through pendingFreeformActivities/ActivityLogDto
   // — this is a reminder, not a real logged activity (no duration counted
@@ -444,13 +448,16 @@ function WarmupCooldownCard({
   const [durationPickerOpen, setDurationPickerOpen] = useState(false);
   const moves = kind === "warmup" ? DYNAMIC_WARMUP_MOVES : STATIC_STRETCH_MOVES;
   const Icon = kind === "warmup" ? Fire : Wind;
-  const title = kind === "warmup" ? "Warm up first" : "Cool down";
+  const title = kind === "warmup" ? "Warm up first" : "Finisher";
   const description =
     kind === "warmup"
       ? `Start with ${defaultMinutes} min of light cardio, low intensity, to get your blood flowing.`
       : `Finish with ${defaultMinutes}+ min of light cardio to bring your heart rate back down.`;
   const movesLabel = kind === "warmup" ? "Dynamic warm-ups" : "Static stretches";
   const SelectedIcon = getActivityIcon(selected);
+  const pickerResults = pickerQuery.trim()
+    ? options.filter((o) => o.name.toLowerCase().includes(pickerQuery.trim().toLowerCase()))
+    : options;
 
   return (
     <div className="mx-4 rounded-[20px] p-3.5 flex flex-col gap-3" style={{ background: "var(--color-surface)", border: "1px solid var(--color-neutral-800)" }}>
@@ -552,25 +559,41 @@ function WarmupCooldownCard({
       )}
 
       {!activityAdded && pickerOpen && (
-        <div className="grid grid-cols-2 gap-1.5">
-          {options.map((opt) => {
-            const OptIcon = getActivityIcon(opt);
-            const on = opt.id === selected.id;
-            return (
-              <button
-                key={opt.id}
-                onClick={() => {
-                  setSelected(opt);
-                  setPickerOpen(false);
-                }}
-                className="h-10 rounded-xl px-2.5 flex items-center gap-2 text-left text-xs font-semibold overflow-hidden"
-                style={{ background: on ? "var(--neon)" : "var(--color-neutral-900)", color: on ? "#0a0a0a" : "var(--color-text)" }}
-              >
-                <OptIcon size={14} />
-                <span className="truncate">{opt.name}</span>
-              </button>
-            );
-          })}
+        <div className="flex flex-col gap-1.5">
+          <input
+            autoFocus
+            value={pickerQuery}
+            onChange={(e) => setPickerQuery(e.target.value)}
+            placeholder="Search activities…"
+            className="w-full h-9 px-3 rounded-xl text-xs outline-none"
+            style={{ background: "var(--color-neutral-900)", color: "var(--color-text)" }}
+          />
+          <div className="grid grid-cols-2 gap-1.5 max-h-[200px] overflow-y-auto">
+            {pickerResults.map((opt) => {
+              const OptIcon = getActivityIcon(opt);
+              const on = opt.id === selected.id;
+              return (
+                <button
+                  key={opt.id}
+                  onClick={() => {
+                    setSelected(opt);
+                    setPickerOpen(false);
+                    setPickerQuery("");
+                  }}
+                  className="h-10 rounded-xl px-2.5 flex items-center gap-2 text-left text-xs font-semibold overflow-hidden"
+                  style={{ background: on ? "var(--neon)" : "var(--color-neutral-900)", color: on ? "#0a0a0a" : "var(--color-text)" }}
+                >
+                  <OptIcon size={14} />
+                  <span className="truncate">{opt.name}</span>
+                </button>
+              );
+            })}
+            {pickerResults.length === 0 && (
+              <span className="col-span-2 text-xs px-1 py-2" style={{ color: "var(--color-neutral-500)" }}>
+                No activities match "{pickerQuery}".
+              </span>
+            )}
+          </div>
         </div>
       )}
 
@@ -1403,19 +1426,16 @@ export default function ActiveSession() {
     if (!allSetsJustDone || readOnly || pendingFreeformActivities.length === 0) return;
     pendingActivityRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [allSetsJustDone, readOnly, pendingFreeformActivities.length]);
-  // The basic-gym-cardio activities offered by the warm-up/cooldown cards
-  // below — resolved from the real activity library (not hardcoded ids) so
-  // they match whatever's actually in this account's/gym's library, same
-  // approach as the Power Split finisher seed a bit above.
+  // The full activity library — the warm-up/cooldown cards' "Change" picker
+  // can swap to anything here, not just a short basic-cardio list.
   const [warmupCooldownActivities, setWarmupCooldownActivities] = useState<ActivityDto[]>([]);
   useEffect(() => {
-    getActivities()
-      .then((all) => {
-        const byName = new Map(all.map((a) => [a.name, a]));
-        setWarmupCooldownActivities(BASIC_GYM_CARDIO_NAMES.map((n) => byName.get(n)).filter((a): a is ActivityDto => !!a));
-      })
-      .catch(() => {});
+    getActivities().then(setWarmupCooldownActivities).catch(() => {});
   }, []);
+  const warmupDefaultActivity =
+    warmupCooldownActivities.find((a) => a.name === WARMUP_DEFAULT_ACTIVITY_NAME) ?? warmupCooldownActivities[0];
+  const cooldownDefaultActivity =
+    warmupCooldownActivities.find((a) => a.name === FINISHER_DEFAULT_ACTIVITY_NAME) ?? warmupCooldownActivities[0];
   // Each card is fully dismissed (the X) at most once per session —
   // localStorage, not state, so it survives the navigate-away-and-back
   // remount the same way the Power Split finisher's resolved flag does.
@@ -1782,10 +1802,42 @@ export default function ActiveSession() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workoutSettings]);
-  const showWarmupCard =
-    !readOnly && sessionInProgress && workoutSettings.suggestWarmupCooldown && !warmupResolved && warmupCooldownActivities.length > 0 && noSetsLoggedYet;
-  const showCooldownCard =
-    !readOnly && sessionInProgress && workoutSettings.suggestWarmupCooldown && !cooldownResolved && warmupCooldownActivities.length > 0 && allSetsJustDone;
+  // Once a card has actually appeared this session, it stays up — as a
+  // record of what was suggested/added/checked off — even once the
+  // condition that first triggered it is no longer true (the lifter logs
+  // their first real set, or un-checks a set that had made the workout read
+  // as fully done). Only the X actually hides it. Persisted so "shown"
+  // survives the navigate-away-and-back remount too, same as "resolved".
+  const warmupShownKey = id ? `gym-tracker-warmup-shown-${id}` : null;
+  const cooldownShownKey = id ? `gym-tracker-cooldown-shown-${id}` : null;
+  const [warmupShown, setWarmupShown] = useState(() => !!warmupShownKey && localStorage.getItem(warmupShownKey) === "1");
+  const [cooldownShown, setCooldownShown] = useState(() => !!cooldownShownKey && localStorage.getItem(cooldownShownKey) === "1");
+  const canShowWarmup = !readOnly && sessionInProgress && workoutSettings.suggestWarmupCooldown && !warmupResolved && warmupCooldownActivities.length > 0;
+  const canShowCooldown = !readOnly && sessionInProgress && workoutSettings.suggestWarmupCooldown && !cooldownResolved && warmupCooldownActivities.length > 0;
+  useEffect(() => {
+    if (warmupShown || !canShowWarmup || !noSetsLoggedYet) return;
+    if (warmupShownKey) {
+      try {
+        localStorage.setItem(warmupShownKey, "1");
+      } catch {
+        // non-critical
+      }
+    }
+    setWarmupShown(true);
+  }, [warmupShown, canShowWarmup, noSetsLoggedYet, warmupShownKey]);
+  useEffect(() => {
+    if (cooldownShown || !canShowCooldown || !allSetsJustDone) return;
+    if (cooldownShownKey) {
+      try {
+        localStorage.setItem(cooldownShownKey, "1");
+      } catch {
+        // non-critical
+      }
+    }
+    setCooldownShown(true);
+  }, [cooldownShown, canShowCooldown, allSetsJustDone, cooldownShownKey]);
+  const showWarmupCard = canShowWarmup && warmupShown;
+  const showCooldownCard = canShowCooldown && cooldownShown;
   // Rest timers live here (keyed by entry id), NOT inside ExerciseRestTimer —
   // that component only ever renders for the focused exercise, so if it owned
   // the countdown itself, switching focus to a different exercise mid-rest
@@ -4012,6 +4064,7 @@ export default function ActiveSession() {
         <WarmupCooldownCard
           kind="warmup"
           options={warmupCooldownActivities}
+          defaultActivity={warmupDefaultActivity}
           defaultMinutes={5}
           onDismiss={markWarmupResolved}
         />
@@ -4704,6 +4757,7 @@ export default function ActiveSession() {
           <WarmupCooldownCard
             kind="cooldown"
             options={warmupCooldownActivities}
+            defaultActivity={cooldownDefaultActivity}
             defaultMinutes={10}
             onDismiss={markCooldownResolved}
           />
