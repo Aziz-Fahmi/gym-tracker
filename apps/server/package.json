@@ -24,6 +24,7 @@
     "import:stretches-section": "tsx scripts/import-stretches-section.ts",
     "curate:stretches-section": "tsx scripts/curate-stretches-section.ts",
     "curate:stretches-section-2": "tsx scripts/curate-stretches-section-2.ts",
+    "curate:stretches-section-3": "tsx scripts/curate-stretches-section-3.ts",
     "backfill:xp": "tsx scripts/backfill-xp.ts",
     "migrate:media": "tsx scripts/migrate-media-to-disk.ts"
   },

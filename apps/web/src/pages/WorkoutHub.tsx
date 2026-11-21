@@ -36,7 +36,11 @@ export default function WorkoutHub() {
   useEffect(() => {
     Promise.all([getActivities(), getExercises(), getExercises({ muscleGroup: "stretches" })])
       .then(([activities, exercises, stretches]) => {
-        setCounts({ activities: activities.length, library: exercises.length, stretches: stretches.length });
+        // `exercises` (no filter) includes the stretches-tagged rows too —
+        // subtract them so the Library card's count reflects what its own
+        // tile grid actually shows, not an inflated total that includes a
+        // section Library no longer displays.
+        setCounts({ activities: activities.length, library: exercises.length - stretches.length, stretches: stretches.length });
       })
       .catch(() => {});
   }, []);
