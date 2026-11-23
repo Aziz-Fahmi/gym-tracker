@@ -53,8 +53,14 @@ export function realCurrentBbWeek(assignment: BbWeekAssignment[], totalWeeks: nu
 export interface BbLastWeekExerciseSummary {
   exerciseId: string;
   exerciseName: string;
+  isTimed: boolean;
   metSets: number;
   totalSets: number;
+  // What was actually prescribed for this exercise that week (first working
+  // set's target) — null when nothing was ever logged for it, so there's no
+  // snapshot and the live template would be misleading to show as "the" target.
+  targetReps: number | null;
+  targetWeightKg: number | null;
 }
 
 export interface BbLastWeekDaySummary {
@@ -97,13 +103,38 @@ export function summarizeLastClosedBbWeek(program: ProgramDetail, sessions: Sess
                 .slice()
                 .sort((a, b) => a.setNumber - b.setNumber)
             : [];
+          // Prefer the actually-logged set count over the live template's —
+          // the template may have been edited (more/fewer sets added) since
+          // this week was logged, and "3/4 hit target" reading as missing a
+          // set that was never even prescribed at the time is misleading.
+          // Falls back to the template only when the exercise wasn't logged
+          // at all that week (day skipped, or exercise added since).
+          const refCount = loggedWorking.length > 0 ? loggedWorking.length : plannedWorking.length;
           let metSets = 0;
-          plannedWorking.forEach((planned, i) => {
+          let targetReps: number | null = null;
+          let targetWeightKg: number | null = null;
+          for (let i = 0; i < refCount; i++) {
+            const planned = plannedWorking[i];
             const logged = loggedWorking[i];
-            const targetReps = logged?.plannedReps ?? planned.targetReps ?? 0;
-            if (logged?.isDone && logged.reps >= targetReps) metSets++;
-          });
-          return { exerciseId: slot.exercise!.id, exerciseName: slot.exercise!.name, metSets, totalSets: plannedWorking.length };
+            const tReps = logged?.plannedReps ?? planned?.targetReps ?? null;
+            const tWeight = logged?.plannedWeight ?? planned?.fixedWeight ?? null;
+            if (i === 0) {
+              targetReps = tReps;
+              targetWeightKg = tWeight;
+            }
+            // >= on purpose: exceeding the assigned reps still counts as
+            // hitting the target, not just matching it exactly.
+            if (logged?.isDone && tReps != null && logged.reps >= tReps) metSets++;
+          }
+          return {
+            exerciseId: slot.exercise!.id,
+            exerciseName: slot.exercise!.name,
+            isTimed: slot.exercise!.isTimed,
+            metSets,
+            totalSets: refCount,
+            targetReps,
+            targetWeightKg,
+          };
         });
       return { dayId: day.id, dayLabel: day.label || `Day ${day.dayNumber}`, completed: !!session, exercises };
     }),

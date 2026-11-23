@@ -11,7 +11,7 @@ import { awardXp, buildXpGainResult, XP, XpGainBreakdownItem, XpGainResult } fro
 // by this exact name (startPowerSplitDayWorkout, apps/web/src/lib/
 // powerSplitStart.ts) — same string this whole feature already keys off of
 // (PowerSplitBlock.tsx's doneDays scan, etc.).
-const POWER_SPLIT_DAY_NAME = /^Day \d — Block (\d+), Week (\d+)$/;
+export const POWER_SPLIT_DAY_NAME = /^Day \d — Block (\d+), Week (\d+)$/;
 
 // Notifies every admin once a lifter finishes all 4 days of a Power Split
 // week, with a button straight into coach mode for that lifter — this is

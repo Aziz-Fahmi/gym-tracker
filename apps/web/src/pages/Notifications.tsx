@@ -178,6 +178,31 @@ export default function Notifications() {
           </div>
           {notifications.map((n) => {
             const who = n.actor.name || (n.actor.handle ? `@${n.actor.handle}` : "Someone");
+            if (n.type === "bodybuildingSplitUpdated") {
+              return (
+                <SwipeToDelete key={n.id} onDelete={() => handleDeleteNotification(n.id)} onClick={() => navigate("/workout/bodybuilding")}>
+                  <div
+                    className="flex items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer"
+                    style={{ background: n.read ? "var(--color-surface)" : "color-mix(in oklab, var(--neon) 8%, var(--color-surface))" }}
+                  >
+                    <span
+                      className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
+                      style={{ background: "color-mix(in oklab, var(--neon) 18%, transparent)", color: "var(--neon)" }}
+                    >
+                      <Lightning size={20} weight="fill" />
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[15px] leading-snug">
+                        <span className="font-medium">{who}</span> updated your Bodybuilding Split
+                      </div>
+                      <div className="text-xs flex items-center gap-1 mt-0.5 font-semibold" style={{ color: "var(--color-accent)" }}>
+                        View your split <CaretRight size={11} weight="bold" />
+                      </div>
+                    </div>
+                  </div>
+                </SwipeToDelete>
+              );
+            }
             if (n.type === "powerSplitWeekCompleted" || n.type === "bodybuildingWeekCompleted") {
               // Power Split's numbers (next week's %TM-derived weights) are
               // edited right from its own hub — same place AdminPowerSplitSection's

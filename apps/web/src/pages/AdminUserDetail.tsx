@@ -504,6 +504,15 @@ export default function AdminUserDetail() {
                     <span className="text-[12px]" style={{ color: "var(--color-neutral-500)" }}>
                       {formatDateEU(s.date)} · {s.entryCount} {t("recovery.exercisesWord")}
                     </span>
+                    {s.splitLabel && (
+                      <span
+                        className="self-start mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
+                        style={{ background: "color-mix(in oklab, var(--neon) 18%, transparent)", color: "var(--neon)" }}
+                      >
+                        <Barbell size={10} weight="bold" />
+                        {s.splitLabel}
+                      </span>
+                    )}
                   </div>
                 </div>
               ))

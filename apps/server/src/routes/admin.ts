@@ -5,7 +5,7 @@ import { createSessionToken, hashPassword, IMPERSONATOR_COOKIE_NAME, readCookie,
 import { computeDuplicateClusters } from "../lib/exerciseDedupe";
 import { parseMaxes, PowerSplitBlockRow } from "../lib/powerSplit";
 import { computeExerciseHistory, computeRepMaxes } from "./progress";
-import { listUserSessions } from "./sessions";
+import { listUserSessions, POWER_SPLIT_DAY_NAME } from "./sessions";
 
 export const adminRouter = Router();
 
@@ -140,10 +140,21 @@ adminRouter.get(
         where: { userId: user.id, status: "completed", deletedAt: null },
         orderBy: { date: "desc" },
         take: 10,
-        select: { id: true, date: true, finishedAt: true, name: true, _count: { select: { entries: true } } },
+        select: { id: true, date: true, finishedAt: true, name: true, programDayId: true, _count: { select: { entries: true } } },
       }),
     ]);
     const workoutCount = sessionCount + activityCount;
+
+    // Sessions store programDayId as a plain string (no FK relation) — same
+    // lookup sessions.ts's attachProgramDayLabels does, just scoped to this
+    // admin list. Power Split sessions have no programDayId at all (they key
+    // off the session name instead), so that's checked separately.
+    const dayIds = Array.from(new Set(recentSessions.map((s) => s.programDayId).filter((id): id is string => !!id)));
+    const splitLabelByDayId = new Map<string, string>();
+    if (dayIds.length > 0) {
+      const days = await prisma.programDay.findMany({ where: { id: { in: dayIds } }, include: { week: { include: { program: true } } } });
+      days.forEach((d) => splitLabelByDayId.set(d.id, d.week.program.name));
+    }
 
     res.json({
       id: user.id,
@@ -179,6 +190,11 @@ adminRouter.get(
         finishedAt: s.finishedAt,
         name: s.name,
         entryCount: s._count.entries,
+        splitLabel: POWER_SPLIT_DAY_NAME.test(s.name ?? "")
+          ? "Powerlifting Split"
+          : s.programDayId
+            ? (splitLabelByDayId.get(s.programDayId) ?? null)
+            : null,
       })),
     });
   })

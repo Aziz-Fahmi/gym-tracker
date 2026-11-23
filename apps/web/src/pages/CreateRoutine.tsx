@@ -1318,6 +1318,13 @@ export default function CreateRoutine() {
                         <div key={ex.exerciseId} className="flex items-center justify-between gap-2 text-xs">
                           <span className="truncate" style={{ color: "var(--color-neutral-400)" }}>
                             {ex.exerciseName}
+                            {ex.targetReps != null && (
+                              <span style={{ color: "var(--color-neutral-600)" }}>
+                                {" · target "}
+                                {ex.isTimed ? formatSeconds(ex.targetReps) : `${ex.targetReps} reps`}
+                                {ex.targetWeightKg != null ? ` × ${toDisplayWeight(ex.targetWeightKg, weightUnit)}${weightUnit}` : ""}
+                              </span>
+                            )}
                           </span>
                           <span
                             className="shrink-0 font-semibold"
@@ -1426,18 +1433,22 @@ export default function CreateRoutine() {
       </div>
 
       {activeDay && activeDay.exercises.length > 0 && (() => {
-        const allHaveWarmup = activeDay.exercises.every((ex) => ex.sets[0]?.isWarmup);
+        // `.some()`, not `.every()` — this button reflects "is there any
+        // warmup to clear", so manually removing one exercise's single
+        // warmup set doesn't flip the whole control back to "+ Add" while
+        // other exercises in the day still have theirs.
+        const anyHaveWarmup = activeDay.exercises.some((ex) => ex.sets[0]?.isWarmup);
         return (
           <button
-            onClick={() => (allHaveWarmup ? removeWarmupFromAllInDay(activeDayIndex) : addWarmupToAllInDay(activeDayIndex))}
+            onClick={() => (anyHaveWarmup ? removeWarmupFromAllInDay(activeDayIndex) : addWarmupToAllInDay(activeDayIndex))}
             className="self-start text-xs font-semibold px-3.5 py-1.5 rounded-full"
             style={
-              allHaveWarmup
+              anyHaveWarmup
                 ? { background: "var(--neon)", color: "#0a0a0a" }
                 : { background: "var(--color-surface)", color: "var(--color-text)" }
             }
           >
-            {allHaveWarmup ? "Remove warmup sets" : "+ Add warmup to all (this day)"}
+            {anyHaveWarmup ? "Remove warmup sets" : "+ Add warmup to all (this day)"}
           </button>
         );
       })()}

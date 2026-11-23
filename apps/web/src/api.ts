@@ -1285,7 +1285,7 @@ export const deleteComment = (commentId: string) => request<void>(`/social/comme
 // follow-request/followers lists in follows.ts, which stay locally-seen) ----
 export interface NotificationDto {
   id: string;
-  type: "like" | "comment" | "powerSplitWeekCompleted" | "bodybuildingWeekCompleted";
+  type: "like" | "comment" | "powerSplitWeekCompleted" | "bodybuildingWeekCompleted" | "bodybuildingSplitUpdated";
   actor: CommentAuthor;
   sessionId: string | null;
   activityLogId: string | null;
@@ -1449,7 +1449,16 @@ export interface AdminUserDetailDto {
   bodyMetricCount: number;
   invitesCreatedCount: number;
   invitedBy: { id: string; email: string; handle: string | null; name: string | null } | null;
-  recentSessions: Array<{ id: string; date: string; finishedAt: string | null; name: string | null; entryCount: number }>;
+  recentSessions: Array<{
+    id: string;
+    date: string;
+    finishedAt: string | null;
+    name: string | null;
+    entryCount: number;
+    // "Powerlifting Split", the Bodybuilding program's name, or null for a
+    // plain/freeform workout not tied to any structured split.
+    splitLabel: string | null;
+  }>;
   bodybuildingProgram: { id: string; name: string; createdAt: string } | null;
 }
 export const getAdminUser = (id: string) => request<AdminUserDetailDto>(`/admin/users/${id}`);

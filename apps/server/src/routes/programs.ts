@@ -404,6 +404,26 @@ programsRouter.put(
       await prisma.programDay.deleteMany({ where: { id: { in: removedIds } } });
     }
 
+    // Tells the lifter their coach just updated what's prescribed going
+    // forward — only when this is actually their currently-assigned split
+    // (editing an unassigned/old one shouldn't ping them about nothing) and
+    // the edit wasn't made by the lifter themselves (an admin can also own
+    // their own split, which goes through Owned.program above without
+    // needing this override path at all).
+    if (user.isAdmin && existing.userId !== user.id) {
+      const client = await prisma.user.findUnique({ where: { id: existing.userId }, select: { bodybuildingProgramId: true } });
+      if (client?.bodybuildingProgramId === existing.id) {
+        await prisma.notification.create({
+          data: {
+            recipientId: existing.userId,
+            actorId: user.id,
+            type: "bodybuildingSplitUpdated",
+            bodybuildingProgramId: existing.id,
+          },
+        });
+      }
+    }
+
     const full = await prisma.program.findUnique({
       where: { id: req.params.id },
       include: {
