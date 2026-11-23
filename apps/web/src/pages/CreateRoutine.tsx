@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Minus, Plus, ArrowsClockwise, CalendarBlank, CheckCircle, Circle, Clock, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, HeartStraight, Info, X } from "@phosphor-icons/react";
+import { Minus, Plus, ArrowsClockwise, CalendarBlank, Clock, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import {
   ActivityDto,
   createCustomProgram,
-  ExerciseHistoryRow,
   getActivities,
-  getAdminUserExerciseHistory,
   getAdminUserPrograms,
   getAdminUserRepMaxes,
   getAdminUserSessions,
@@ -20,7 +18,7 @@ import {
   setUserBodybuildingProgram,
   updateCustomProgram,
 } from "../api";
-import { BbLastWeekSummary, summarizeLastClosedBbWeek } from "../lib/bodybuildingWeeks";
+import { BbLastWeekSummary, getLastWeekSet, summarizeLastClosedBbWeek } from "../lib/bodybuildingWeeks";
 import { BackButton } from "../components/BackButton";
 import { useConfirm } from "../components/ConfirmDialog";
 import { ExercisePicker } from "../components/ExercisePicker";
@@ -30,7 +28,6 @@ import { SwipeToDelete } from "../components/SwipeToDelete";
 import { SetType, SetTypeSheet } from "../components/SetTypeSheet";
 import { getActivityIcon } from "../lib/activityIcons";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
-import { formatDateEU } from "../lib/dateFormat";
 import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { ClearButton } from "../components/ClearButton";
@@ -234,6 +231,7 @@ function RoutineSetRow({
   onDragPointerDown,
   rpe,
   isTimed,
+  highlight,
 }: {
   // Position among this exercise's non-warmup sets (1-based) — warmups
   // never occupy "set 1"; the first real working set is always "1"
@@ -253,6 +251,9 @@ function RoutineSetRow({
   // Hold-for-time move (Plank, etc.) — `targetReps` holds SECONDS instead of
   // a rep count, see lib/sets.ts's formatSeconds.
   isTimed?: boolean;
+  // Coaching flow only — how this exact set went the last closed week:
+  // "met" (green tint), "missed" (red tint), or undefined (no data, no tint).
+  highlight?: "met" | "missed";
 }) {
   const repsStep = isTimed ? 5 : 1;
   const isDumbbell = equipment?.toLowerCase() === "dumbbell";
@@ -292,7 +293,13 @@ function RoutineSetRow({
   return (
     <>
       <SwipeToDelete onDelete={() => deletable && onDelete()} compact>
-        <div className="grid items-center gap-1.5 p-1.5" style={{ gridTemplateColumns: "18px 28px minmax(0,1fr) minmax(0,1fr)" }}>
+        <div
+          className="grid items-center gap-1.5 p-1.5 rounded-xl"
+          style={{
+            gridTemplateColumns: "18px 28px minmax(0,1fr) minmax(0,1fr)",
+            background: highlight === "met" ? "color-mix(in oklab, var(--neon) 12%, transparent)" : highlight === "missed" ? "color-mix(in oklab, var(--danger) 12%, transparent)" : undefined,
+          }}
+        >
           <span
             onPointerDown={onDragPointerDown}
             aria-label="Drag to reorder set"
@@ -453,17 +460,12 @@ export default function CreateRoutine() {
   // coach can see roughly how hard a prescribed weight/reps will land based
   // on what the client has actually logged for that exercise before.
   const [clientRepMaxes, setClientRepMaxes] = useState<Map<string, number>>(new Map());
-  // Coaching flow only — each exercise's most recently logged session, so a
-  // coach editing numbers for "next week" can see what the client actually
-  // did last time without leaving this screen. Only the latest row is kept
-  // here (full week-by-week history is one tap away via "View in library").
-  const [clientLastResults, setClientLastResults] = useState<Map<string, ExerciseHistoryRow>>(new Map());
   // Coaching flow, editing an existing split only — the most recently
-  // *closed* week's per-day/per-exercise compliance, shown as a card at the
-  // top of this screen so adjustments to next week's numbers are based on
-  // what the client actually did, not a guess (see summarizeLastClosedBbWeek).
+  // *closed* week's set-by-set results, looked up per set row below (green
+  // highlight = hit target, red = didn't) so adjustments to next week's
+  // numbers are based on what the client actually did, not a guess (see
+  // summarizeLastClosedBbWeek/getLastWeekSet).
   const [lastWeekSummary, setLastWeekSummary] = useState<BbLastWeekSummary | null>(null);
-  const [lastWeekExpanded, setLastWeekExpanded] = useState(true);
   const addingExerciseDraftKey = `routine-adding-exercise:${editId ?? "new"}`;
   const restoredAddingExercise = loadDraft<{ dayIndex: number }>(addingExerciseDraftKey);
   // "Add exercises" now navigates to the same dedicated picker route the
@@ -640,21 +642,6 @@ export default function CreateRoutine() {
     getAdminUserRepMaxes(forUserId, exerciseIdsKey.split(","))
       .then((rows) => setClientRepMaxes(new Map(rows.filter((r) => r.oneRM != null).map((r) => [r.exerciseId, r.oneRM as number]))))
       .catch(() => {});
-  }, [forUserId, exerciseIdsKey]);
-
-  useEffect(() => {
-    if (!forUserId || !exerciseIdsKey) {
-      setClientLastResults(new Map());
-      return;
-    }
-    const ids = exerciseIdsKey.split(",");
-    Promise.all(
-      ids.map((id) =>
-        getAdminUserExerciseHistory(forUserId, id)
-          .then((rows): [string, ExerciseHistoryRow] | null => (rows.length ? [id, rows[rows.length - 1]] : null))
-          .catch(() => null)
-      )
-    ).then((pairs) => setClientLastResults(new Map(pairs.filter((p): p is [string, ExerciseHistoryRow] => p != null))));
   }, [forUserId, exerciseIdsKey]);
 
   useEffect(() => {
@@ -1278,71 +1265,6 @@ export default function CreateRoutine() {
         </button>
       )}
 
-      {forUserId && lastWeekSummary && (
-        <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
-          <button onClick={() => setLastWeekExpanded((v) => !v)} className="flex items-center gap-2.5 text-left">
-            <span
-              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-              style={{ background: "color-mix(in oklab, var(--neon) 18%, transparent)", color: "var(--neon)" }}
-            >
-              <HeartStraight size={16} weight="fill" />
-            </span>
-            <span className="flex-1">
-              <div className="text-sm font-semibold">Week {lastWeekSummary.weekNumber} progress</div>
-              <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                What {forUserName ?? "they"} actually did last week
-              </div>
-            </span>
-            <CaretDown size={14} weight="bold" color="var(--color-neutral-500)" style={{ transform: lastWeekExpanded ? "rotate(180deg)" : "none", transition: "transform .15s" }} />
-          </button>
-          {lastWeekExpanded && (
-            <div className="flex flex-col gap-2.5">
-              {lastWeekSummary.days.map((day) => (
-                <div key={day.dayId} className="rounded-2xl p-3 flex flex-col gap-1.5" style={{ background: "var(--color-neutral-900)" }}>
-                  <div className="flex items-center gap-2">
-                    {day.completed ? (
-                      <CheckCircle size={14} weight="fill" color="var(--neon)" />
-                    ) : (
-                      <Circle size={14} color="var(--color-neutral-600)" />
-                    )}
-                    <span className="text-xs font-semibold">{day.dayLabel}</span>
-                    {!day.completed && (
-                      <span className="text-[11px]" style={{ color: "var(--color-neutral-600)" }}>
-                        not logged
-                      </span>
-                    )}
-                  </div>
-                  {day.exercises.length > 0 && (
-                    <div className="flex flex-col gap-1 pl-[22px]">
-                      {day.exercises.map((ex) => (
-                        <div key={ex.exerciseId} className="flex items-center justify-between gap-2 text-xs">
-                          <span className="truncate" style={{ color: "var(--color-neutral-400)" }}>
-                            {ex.exerciseName}
-                            {ex.targetReps != null && (
-                              <span style={{ color: "var(--color-neutral-600)" }}>
-                                {" · target "}
-                                {ex.isTimed ? formatSeconds(ex.targetReps) : `${ex.targetReps} reps`}
-                                {ex.targetWeightKg != null ? ` × ${toDisplayWeight(ex.targetWeightKg, weightUnit)}${weightUnit}` : ""}
-                              </span>
-                            )}
-                          </span>
-                          <span
-                            className="shrink-0 font-semibold"
-                            style={{ color: ex.totalSets === 0 ? "var(--color-neutral-600)" : ex.metSets >= ex.totalSets ? "var(--neon)" : "var(--color-neutral-400)" }}
-                          >
-                            {ex.metSets}/{ex.totalSets} sets hit target
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       <div className="relative">
         <input
           placeholder="Split name (e.g. Upper/Lower Split)"
@@ -1620,9 +1542,9 @@ export default function CreateRoutine() {
                       )}
                     </div>
                     <div className="flex flex-col gap-1">
-                      {forUserId && clientLastResults.has(ex.exercise.id) && (
+                      {forUserId && lastWeekSummary && (
                         <div className="text-[11px] pl-1 -mb-0.5" style={{ color: "var(--color-neutral-500)" }}>
-                          Last logged {formatDateEU(clientLastResults.get(ex.exercise.id)!.date)} — shown under each set below
+                          Week {lastWeekSummary.weekNumber}: green = hit target, red = missed — shown under each set below
                         </div>
                       )}
                       {(setDragOrder?.exIndex === exIndex ? setDragOrder.order : ex.sets.map((_, i) => i)).map((setIndex) => {
@@ -1634,11 +1556,11 @@ export default function CreateRoutine() {
                         // occupy "set 1" regardless of how many precede this one.
                         const workingNumber = ex.sets.slice(0, setIndex + 1).filter((x) => !x.isWarmup).length;
                         // Lines up this set's row against the SAME working-set position
-                        // from the client's last logged session for this exercise, so a
-                        // coach can see what actually happened last time directly under
-                        // the field they're about to change — warmups have no tracked
-                        // history (computeExerciseHistory excludes them), so skip those.
-                        const lastResult = !s.isWarmup ? clientLastResults.get(ex.exercise.id)?.sets[workingNumber - 1] : undefined;
+                        // from the client's last closed week for this exercise, so a
+                        // coach can see what actually happened directly under the field
+                        // they're about to change — warmups have no target to compare
+                        // against, so skip those.
+                        const lastWeekSet = !s.isWarmup ? getLastWeekSet(lastWeekSummary, activeDayIndex + 1, ex.exercise.id, workingNumber - 1) : null;
                         return (
                           <div
                             key={setIndex}
@@ -1667,11 +1589,16 @@ export default function CreateRoutine() {
                               onDragPointerDown={(e) => handleSetDragPointerDown(exIndex, setIndex, e)}
                               rpe={rpe}
                               isTimed={ex.exercise.isTimed}
+                              highlight={lastWeekSet ? (lastWeekSet.loggedReps != null ? (lastWeekSet.met ? "met" : "missed") : undefined) : undefined}
                             />
-                            {lastResult && (
-                              <div className="text-[11px] pl-3 -mt-0.5 mb-0.5" style={{ color: "var(--color-neutral-500)" }}>
-                                Last week: {toDisplayWeight(lastResult.weight, weightUnit)}
-                                {weightUnit} × {lastResult.reps}
+                            {lastWeekSet?.targetReps != null && (
+                              <div className="text-[11px] pl-3 -mt-0.5 mb-0.5" style={{ color: lastWeekSet.loggedReps == null ? "var(--color-neutral-500)" : lastWeekSet.met ? "var(--neon)" : "var(--danger)" }}>
+                                Target: {ex.exercise.isTimed ? formatSeconds(lastWeekSet.targetReps) : `${lastWeekSet.targetReps} reps`}
+                                {lastWeekSet.targetWeightKg != null ? ` × ${toDisplayWeight(lastWeekSet.targetWeightKg, weightUnit)}${weightUnit}` : ""}
+                                {lastWeekSet.loggedReps != null &&
+                                  ` — logged ${ex.exercise.isTimed ? formatSeconds(lastWeekSet.loggedReps) : `${lastWeekSet.loggedReps} reps`}${
+                                    lastWeekSet.loggedWeightKg != null ? ` × ${toDisplayWeight(lastWeekSet.loggedWeightKg, weightUnit)}${weightUnit}` : ""
+                                  }`}
                               </div>
                             )}
                           </div>

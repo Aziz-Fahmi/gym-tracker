@@ -50,36 +50,41 @@ export function realCurrentBbWeek(assignment: BbWeekAssignment[], totalWeeks: nu
   return totalWeeks != null ? Math.min(last, totalWeeks) : last;
 }
 
-export interface BbLastWeekExerciseSummary {
-  exerciseId: string;
-  exerciseName: string;
-  isTimed: boolean;
-  metSets: number;
-  totalSets: number;
-  // What was actually prescribed for this exercise that week (first working
-  // set's target) — null when nothing was ever logged for it, so there's no
-  // snapshot and the live template would be misleading to show as "the" target.
+export interface BbLastWeekSetSummary {
   targetReps: number | null;
   targetWeightKg: number | null;
+  // null = this working-set position was never logged at all that week
+  // (day skipped, or the set's new since) — distinct from "logged but
+  // didn't hit the target", which still has a loggedReps value, just with
+  // met: false.
+  loggedReps: number | null;
+  loggedWeightKg: number | null;
+  met: boolean;
 }
 
-export interface BbLastWeekDaySummary {
-  dayId: string;
-  dayLabel: string;
-  completed: boolean;
-  exercises: BbLastWeekExerciseSummary[];
-}
+// Keyed by `${dayNumber}:${exerciseId}` — dayNumber, not the day's real id,
+// because the split editor's local draft state addresses days positionally
+// (CreateRoutine's DraftDay has no id at all; saving matches days back up
+// by dayNumber too, see programs.ts's PUT /:id/custom), so this has to use
+// the same addressing scheme to line up against it. Each entry is indexed by
+// working-set position (0-based, warmups excluded).
+export type BbLastWeekSetsByExercise = Map<string, BbLastWeekSetSummary[]>;
 
 export interface BbLastWeekSummary {
   weekNumber: number;
-  days: BbLastWeekDaySummary[];
+  setsByExercise: BbLastWeekSetsByExercise;
 }
 
-// For a coach pulling up the split editor right after a "week completed"
-// notification — what actually happened last week, so adjustments are based
-// on real numbers rather than guessing. Always the most recently *closed*
-// week (every day done), never the trailing in-progress one, since that
-// one's still being logged and isn't finished enough to judge.
+function bbSetKey(dayNumber: number, exerciseId: string): string {
+  return `${dayNumber}:${exerciseId}`;
+}
+
+// For a coach editing a client's split right after a "week completed"
+// notification — what actually happened last week, set by set, so each row
+// in the editor can show its own target + how it went instead of a separate
+// summary screen. Always the most recently *closed* week (every day done),
+// never the trailing in-progress one, since that one's still being logged
+// and isn't finished enough to judge.
 export function summarizeLastClosedBbWeek(program: ProgramDetail, sessions: SessionDto[]): BbLastWeekSummary | null {
   const days = program.weeks[0]?.days ?? [];
   if (days.length === 0) return null;
@@ -88,55 +93,49 @@ export function summarizeLastClosedBbWeek(program: ProgramDetail, sessions: Sess
   const last = closed[closed.length - 1];
   if (!last) return null;
 
-  return {
-    weekNumber: last.weekNumber,
-    days: days.map((day) => {
-      const session = last.sessionByDay.get(day.id);
-      const exercises: BbLastWeekExerciseSummary[] = (day.exerciseSlots ?? [])
-        .filter((slot) => slot.exercise)
-        .map((slot) => {
-          const plannedWorking = slot.sets.filter((s) => !s.isWarmup);
-          const entry = session?.entries.find((e) => e.exerciseId === slot.exercise!.id);
-          const loggedWorking = entry
-            ? entry.sets
-                .filter((s) => !s.isWarmup)
-                .slice()
-                .sort((a, b) => a.setNumber - b.setNumber)
-            : [];
-          // Prefer the actually-logged set count over the live template's —
-          // the template may have been edited (more/fewer sets added) since
-          // this week was logged, and "3/4 hit target" reading as missing a
-          // set that was never even prescribed at the time is misleading.
-          // Falls back to the template only when the exercise wasn't logged
-          // at all that week (day skipped, or exercise added since).
-          const refCount = loggedWorking.length > 0 ? loggedWorking.length : plannedWorking.length;
-          let metSets = 0;
-          let targetReps: number | null = null;
-          let targetWeightKg: number | null = null;
-          for (let i = 0; i < refCount; i++) {
-            const planned = plannedWorking[i];
-            const logged = loggedWorking[i];
-            const tReps = logged?.plannedReps ?? planned?.targetReps ?? null;
-            const tWeight = logged?.plannedWeight ?? planned?.fixedWeight ?? null;
-            if (i === 0) {
-              targetReps = tReps;
-              targetWeightKg = tWeight;
-            }
-            // >= on purpose: exceeding the assigned reps still counts as
-            // hitting the target, not just matching it exactly.
-            if (logged?.isDone && tReps != null && logged.reps >= tReps) metSets++;
-          }
-          return {
-            exerciseId: slot.exercise!.id,
-            exerciseName: slot.exercise!.name,
-            isTimed: slot.exercise!.isTimed,
-            metSets,
-            totalSets: refCount,
-            targetReps,
-            targetWeightKg,
-          };
+  const setsByExercise: BbLastWeekSetsByExercise = new Map();
+  for (const day of days) {
+    const session = last.sessionByDay.get(day.id);
+    for (const slot of day.exerciseSlots ?? []) {
+      if (!slot.exercise) continue;
+      const plannedWorking = slot.sets.filter((s) => !s.isWarmup);
+      const entry = session?.entries.find((e) => e.exerciseId === slot.exercise!.id);
+      const loggedWorking = entry
+        ? entry.sets
+            .filter((s) => !s.isWarmup)
+            .slice()
+            .sort((a, b) => a.setNumber - b.setNumber)
+        : [];
+      // Prefer the actually-logged set count over the live template's — the
+      // template may have been edited (more/fewer sets added) since this
+      // week was logged, and reading an unlogged phantom set as "missed" is
+      // misleading. Falls back to the template only when nothing was logged
+      // for this exercise at all that week.
+      const refCount = loggedWorking.length > 0 ? loggedWorking.length : plannedWorking.length;
+      const sets: BbLastWeekSetSummary[] = [];
+      for (let i = 0; i < refCount; i++) {
+        const planned = plannedWorking[i];
+        const logged = loggedWorking[i];
+        const targetReps = logged?.plannedReps ?? planned?.targetReps ?? null;
+        const targetWeightKg = logged?.plannedWeight ?? planned?.fixedWeight ?? null;
+        // >= on purpose: exceeding the assigned reps still counts as hitting
+        // the target, not just matching it exactly.
+        const met = !!logged?.isDone && targetReps != null && logged.reps >= targetReps;
+        sets.push({
+          targetReps,
+          targetWeightKg,
+          loggedReps: logged?.isDone ? logged.reps : null,
+          loggedWeightKg: logged?.isDone ? logged.weight : null,
+          met,
         });
-      return { dayId: day.id, dayLabel: day.label || `Day ${day.dayNumber}`, completed: !!session, exercises };
-    }),
-  };
+      }
+      setsByExercise.set(bbSetKey(day.dayNumber, slot.exercise.id), sets);
+    }
+  }
+
+  return { weekNumber: last.weekNumber, setsByExercise };
+}
+
+export function getLastWeekSet(summary: BbLastWeekSummary | null, dayNumber: number, exerciseId: string, workingIndex: number): BbLastWeekSetSummary | null {
+  return summary?.setsByExercise.get(bbSetKey(dayNumber, exerciseId))?.[workingIndex] ?? null;
 }
