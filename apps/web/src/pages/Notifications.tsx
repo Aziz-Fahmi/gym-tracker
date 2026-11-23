@@ -179,8 +179,17 @@ export default function Notifications() {
           {notifications.map((n) => {
             const who = n.actor.name || (n.actor.handle ? `@${n.actor.handle}` : "Someone");
             if (n.type === "powerSplitWeekCompleted" || n.type === "bodybuildingWeekCompleted") {
+              // Power Split's numbers (next week's %TM-derived weights) are
+              // edited right from its own hub — same place AdminPowerSplitSection's
+              // "Open in Powerlifting Hub" link goes. Bodybuilding has no
+              // per-week numbers of its own to edit there (every week shows
+              // the same template) — the actual place to change what's
+              // prescribed going forward is the split editor itself, the
+              // same "Edit" action AdminSplitsSection's own list uses.
               const coachPath =
-                n.type === "powerSplitWeekCompleted" ? `/workout/power-split?forUserId=${n.actor.id}` : `/workout/bodybuilding/weeks?forUserId=${n.actor.id}`;
+                n.type === "powerSplitWeekCompleted"
+                  ? `/workout/power-split?forUserId=${n.actor.id}`
+                  : `/routines/${n.bodybuildingProgramId}/edit?forUserId=${n.actor.id}`;
               const splitLabel = n.type === "powerSplitWeekCompleted" ? "Powerlifting Split" : "Bodybuilding Split";
               return (
                 <SwipeToDelete
