@@ -5,7 +5,7 @@ import { BackButton } from "../components/BackButton";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
 import { SessionDto } from "../api";
-import { assignBodybuildingWeeks, realCurrentBbWeek } from "../lib/bodybuildingWeeks";
+import { applyBodybuildingDeloadWeight, assignBodybuildingWeeks, isBodybuildingDeloadWeek, realCurrentBbWeek } from "../lib/bodybuildingWeeks";
 import { startBodybuildingDayWorkout } from "../lib/bodybuildingStart";
 import { formatSeconds } from "../lib/sets";
 import { getActivityIcon } from "../lib/activityIcons";
@@ -48,13 +48,14 @@ export default function BodybuildingWeekPage() {
   // a fixed-length block (blockWeeks set) can't be jumped ahead of.
   const realCurrentWeek = realCurrentBbWeek(assignment, totalWeeks);
   const isFutureWeek = totalWeeks != null && weekNumber > realCurrentWeek;
+  const isDeload = isBodybuildingDeloadWeek(weekNumber, totalWeeks);
 
   async function handleStart() {
     if (!program || !activeDay) return;
     setStarting(true);
     setError(null);
     try {
-      const session = await startBodybuildingDayWorkout(program, activeDay);
+      const session = await startBodybuildingDayWorkout(program, activeDay, isDeload);
       navigate(`/session/${session.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -74,8 +75,13 @@ export default function BodybuildingWeekPage() {
           <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
             Bodybuilding
           </span>
-          <span className="text-xl font-semibold truncate" style={{ fontFamily: "var(--font-display)" }}>
+          <span className="text-xl font-semibold truncate flex items-center gap-2" style={{ fontFamily: "var(--font-display)" }}>
             {program?.blockWeeks != null ? `Week ${weekNumber}` : program?.name ?? "Plan"}
+            {isDeload && (
+              <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full" style={{ background: "color-mix(in oklab, var(--color-accent) 20%, transparent)", color: "var(--color-accent)" }}>
+                Deload
+              </span>
+            )}
           </span>
         </div>
       </div>
@@ -181,7 +187,7 @@ export default function BodybuildingWeekPage() {
                             if (!set.isWarmup) workingNumber++;
                             const logged = !set.isWarmup ? loggedWorking[workingNumber - 1] : undefined;
                             const targetReps = logged?.plannedReps ?? set.targetReps;
-                            const targetWeight = logged?.plannedWeight ?? set.fixedWeight;
+                            const targetWeight = logged?.plannedWeight ?? applyBodybuildingDeloadWeight(set.fixedWeight, isDeload);
                             return (
                               <div
                                 key={set.id}

@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { CalendarCheck, CaretRight, CheckCircle, HeartStraight } from "@phosphor-icons/react";
+import { CalendarCheck, CaretRight, CheckCircle, HeartStraight, Moon } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
-import { assignBodybuildingWeeks } from "../lib/bodybuildingWeeks";
+import { assignBodybuildingWeeks, isBodybuildingDeloadWeek } from "../lib/bodybuildingWeeks";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
 
@@ -103,6 +103,7 @@ export default function BodybuildingWeeksPage() {
                   weekNumber={w}
                   totalDays={days.length}
                   done={doneCountForWeek(w)}
+                  isDeload={isBodybuildingDeloadWeek(w, totalWeeks)}
                   onClick={() => navigate(`/workout/bodybuilding/week/${w}${qs}`, navState)}
                 />
               ))}
@@ -114,9 +115,23 @@ export default function BodybuildingWeeksPage() {
   );
 }
 
-function WeekRow({ weekNumber, totalDays, done, onClick }: { weekNumber: number; totalDays: number; done: number; onClick: () => void }) {
+function WeekRow({
+  weekNumber,
+  totalDays,
+  done,
+  isDeload,
+  onClick,
+}: {
+  weekNumber: number;
+  totalDays: number;
+  done: number;
+  isDeload: boolean;
+  onClick: () => void;
+}) {
   const complete = totalDays > 0 && done === totalDays;
-  const tint = "var(--neon)";
+  // Same blue tint Power Split's deload row uses, to read as "a different
+  // kind of week" at a glance rather than just another neon progress card.
+  const tint = isDeload ? "#5b9bf7" : "var(--neon)";
   return (
     <button
       onClick={onClick}
@@ -125,15 +140,15 @@ function WeekRow({ weekNumber, totalDays, done, onClick }: { weekNumber: number;
     >
       <div className="flex items-center gap-3">
         <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: `color-mix(in oklab, ${tint} 20%, transparent)`, color: tint }}>
-          <CalendarCheck size={16} weight="bold" />
+          {isDeload ? <Moon size={16} weight="fill" /> : <CalendarCheck size={16} weight="bold" />}
         </span>
         <span className="flex-1 flex flex-col gap-0.5 min-w-0">
-          <span className="text-sm font-semibold">Week {weekNumber}</span>
+          <span className="text-sm font-semibold">{isDeload ? "Deload week" : `Week ${weekNumber}`}</span>
           <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
             {totalDays === 0 ? "No days yet" : complete ? `All ${totalDays} days done` : `${done}/${totalDays} days done`}
           </span>
         </span>
-        {complete && <CheckCircle size={16} weight="fill" color="var(--neon)" />}
+        {complete && <CheckCircle size={16} weight="fill" color={tint} />}
         <CaretRight size={14} color="var(--color-neutral-600)" />
       </div>
       {totalDays > 0 && (

@@ -4,7 +4,7 @@ import { Barbell, FileText } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { ProgramDetail, SessionDto } from "../api";
-import { assignBodybuildingWeeks } from "../lib/bodybuildingWeeks";
+import { applyBodybuildingDeloadWeight, assignBodybuildingWeeks, isBodybuildingDeloadWeek } from "../lib/bodybuildingWeeks";
 import { formatSeconds } from "../lib/sets";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
@@ -33,6 +33,7 @@ export default function BodybuildingSheetPage() {
     [program, sessions, days]
   );
   const sessionByDay = assignment.find((w) => w.weekNumber === weekNumber)?.sessionByDay ?? new Map<string, SessionDto>();
+  const isDeload = isBodybuildingDeloadWeek(weekNumber, program?.blockWeeks ?? null);
 
   return (
     <div
@@ -46,8 +47,13 @@ export default function BodybuildingSheetPage() {
           <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
             Bodybuilding
           </span>
-          <span className="text-xl font-semibold truncate" style={{ fontFamily: "var(--font-display)" }}>
+          <span className="text-xl font-semibold truncate flex items-center gap-2" style={{ fontFamily: "var(--font-display)" }}>
             {program?.blockWeeks != null ? `Week ${weekNumber}` : program?.name ?? "Plan"}
+            {isDeload && (
+              <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full" style={{ background: "color-mix(in oklab, var(--color-accent) 20%, transparent)", color: "var(--color-accent)" }}>
+                Deload
+              </span>
+            )}
           </span>
         </div>
       </div>
@@ -92,7 +98,7 @@ export default function BodybuildingSheetPage() {
           {days.map((day) => {
             const daySession = sessionByDay.get(day.id);
             return (
-              <DayTable key={day.id} label={day.label || `Day ${day.dayNumber}`} slots={day.exerciseSlots ?? []} weightUnit={weightUnit} daySession={daySession} />
+              <DayTable key={day.id} label={day.label || `Day ${day.dayNumber}`} slots={day.exerciseSlots ?? []} weightUnit={weightUnit} daySession={daySession} isDeload={isDeload} />
             );
           })}
         </div>
@@ -106,6 +112,7 @@ function DayTable({
   slots,
   weightUnit,
   daySession,
+  isDeload,
 }: {
   label: string;
   slots: DaySlots;
@@ -115,6 +122,7 @@ function DayTable({
   // should keep showing what was actually prescribed then, not whatever the
   // template says now.
   daySession?: SessionDto;
+  isDeload: boolean;
 }) {
   return (
     <div className="rounded-2xl overflow-hidden" style={{ background: "var(--color-surface)" }}>
@@ -145,7 +153,7 @@ function DayTable({
               if (!set.isWarmup) workingNumber++;
               const logged = !set.isWarmup ? loggedWorking[workingNumber - 1] : undefined;
               const targetReps = logged?.plannedReps ?? set.targetReps;
-              const targetWeight = logged?.plannedWeight ?? set.fixedWeight;
+              const targetWeight = logged?.plannedWeight ?? applyBodybuildingDeloadWeight(set.fixedWeight, isDeload);
               return (
                 <tr key={set.id} style={{ borderTop: "1px solid var(--color-neutral-800)" }}>
                   {i === 0 ? (

@@ -50,6 +50,26 @@ export function realCurrentBbWeek(assignment: BbWeekAssignment[], totalWeeks: nu
   return totalWeeks != null ? Math.min(last, totalWeeks) : last;
 }
 
+// A Bodybuilding block has no %TM to derive a lighter week from the way
+// Power Split does (its deload is auto-computed off the training max at
+// ~60%) — every week repeats the exact same literal reps/weight template.
+// Same idea, same ~60% figure, applied as a flat multiplier on top of
+// whatever weight is prescribed instead: the *last* week of a fixed-length
+// block is always a deload, auto-lightened, reps/sets unchanged.
+export const BODYBUILDING_DELOAD_MULTIPLIER = 0.6;
+
+export function isBodybuildingDeloadWeek(weekNumber: number, blockWeeks: number | null): boolean {
+  return blockWeeks != null && blockWeeks > 1 && weekNumber === blockWeeks;
+}
+
+// Rounds to the nearest 0.5kg — the prescribed weight is still a literal
+// number the lifter loads on a bar/machine, so it shouldn't come out as an
+// awkward fraction.
+export function applyBodybuildingDeloadWeight(weightKg: number | null, isDeload: boolean): number | null {
+  if (weightKg == null || !isDeload) return weightKg;
+  return Math.round(weightKg * BODYBUILDING_DELOAD_MULTIPLIER * 2) / 2;
+}
+
 export interface BbLastWeekSetSummary {
   targetReps: number | null;
   targetWeightKg: number | null;

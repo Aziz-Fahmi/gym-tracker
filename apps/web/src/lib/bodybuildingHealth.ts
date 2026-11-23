@@ -1,5 +1,5 @@
 import { ProgramDetail, SessionDto } from "../api";
-import { assignBodybuildingWeeks } from "./bodybuildingWeeks";
+import { applyBodybuildingDeloadWeight, assignBodybuildingWeeks, isBodybuildingDeloadWeek } from "./bodybuildingWeeks";
 
 export type BbHealthStatus = "green" | "yellow" | "red" | "unknown";
 
@@ -131,7 +131,7 @@ export function computeBodybuildingHealth(program: ProgramDetail, sessions: Sess
           // haven't been logged yet, or sets logged before this snapshot
           // existed.
           const plannedReps = logged?.plannedReps ?? plannedSet.targetReps ?? 0;
-          const plannedWeightKg = logged?.plannedWeight ?? plannedSet.fixedWeight;
+          const plannedWeightKg = logged?.plannedWeight ?? applyBodybuildingDeloadWeight(plannedSet.fixedWeight, isBodybuildingDeloadWeek(weekNumber, program.blockWeeks));
           sets.push({
             weekNumber,
             dayLabel: ref.dayLabel,
