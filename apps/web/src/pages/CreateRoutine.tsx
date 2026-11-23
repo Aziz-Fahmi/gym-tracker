@@ -296,7 +296,7 @@ function RoutineSetRow({
         <div
           className="grid items-center gap-1.5 p-1.5 rounded-xl"
           style={{
-            gridTemplateColumns: "18px 28px minmax(0,1fr) minmax(0,1fr)",
+            gridTemplateColumns: "18px 24px minmax(0,1fr) minmax(0,1fr)",
             background: highlight === "met" ? "color-mix(in oklab, var(--neon) 12%, transparent)" : highlight === "missed" ? "color-mix(in oklab, var(--danger) 12%, transparent)" : undefined,
           }}
         >
@@ -374,7 +374,7 @@ function RoutineSetRow({
 
         </div>
         {rpe != null && (
-          <div className="grid gap-1.5 px-1.5 -mt-1 pb-1" style={{ gridTemplateColumns: "18px 28px minmax(0,1fr) minmax(0,1fr)" }}>
+          <div className="grid gap-1.5 px-1.5 -mt-1 pb-1" style={{ gridTemplateColumns: "18px 24px minmax(0,1fr) minmax(0,1fr)" }}>
             <span />
             <span />
             <span

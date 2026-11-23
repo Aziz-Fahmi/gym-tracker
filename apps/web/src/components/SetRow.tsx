@@ -128,13 +128,18 @@ export function SetRow({
   }
 
   const handleCol = onDragPointerDown ? "20px " : "";
+  // Was 32px — wider than the "W"/"D"/two-digit-number label it holds ever
+  // needs, and on a %TM+RPE row (5 columns instead of 3) that few extra px
+  // was coming straight out of the already-tightest column (reps), which
+  // read as visibly crushed next to weight. Narrowed so the freed space
+  // flows to the fr-based columns instead, per COL_FR's ratios.
   const row = (
     <div
       className="grid items-center gap-1 p-1.5 rounded-2xl transition-colors duration-300"
       style={{
         gridTemplateColumns: planned
-          ? `${handleCol}32px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) minmax(0,${COL_FR.tm}fr) minmax(0,${COL_FR.rpe}fr) 44px`
-          : `${handleCol}32px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) 44px`,
+          ? `${handleCol}26px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) minmax(0,${COL_FR.tm}fr) minmax(0,${COL_FR.rpe}fr) 44px`
+          : `${handleCol}26px minmax(0,${COL_FR.weight}fr) minmax(0,${COL_FR.reps}fr) 44px`,
         background: set.isDone ? "color-mix(in srgb, var(--neon) 10%, transparent)" : "transparent",
       }}
     >

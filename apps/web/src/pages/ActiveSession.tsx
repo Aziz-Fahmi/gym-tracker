@@ -4494,7 +4494,7 @@ export default function ActiveSession() {
                   style={
                     plannedMainLiftSets
                       ? {
-                          gridTemplateColumns: `32px minmax(0,${SET_ROW_COL_FR.weight}fr) minmax(0,${SET_ROW_COL_FR.reps}fr) minmax(0,${SET_ROW_COL_FR.tm}fr) minmax(0,${SET_ROW_COL_FR.rpe}fr) 44px`,
+                          gridTemplateColumns: `26px minmax(0,${SET_ROW_COL_FR.weight}fr) minmax(0,${SET_ROW_COL_FR.reps}fr) minmax(0,${SET_ROW_COL_FR.tm}fr) minmax(0,${SET_ROW_COL_FR.rpe}fr) 44px`,
                         }
                       : undefined
                   }
