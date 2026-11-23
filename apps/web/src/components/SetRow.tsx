@@ -195,23 +195,27 @@ export function SetRow({
         />
       )}
 
-      <div className="grid h-12 rounded-xl" style={{ gridTemplateColumns: `${readOnly ? "" : "20px "}1fr${readOnly ? "" : " 20px"}`, background: "var(--color-neutral-900)" }}>
+      <div className="relative h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
         {!readOnly && (
-          <button onClick={() => stepWeight(-1)} aria-label="Less weight" className="h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+          <button onClick={() => stepWeight(-1)} aria-label="Less weight" className="absolute left-0 top-0 bottom-0 w-5 flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
             <Minus size={12} />
           </button>
         )}
+        {/* Absolutely positioned with explicit left/right insets (not a
+            flex/grid-stretched middle item) — this exact value box kept
+            rendering off-center despite both a flex-1 and a 1fr-grid version
+            checking out correct on paper, so this sidesteps however the
+            browser was actually resolving that width instead of trying to
+            find a third way to express the same thing. */}
         <button
           type="button"
           disabled={readOnly}
           onClick={() => setWheelField("weight")}
           aria-label="Set weight"
-          className="min-w-0 flex flex-col items-center justify-center"
+          className="absolute top-0 bottom-0 flex flex-col items-center justify-center"
+          style={{ left: readOnly ? 0 : 20, right: readOnly ? 0 : 20 }}
         >
-          <span
-            className="w-full min-w-0 text-[16px] font-semibold"
-            style={{ display: "block", textAlign: "center", fontFamily: "var(--font-display)", color: "var(--color-text)" }}
-          >
+          <span className="text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
             {kg}
           </span>
           <span className="text-[9px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-600)" }}>
@@ -219,15 +223,15 @@ export function SetRow({
           </span>
         </button>
         {!readOnly && (
-          <button onClick={() => stepWeight(1)} aria-label="More weight" className="h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+          <button onClick={() => stepWeight(1)} aria-label="More weight" className="absolute right-0 top-0 bottom-0 w-5 flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
             <Plus size={12} />
           </button>
         )}
       </div>
 
-      <div className="grid h-12 rounded-xl" style={{ gridTemplateColumns: `${readOnly ? "" : "20px "}1fr${readOnly ? "" : " 20px"}`, background: "var(--color-neutral-900)" }}>
+      <div className="relative h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
         {!readOnly && (
-          <button onClick={() => commitReps(Math.max(0, Number(reps) - 1))} aria-label="Fewer reps" className="h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+          <button onClick={() => commitReps(Math.max(0, Number(reps) - 1))} aria-label="Fewer reps" className="absolute left-0 top-0 bottom-0 w-5 flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
             <Minus size={12} />
           </button>
         )}
@@ -236,12 +240,10 @@ export function SetRow({
           disabled={readOnly}
           onClick={() => setWheelField("reps")}
           aria-label="Set reps"
-          className="min-w-0 flex flex-col items-center justify-center"
+          className="absolute top-0 bottom-0 flex flex-col items-center justify-center"
+          style={{ left: readOnly ? 0 : 20, right: readOnly ? 0 : 20 }}
         >
-          <span
-            className="w-full min-w-0 text-[16px] font-semibold"
-            style={{ display: "block", textAlign: "center", fontFamily: "var(--font-display)", color: "var(--color-text)" }}
-          >
+          <span className="text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
             {reps}
           </span>
           <span className="text-[9px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-600)" }}>
@@ -249,7 +251,7 @@ export function SetRow({
           </span>
         </button>
         {!readOnly && (
-          <button onClick={() => commitReps(Number(reps) + 1)} aria-label="More reps" className="h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
+          <button onClick={() => commitReps(Number(reps) + 1)} aria-label="More reps" className="absolute right-0 top-0 bottom-0 w-5 flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
             <Plus size={12} />
           </button>
         )}
