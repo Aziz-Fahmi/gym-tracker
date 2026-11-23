@@ -54,6 +54,34 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // ErrorBoundary.tsx already shows a caught error's message directly
+      // on-screen instead of just the console, because there's no remote
+      // devtools access to these phones — but it can only catch errors
+      // *inside* React's render tree. A crash before React ever mounts (a
+      // syntax error, a chunk failing to load, an exception at module-eval
+      // time) leaves #root empty with nothing to catch it, which is the
+      // literal black-screen-with-nothing case. Same fix, earlier window.
+      (function () {
+        function show(label, detail) {
+          var root = document.getElementById("root");
+          if (!root || root.firstChild) return; // React already mounted something — don't stomp on it
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;background:#0a0a0a;color:#fff;font-family:sans-serif;">' +
+            '<div style="font-size:16px;font-weight:600;">App failed to load</div>' +
+            '<div style="font-size:12px;color:#999;max-width:320px;word-break:break-word;">' + label + '</div>' +
+            '<pre style="font-size:11px;color:#777;max-width:320px;white-space:pre-wrap;word-break:break-word;text-align:left;">' + detail + '</pre>' +
+            '</div>';
+        }
+        window.addEventListener("error", function (e) {
+          show(e.message || "Script error", (e.filename || "") + ":" + (e.lineno || "") + "\n" + ((e.error && e.error.stack) || ""));
+        });
+        window.addEventListener("unhandledrejection", function (e) {
+          var reason = e.reason;
+          show("Unhandled promise rejection", (reason && (reason.stack || reason.message)) || String(reason));
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
