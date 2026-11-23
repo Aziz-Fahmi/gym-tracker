@@ -1285,15 +1285,18 @@ export const deleteComment = (commentId: string) => request<void>(`/social/comme
 // follow-request/followers lists in follows.ts, which stay locally-seen) ----
 export interface NotificationDto {
   id: string;
-  type: "like" | "comment" | "powerSplitWeekCompleted";
+  type: "like" | "comment" | "powerSplitWeekCompleted" | "bodybuildingWeekCompleted";
   actor: CommentAuthor;
   sessionId: string | null;
   activityLogId: string | null;
   commentText: string | null;
-  // "powerSplitWeekCompleted" only — which week the actor just finished, so
-  // the "Update their next week" button can deep-link into coach mode.
+  // "powerSplitWeekCompleted"/"bodybuildingWeekCompleted" only — which week
+  // the actor just finished, so the "Update their next week" button can
+  // deep-link into coach mode. powerSplitWeekNumber doubles as the week
+  // number for both notification types.
   powerSplitBlockId: string | null;
   powerSplitWeekNumber: number | null;
+  bodybuildingProgramId: string | null;
   read: boolean;
   createdAt: string;
 }

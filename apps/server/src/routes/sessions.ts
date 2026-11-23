@@ -47,6 +47,59 @@ async function notifyAdminsOfWeekCompletion(userId: string, session: { id: strin
   });
 }
 
+// Same idea for a coached Bodybuilding split, whose sessions link to their
+// week structurally (programId/programDayId) rather than by name. Weeks are
+// completion-driven (see apps/web/src/lib/bodybuildingWeeks.ts's
+// assignBodybuildingWeeks, which this mirrors) — a week only closes once
+// every one of its days has been completed, never on a calendar cutoff.
+async function notifyAdminsOfBodybuildingWeekCompletion(
+  userId: string,
+  session: { id: string; programId: string | null; programDayId: string | null }
+) {
+  if (!session.programId || !session.programDayId) return;
+  const program = await prisma.program.findUnique({
+    where: { id: session.programId },
+    select: { id: true, blockWeeks: true, weeks: { select: { days: { select: { id: true } } } } },
+  });
+  if (!program || program.blockWeeks == null) return;
+  const dayIds = program.weeks[0]?.days.map((d) => d.id) ?? [];
+  if (dayIds.length === 0 || !dayIds.includes(session.programDayId)) return;
+
+  const completed = await prisma.workoutSession.findMany({
+    where: { userId, programId: program.id, programDayId: { in: dayIds }, status: "completed" },
+    select: { id: true, programDayId: true },
+    orderBy: { date: "asc" },
+  });
+
+  let weekNumber = 1;
+  let current = new Set<string>();
+  let closedWeekNumber: number | null = null;
+  for (const s of completed) {
+    if (!s.programDayId || current.has(s.programDayId)) continue;
+    current.add(s.programDayId);
+    if (current.size >= dayIds.length) {
+      if (s.id === session.id) closedWeekNumber = weekNumber;
+      weekNumber += 1;
+      current = new Set();
+    }
+  }
+  if (closedWeekNumber == null) return;
+
+  const admins = await prisma.user.findMany({ where: { isAdmin: true, id: { not: userId } }, select: { id: true } });
+  if (admins.length === 0) return;
+
+  await prisma.notification.createMany({
+    data: admins.map((admin) => ({
+      recipientId: admin.id,
+      actorId: userId,
+      type: "bodybuildingWeekCompleted",
+      sessionId: session.id,
+      bodybuildingProgramId: program.id,
+      powerSplitWeekNumber: closedWeekNumber,
+    })),
+  });
+}
+
 export const sessionsRouter = Router();
 
 // Which rep-max PRs (a subset of [1, 3, 5]) a just-completed set earns,
@@ -434,6 +487,7 @@ sessionsRouter.patch(
       xpGain = buildXpGainResult(xpAtStart, xpAfterAll, breakdown);
 
       await notifyAdminsOfWeekCompletion(user.id, session);
+      await notifyAdminsOfBodybuildingWeekCompletion(user.id, session);
     }
 
     const [withLabel] = await attachProgramDayLabels([session]);

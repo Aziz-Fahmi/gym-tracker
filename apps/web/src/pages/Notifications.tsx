@@ -178,8 +178,10 @@ export default function Notifications() {
           </div>
           {notifications.map((n) => {
             const who = n.actor.name || (n.actor.handle ? `@${n.actor.handle}` : "Someone");
-            if (n.type === "powerSplitWeekCompleted") {
-              const coachPath = `/workout/power-split?forUserId=${n.actor.id}`;
+            if (n.type === "powerSplitWeekCompleted" || n.type === "bodybuildingWeekCompleted") {
+              const coachPath =
+                n.type === "powerSplitWeekCompleted" ? `/workout/power-split?forUserId=${n.actor.id}` : `/workout/bodybuilding/weeks?forUserId=${n.actor.id}`;
+              const splitLabel = n.type === "powerSplitWeekCompleted" ? "Powerlifting Split" : "Bodybuilding Split";
               return (
                 <SwipeToDelete
                   key={n.id}
@@ -198,7 +200,7 @@ export default function Notifications() {
                     </span>
                     <div className="flex-1 min-w-0">
                       <div className="text-[15px] leading-snug">
-                        <span className="font-medium">{who}</span> completed Week {n.powerSplitWeekNumber} of their Powerlifting Split
+                        <span className="font-medium">{who}</span> completed Week {n.powerSplitWeekNumber} of their {splitLabel}
                       </div>
                       <div className="text-xs flex items-center gap-1 mt-0.5 font-semibold" style={{ color: "var(--color-accent)" }}>
                         Update their next week <CaretRight size={11} weight="bold" />

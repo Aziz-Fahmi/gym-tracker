@@ -616,7 +616,10 @@ model Notification {
   // straight into coach mode (/workout/power-split?forUserId=<actorId>)
   // without having to look the lifter up again.
   powerSplitBlockId  String?
+  // Shared between "powerSplitWeekCompleted" and "bodybuildingWeekCompleted"
+  // notifications — which week just closed, regardless of track.
   powerSplitWeekNumber Int?
+  bodybuildingProgramId String?
   read          Boolean         @default(false)
   createdAt     DateTime        @default(now())
 
