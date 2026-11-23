@@ -20,6 +20,7 @@
 // Run manually with: npm run control-server (from the project root)
 
 const http = require("http");
+const https = require("https");
 const fs = require("fs");
 const net = require("net");
 const { exec, spawn } = require("child_process");
@@ -29,6 +30,16 @@ const devInstance = require("./dev-instance");
 const PORT = 4999;
 const PROD_APP_URL = "https://bratan.taila30b39.ts.net:5173/";
 const DEV_APP_URL = "https://bratan.taila30b39.ts.net:5174/"; // same host, dev's own port — vite preview binds 0.0.0.0 same as prod (vite.config.ts), reachable the same way over Tailscale
+// Second public entrance to the SAME prod instance (port 5173) — not a third
+// environment. Added after Tailscale Funnel's relay had a multi-hour fault on
+// 2 of its 3 edge nodes, leaving the app unreachable for non-Tailscale
+// visitors (bok, etc.) with no way to tell from this dashboard. Runs via
+// launcher/start-cloudflared-hidden.vbs, the same hidden-Startup pattern as
+// this control server itself — explicitly NOT the cloudflared Windows
+// service, which kept silently resetting its own config.yml to an empty stub
+// on every service start and is unsafe to rely on here.
+const CLOUDFLARE_APP_URL = "https://app.af-gymtracker.fyi/";
+const CLOUDFLARE_VBS = path.join(__dirname, "start-cloudflared-hidden.vbs");
 const ROOT = path.join(__dirname, ".."); // this file lives in launcher/, project root is one level up
 const DEPLOY_STATE_PATH = path.join(__dirname, ".deploy-state.json");
 const DEV_BUILD_STATE_PATH = path.join(__dirname, ".dev-build-state.json");
@@ -317,8 +328,58 @@ function spawnDetached(command, args) {
   child.unref();
 }
 
+// Real reachability, not just "is the process alive" — a stuck/half-dead
+// cloudflared process (see tonight's incident, where the Windows service
+// kept running but the tunnel itself wasn't registering) would still show
+// as "running" to tasklist. Hits the actual public health endpoint, same
+// as a real outside visitor would, with a short timeout since this is
+// polled every ~4s by the dashboard.
+function checkCloudflareTunnel() {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const req = https.get(CLOUDFLARE_APP_URL + "api/health", { timeout: 4000 }, (res) => {
+      res.resume(); // drain so the socket can close
+      resolve({ up: res.statusCode === 200, latencyMs: Date.now() - start });
+    });
+    req.on("timeout", () => {
+      req.destroy();
+      resolve({ up: false, latencyMs: null });
+    });
+    req.on("error", () => resolve({ up: false, latencyMs: null }));
+  });
+}
+
+function isCloudflaredProcessRunning() {
+  return new Promise((resolve) => {
+    exec('tasklist /FI "IMAGENAME eq cloudflared.exe"', (err, stdout) => {
+      resolve(!!stdout && stdout.toLowerCase().includes("cloudflared.exe"));
+    });
+  });
+}
+
+// Idempotent, same pattern as startTailscale() above — safe to call from
+// anywhere (including automatically) without risking a pile of duplicate
+// connector processes.
+async function startCloudflareTunnel() {
+  if (await isCloudflaredProcessRunning()) return;
+  spawnDetached("wscript.exe", [CLOUDFLARE_VBS]);
+}
+
+function stopCloudflareTunnel() {
+  return new Promise((resolve) => {
+    exec(`taskkill /IM cloudflared.exe /F`, () => resolve());
+  });
+}
+
+async function restartCloudflareTunnel() {
+  await stopCloudflareTunnel();
+  await new Promise((r) => setTimeout(r, 1000));
+  startCloudflareTunnel();
+}
+
 function startServers() {
   startTailscale();
+  startCloudflareTunnel();
   // Production build + start/preview, not the dev servers — the dev server
   // transforms every file on the fly and has zero minification, which is the
   // actual cause of everyday sluggishness (not "browser vs. app"). This
@@ -334,6 +395,7 @@ function startServers() {
 // for a multi-second build with the app offline.
 function startServersNoBuild() {
   startTailscale();
+  startCloudflareTunnel();
   spawnDetached("npm.cmd", ["run", "start:server"]);
   spawnDetached("npm.cmd", ["run", "start:web"]);
 }
@@ -608,7 +670,8 @@ function dashboardPage() {
             '<button class="restart" onclick="act(\\'' + key + '\\',\\'restart\\')">' + (key === "prod" ? "Deploy" : "Rebuild") + '</button>' +
             '<button class="stop" onclick="act(\\'' + key + '\\',\\'stop\\')">Stop</button>' +
           '</div>' +
-          '<a class="link applink" href="' + data.appUrl + '" target="_blank">Open ' + label.toLowerCase() + ' app →</a><br/>' +
+          '<a class="link applink" href="' + data.appUrl + '" target="_blank">Open ' + label.toLowerCase() + ' app (Tailscale) →</a><br/>' +
+          (data.tunnelAppUrl ? '<a class="link applink" href="' + data.tunnelAppUrl + '" target="_blank">Open ' + label.toLowerCase() + ' app (public link) →</a><br/>' : "") +
           '<button class="toggle" onclick="toggleLog(\\'' + key + '\\')">' + (logOpen ? "Hide" : "Show") + ' build output</button>' +
           '<pre class="' + (logOpen ? "show" : "") + '">' + escapeHtml(logText) + '</pre>' +
         '</div>';
@@ -618,12 +681,37 @@ function dashboardPage() {
       return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     }
 
+    // The public entrance bok and other non-Tailscale users actually hit —
+    // separate from the Production card above because it's a different
+    // failure mode: the prod app itself can be perfectly healthy while this
+    // is down (exactly what happened the night this was added — Tailscale
+    // Funnel's relay silently broke for outside visitors with nothing on
+    // this dashboard to show it).
+    function tunnelCard(data) {
+      const up = data.reachable;
+      const dotClass = up ? "up" : data.processUp ? "" : "down";
+      const statusText = up ? "Reachable" : data.processUp ? "Process running, but not reachable — check it" : "Not running";
+      return '' +
+        '<div class="card">' +
+          '<div class="card-head"><span class="dot ' + dotClass + '"></span><span class="title">Public Tunnel</span></div>' +
+          '<div class="sub">cloudflared process: ' + (data.processUp ? "up" : "down") + '</div>' +
+          '<div class="sub">Status: ' + statusText + (data.latencyMs != null ? ' (' + fmtMs(data.latencyMs) + ')' : '') + '</div>' +
+          '<div class="row">' +
+            '<button onclick="act(\\'tunnel\\',\\'start\\')">Start</button>' +
+            '<button class="restart" onclick="act(\\'tunnel\\',\\'restart\\')">Restart</button>' +
+            '<button class="stop" onclick="act(\\'tunnel\\',\\'stop\\')">Stop</button>' +
+          '</div>' +
+          '<a class="link applink" href="' + data.appUrl + '" target="_blank">Open public link →</a>' +
+        '</div>';
+    }
+
     async function refresh() {
       try {
         const res = await fetch("/api/status");
         const data = await res.json();
         const el = document.getElementById("app");
         el.innerHTML =
+          tunnelCard(data.tunnel) +
           instanceCard("prod", "Production", data.prod, data.currentCommit) +
           instanceCard("dev", "Dev", data.dev, data.currentCommit) +
           '<p class="footer-sub">Current working-tree commit: ' + (data.currentCommit ? data.currentCommit.hash + ' — ' + escapeHtml(data.currentCommit.message) : "unknown") + '</p>';
@@ -668,13 +756,15 @@ const server = http.createServer(async (req, res) => {
 
   // ---- JSON API used by the dashboard's own JS ----
   if (url === "/api/status") {
-    const [prodBackend, prodFrontend, dev, currentCommit, prodLatencyMs, devLatencyMs] = await Promise.all([
+    const [prodBackend, prodFrontend, dev, currentCommit, prodLatencyMs, devLatencyMs, tunnelProcessUp, tunnelHealth] = await Promise.all([
       isPortOpen(4000),
       isPortOpen(5173),
       devInstance.status(),
       getCurrentCommit(),
       measureLatencyMs(4000),
       measureLatencyMs(4001),
+      isCloudflaredProcessRunning(),
+      checkCloudflareTunnel(),
     ]);
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     res.end(
@@ -686,6 +776,7 @@ const server = http.createServer(async (req, res) => {
           deployedCommit: readDeployState(),
           latencyMs: prodLatencyMs,
           appUrl: PROD_APP_URL,
+          tunnelAppUrl: CLOUDFLARE_APP_URL,
           ...metricsCache.prod,
         },
         dev: {
@@ -696,6 +787,12 @@ const server = http.createServer(async (req, res) => {
           latencyMs: devLatencyMs,
           appUrl: DEV_APP_URL,
           ...metricsCache.dev,
+        },
+        tunnel: {
+          processUp: tunnelProcessUp,
+          reachable: tunnelHealth.up,
+          latencyMs: tunnelHealth.latencyMs,
+          appUrl: CLOUDFLARE_APP_URL,
         },
         currentCommit,
       })
@@ -737,6 +834,25 @@ const server = http.createServer(async (req, res) => {
   }
   if (url === "/api/dev/restart") {
     deployDev().catch((err) => console.error("Dev rebuild failed:", err.message));
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  if (url === "/api/tunnel/start") {
+    startCloudflareTunnel();
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (url === "/api/tunnel/stop") {
+    await stopCloudflareTunnel();
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (url === "/api/tunnel/restart") {
+    restartCloudflareTunnel().catch((err) => console.error("Tunnel restart failed:", err.message));
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true }));
     return;
