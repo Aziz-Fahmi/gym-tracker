@@ -195,9 +195,9 @@ export function SetRow({
         />
       )}
 
-      <div className="flex items-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+      <div className="grid h-12 rounded-xl" style={{ gridTemplateColumns: `${readOnly ? "" : "20px "}1fr${readOnly ? "" : " 20px"}`, background: "var(--color-neutral-900)" }}>
         {!readOnly && (
-          <button onClick={() => stepWeight(-1)} aria-label="Less weight" className="w-5 h-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-400)" }}>
+          <button onClick={() => stepWeight(-1)} aria-label="Less weight" className="h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
             <Minus size={12} />
           </button>
         )}
@@ -206,7 +206,7 @@ export function SetRow({
           disabled={readOnly}
           onClick={() => setWheelField("weight")}
           aria-label="Set weight"
-          className="flex-1 min-w-0 flex flex-col items-center"
+          className="min-w-0 flex flex-col items-center justify-center"
         >
           <span
             className="w-full min-w-0 text-[16px] font-semibold"
@@ -219,15 +219,15 @@ export function SetRow({
           </span>
         </button>
         {!readOnly && (
-          <button onClick={() => stepWeight(1)} aria-label="More weight" className="w-5 h-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-400)" }}>
+          <button onClick={() => stepWeight(1)} aria-label="More weight" className="h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
             <Plus size={12} />
           </button>
         )}
       </div>
 
-      <div className="flex items-center h-12 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+      <div className="grid h-12 rounded-xl" style={{ gridTemplateColumns: `${readOnly ? "" : "20px "}1fr${readOnly ? "" : " 20px"}`, background: "var(--color-neutral-900)" }}>
         {!readOnly && (
-          <button onClick={() => commitReps(Math.max(0, Number(reps) - 1))} aria-label="Fewer reps" className="w-5 h-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-400)" }}>
+          <button onClick={() => commitReps(Math.max(0, Number(reps) - 1))} aria-label="Fewer reps" className="h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
             <Minus size={12} />
           </button>
         )}
@@ -236,7 +236,7 @@ export function SetRow({
           disabled={readOnly}
           onClick={() => setWheelField("reps")}
           aria-label="Set reps"
-          className="flex-1 min-w-0 flex flex-col items-center"
+          className="min-w-0 flex flex-col items-center justify-center"
         >
           <span
             className="w-full min-w-0 text-[16px] font-semibold"
@@ -249,7 +249,7 @@ export function SetRow({
           </span>
         </button>
         {!readOnly && (
-          <button onClick={() => commitReps(Number(reps) + 1)} aria-label="More reps" className="w-5 h-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-400)" }}>
+          <button onClick={() => commitReps(Number(reps) + 1)} aria-label="More reps" className="h-full flex items-center justify-center" style={{ color: "var(--color-neutral-400)" }}>
             <Plus size={12} />
           </button>
         )}
