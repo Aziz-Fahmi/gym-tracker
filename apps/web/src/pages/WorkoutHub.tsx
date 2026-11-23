@@ -15,6 +15,15 @@ import { useT } from "../i18n/I18nContext";
 // Workout's "From a split" section now, not as its own card here.
 const HUB_CARD_HEIGHT = 116;
 
+// Hidden from real users until the warm-ups/stretches feature is properly
+// finished — same dev-vs-prod port check DevBadge.tsx already uses (prod is
+// 5173, dev is 5174; see launcher/dev-instance.js), so this stays visible on
+// the dev instance to keep working on it without exposing it to prod users.
+const DEV_WEB_PORT = "5174";
+function isDevInstance(): boolean {
+  return typeof window !== "undefined" && window.location.port === DEV_WEB_PORT;
+}
+
 // An exact "1345 exercises" reads as overwhelming on first open — rounding
 // down to the nearest thousand (with a "+") keeps the number reassuring
 // ("there's plenty") instead of intimidating, without lying about scale.
@@ -100,15 +109,17 @@ export default function WorkoutHub() {
           countLabel={formatLibraryCount(counts.library)}
           delay="0.16s"
         />
-        <NavCard
-          onClick={() => navigate("/workout/stretches")}
-          icon={<Wind size={20} color="var(--color-accent)" />}
-          circle={<Wind size={30} weight="duotone" color="var(--color-accent)" />}
-          title="Stretches"
-          sub={`${counts.stretches} warm-ups & stretches`}
-          count={counts.stretches}
-          delay="0.24s"
-        />
+        {isDevInstance() && (
+          <NavCard
+            onClick={() => navigate("/workout/stretches")}
+            icon={<Wind size={20} color="var(--color-accent)" />}
+            circle={<Wind size={30} weight="duotone" color="var(--color-accent)" />}
+            title="Stretches"
+            sub={`${counts.stretches} warm-ups & stretches`}
+            count={counts.stretches}
+            delay="0.24s"
+          />
+        )}
       </div>
 
     </div>
