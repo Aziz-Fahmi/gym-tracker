@@ -70,7 +70,10 @@ export function FeedSection({
       })
       .catch((e) => setError(e.message));
     listPowerSplitBlocks()
-      .then((blocks) => setPsBlockWeeksTotal(new Map(blocks.map((b) => [b.blockNumber, 4 + b.extensionWeeksTaken]))))
+      // generateBlock always produces 5 base weeks (4 wave weeks + 1 built-in
+      // deload, see engine.ts's weeks.push({ weekNumber: 5, type: "deload" })) —
+      // extensionWeeksTaken only counts "Add week" presses on top of that.
+      .then((blocks) => setPsBlockWeeksTotal(new Map(blocks.map((b) => [b.blockNumber, 5 + b.extensionWeeksTaken]))))
       .catch(() => {});
   }, []);
 
