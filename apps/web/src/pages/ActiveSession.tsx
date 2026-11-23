@@ -3974,7 +3974,13 @@ export default function ActiveSession() {
           stay stuck to the top — only the stats grid below has a
           user-toggleable sticky-ness. */}
       <div ref={stickyHeaderRef} className="sticky top-0 z-20 flex flex-col gap-2 pt-2.5 pb-2.5" style={{ background: "var(--color-bg)" }}>
-        <div className="flex items-center gap-1.5 px-4">
+        {/* items-stretch (not items-center) so Finish grows to match the
+            title pill's real height instead of a hardcoded one — the pill is
+            one line for a plain workout but two for a Block/Week/Day one
+            (see hierarchy below), and a fixed height only ever matched the
+            single-line case. BackButton keeps its own explicit h-9 either
+            way, unaffected by stretch. */}
+        <div className="flex items-stretch gap-1.5 px-4">
           <BackButton variant="plain" />
           <div className="flex-1 min-w-0">
             {/* The whole title row is one tap target for the workout-details
@@ -4015,7 +4021,7 @@ export default function ActiveSession() {
           {isInProgress && !readOnly ? (
             <button
               onClick={() => setShowFinishReview(true)}
-              className={`btn-primary h-9 px-4 shrink-0 ${workoutFullyDone ? "animate-gt-pulse-glow" : ""}`}
+              className={`btn-primary h-full px-4 shrink-0 ${workoutFullyDone ? "animate-gt-pulse-glow" : ""}`}
               // The glow is a box-shadow ring that extends ~8px past the
               // button's own edge — close enough to the title pill (gap-1.5
               // = 6px) for the two to visually touch/overlap while glowing.

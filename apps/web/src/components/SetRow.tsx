@@ -208,7 +208,10 @@ export function SetRow({
           aria-label="Set weight"
           className="flex-1 min-w-0 flex flex-col items-center"
         >
-          <span className="w-full min-w-0 text-center text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
+          <span
+            className="w-full min-w-0 text-[16px] font-semibold"
+            style={{ display: "block", textAlign: "center", fontFamily: "var(--font-display)", color: "var(--color-text)" }}
+          >
             {kg}
           </span>
           <span className="text-[9px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-600)" }}>
@@ -235,7 +238,10 @@ export function SetRow({
           aria-label="Set reps"
           className="flex-1 min-w-0 flex flex-col items-center"
         >
-          <span className="w-full min-w-0 text-center text-[16px] font-semibold" style={{ fontFamily: "var(--font-display)", color: "var(--color-text)" }}>
+          <span
+            className="w-full min-w-0 text-[16px] font-semibold"
+            style={{ display: "block", textAlign: "center", fontFamily: "var(--font-display)", color: "var(--color-text)" }}
+          >
             {reps}
           </span>
           <span className="text-[9px] tracking-[0.08em] uppercase" style={{ color: "var(--color-neutral-600)" }}>
