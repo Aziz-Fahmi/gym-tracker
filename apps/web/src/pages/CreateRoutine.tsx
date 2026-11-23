@@ -439,6 +439,45 @@ function RoutineSetRow({
   );
 }
 
+// One line under a highlighted set row: a small label plus two boxes, same
+// weight-then-reps visual shape as RoutineSetRow's own editable fields above
+// — "Target" always neutral, "Logged" tinted to match the row's highlight.
+function LastWeekStatRow({
+  label,
+  weightKg,
+  reps,
+  isTimed,
+  weightUnit,
+  tint,
+}: {
+  label: string;
+  weightKg: number | null;
+  reps: number;
+  isTimed: boolean;
+  weightUnit: WeightUnit;
+  tint?: "met" | "missed";
+}) {
+  const boxColor = tint === "met" ? "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" : tint === "missed" ? "color-mix(in oklab, var(--danger) 16%, var(--color-neutral-900))" : "var(--color-neutral-900)";
+  const textColor = tint === "met" ? "var(--neon)" : tint === "missed" ? "var(--danger)" : "var(--color-text)";
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="w-[42px] shrink-0 text-[10px] font-semibold" style={{ color: "var(--color-neutral-600)" }}>
+        {label}
+      </span>
+      <div className="flex-1 min-w-0 flex items-center justify-center h-7 rounded-lg" style={{ background: boxColor }}>
+        <span className="text-xs font-semibold" style={{ color: textColor }}>
+          {weightKg != null ? `${toDisplayWeight(weightKg, weightUnit)}${weightUnit}` : "-"}
+        </span>
+      </div>
+      <div className="flex-1 min-w-0 flex items-center justify-center h-7 rounded-lg" style={{ background: boxColor }}>
+        <span className="text-xs font-semibold" style={{ color: textColor }}>
+          {isTimed ? formatSeconds(reps) : `${reps} reps`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function CreateRoutine() {
   const navigate = useNavigate();
   const hasFloatingBar = useActiveWorkoutBar();
@@ -1592,13 +1631,24 @@ export default function CreateRoutine() {
                               highlight={lastWeekSet ? (lastWeekSet.loggedReps != null ? (lastWeekSet.met ? "met" : "missed") : undefined) : undefined}
                             />
                             {lastWeekSet?.targetReps != null && (
-                              <div className="text-[11px] pl-3 -mt-0.5 mb-0.5" style={{ color: lastWeekSet.loggedReps == null ? "var(--color-neutral-500)" : lastWeekSet.met ? "var(--neon)" : "var(--danger)" }}>
-                                Target: {ex.exercise.isTimed ? formatSeconds(lastWeekSet.targetReps) : `${lastWeekSet.targetReps} reps`}
-                                {lastWeekSet.targetWeightKg != null ? ` × ${toDisplayWeight(lastWeekSet.targetWeightKg, weightUnit)}${weightUnit}` : ""}
-                                {lastWeekSet.loggedReps != null &&
-                                  ` — logged ${ex.exercise.isTimed ? formatSeconds(lastWeekSet.loggedReps) : `${lastWeekSet.loggedReps} reps`}${
-                                    lastWeekSet.loggedWeightKg != null ? ` × ${toDisplayWeight(lastWeekSet.loggedWeightKg, weightUnit)}${weightUnit}` : ""
-                                  }`}
+                              <div className="flex flex-col gap-1 pl-[46px] pr-1.5 -mt-1 mb-1">
+                                <LastWeekStatRow
+                                  label="Target"
+                                  weightKg={lastWeekSet.targetWeightKg}
+                                  reps={lastWeekSet.targetReps}
+                                  isTimed={ex.exercise.isTimed}
+                                  weightUnit={weightUnit}
+                                />
+                                {lastWeekSet.loggedReps != null && (
+                                  <LastWeekStatRow
+                                    label="Logged"
+                                    weightKg={lastWeekSet.loggedWeightKg}
+                                    reps={lastWeekSet.loggedReps}
+                                    isTimed={ex.exercise.isTimed}
+                                    weightUnit={weightUnit}
+                                    tint={lastWeekSet.met ? "met" : "missed"}
+                                  />
+                                )}
                               </div>
                             )}
                           </div>
