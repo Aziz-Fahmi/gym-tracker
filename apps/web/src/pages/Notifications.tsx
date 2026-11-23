@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, ChatCircle, ThumbsUp, UserCircleCheck, UserCircleMinus, UserPlus } from "@phosphor-icons/react";
+import { Bell, CaretRight, ChatCircle, Lightning, ThumbsUp, UserCircleCheck, UserCircleMinus, UserPlus } from "@phosphor-icons/react";
 import {
   acceptFollowRequest,
   deleteNotification,
@@ -177,8 +177,38 @@ export default function Notifications() {
             Activity
           </div>
           {notifications.map((n) => {
-            const postPath = n.sessionId ? `/session/${n.sessionId}?readonly=1` : `/activity/${n.activityLogId}?readonly=1`;
             const who = n.actor.name || (n.actor.handle ? `@${n.actor.handle}` : "Someone");
+            if (n.type === "powerSplitWeekCompleted") {
+              const coachPath = `/workout/power-split?forUserId=${n.actor.id}`;
+              return (
+                <SwipeToDelete
+                  key={n.id}
+                  onDelete={() => handleDeleteNotification(n.id)}
+                  onClick={() => navigate(coachPath, { state: { forUserName: who } })}
+                >
+                  <div
+                    className="flex items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer"
+                    style={{ background: n.read ? "var(--color-surface)" : "color-mix(in oklab, var(--neon) 8%, var(--color-surface))" }}
+                  >
+                    <span
+                      className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
+                      style={{ background: "color-mix(in oklab, var(--neon) 18%, transparent)", color: "var(--neon)" }}
+                    >
+                      <Lightning size={20} weight="fill" />
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[15px] leading-snug">
+                        <span className="font-medium">{who}</span> completed Week {n.powerSplitWeekNumber} of their Powerlifting Split
+                      </div>
+                      <div className="text-xs flex items-center gap-1 mt-0.5 font-semibold" style={{ color: "var(--color-accent)" }}>
+                        Update their next week <CaretRight size={11} weight="bold" />
+                      </div>
+                    </div>
+                  </div>
+                </SwipeToDelete>
+              );
+            }
+            const postPath = n.sessionId ? `/session/${n.sessionId}?readonly=1` : `/activity/${n.activityLogId}?readonly=1`;
             return (
               <SwipeToDelete
                 key={n.id}

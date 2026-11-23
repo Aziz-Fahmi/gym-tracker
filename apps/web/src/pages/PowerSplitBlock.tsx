@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, Flag, FileText, PencilSimple, Sliders, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, Flag, FileText, Lock, PencilSimple, Sliders, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { formatKg, halfToKg, kgToHalf, rirStatus } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
@@ -375,8 +375,24 @@ export default function PowerSplitBlockPage() {
         })}
       </div>
 
+      {/* A week strictly ahead of the lifter's real current one is browsable
+          (so they can preview upcoming numbers) but never actionable — this
+          is what actually stops a BOK-style stray "Week 2 done, Week 1
+          untouched" session: before this, tapping Start here still safely
+          redirected to the real current day, but the editable exercise
+          cards underneath it were live, so overrides made while just
+          looking ahead could get logged as real progress on the wrong week. */}
       {week &&
         (() => {
+          const isFutureWeek = !!realCurrent && weekNumber > realCurrent.weekNumber;
+          if (isFutureWeek) {
+            return (
+              <div className="w-full h-11 rounded-full flex items-center justify-center gap-2 text-sm font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-500)" }}>
+                <Lock size={15} weight="bold" />
+                Locked — finish Week {realCurrent!.weekNumber} first
+              </div>
+            );
+          }
           // realCurrent is, by construction, never a day that's already
           // done — so once it exists, it's always safe (and correct) to
           // start, regardless of whether the viewed day/week looks done.
@@ -419,7 +435,7 @@ export default function PowerSplitBlockPage() {
               key={`${ex.exerciseName}-${ex.lineId}-${i}`}
               ex={ex}
               image={exercises.find((e) => e.name === ex.exerciseName)}
-              locked={week.locked || isClosed}
+              locked={week.locked || isClosed || (!!realCurrent && weekNumber > realCurrent.weekNumber)}
               onEditGroup={(group) => setEditTarget({ weekNumber: week.weekNumber, ex, group })}
               hideWarmups={hideWarmups}
               hideTM={hideTM}

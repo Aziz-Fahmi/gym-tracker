@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
 import { Owned } from "../lib/ownership";
@@ -6,6 +7,45 @@ import { canView } from "../lib/visibility";
 import { persistDataUrl } from "../lib/mediaStorage";
 import { batchSocialCounts } from "../lib/social";
 import { awardXp, buildXpGainResult, XP, XpGainBreakdownItem, XpGainResult } from "../lib/rank";
+
+// Power Split day sessions are only ever linked back to their block/week/day
+// by this exact name (startPowerSplitDayWorkout, apps/web/src/lib/
+// powerSplitStart.ts) — same string this whole feature already keys off of
+// (PowerSplitBlock.tsx's doneDays scan, etc.).
+const POWER_SPLIT_DAY_NAME = /^Day \d — Block (\d+), Week (\d+)$/;
+
+// Notifies every admin once a lifter finishes all 4 days of a Power Split
+// week, with a button straight into coach mode for that lifter — this is
+// the fix for a lifter completing a week out of order (BOK completing Week
+// 2 Day 4 while Week 1 was still untouched) going unnoticed until they were
+// already further into the block than their actual numbers supported.
+async function notifyAdminsOfWeekCompletion(userId: string, session: { id: string; name: string | null }) {
+  const match = session.name?.match(POWER_SPLIT_DAY_NAME);
+  if (!match) return;
+  const blockNumber = Number(match[1]);
+  const weekNumber = Number(match[2]);
+  const dayNames = ([1, 2, 3, 4] as const).map((d) => `Day ${d} — Block ${blockNumber}, Week ${weekNumber}`);
+  const doneCount = await prisma.workoutSession.count({
+    where: { userId, name: { in: dayNames }, status: "completed" },
+  });
+  if (doneCount < 4) return;
+
+  const [block, admins] = await Promise.all([
+    prisma.powerSplitBlock.findFirst({ where: { userId, blockNumber }, select: { id: true } }),
+    prisma.user.findMany({ where: { isAdmin: true, id: { not: userId } }, select: { id: true } }),
+  ]);
+  if (!block || admins.length === 0) return;
+
+  // powerSplitBlockId/powerSplitWeekNumber aren't in the generated Prisma
+  // Client yet (see routes/notifications.ts's matching comment) — raw
+  // insert until that's regenerated.
+  for (const admin of admins) {
+    await prisma.$executeRaw`
+      INSERT INTO "Notification" (id, "recipientId", "actorId", type, "sessionId", "powerSplitBlockId", "powerSplitWeekNumber", read, "createdAt")
+      VALUES (${randomUUID()}, ${admin.id}, ${userId}, 'powerSplitWeekCompleted', ${session.id}, ${block.id}, ${weekNumber}, false, now())
+    `;
+  }
+}
 
 export const sessionsRouter = Router();
 
@@ -392,6 +432,8 @@ sessionsRouter.patch(
       const totalGained = breakdown.reduce((sum, b) => sum + b.amount, 0);
       const xpAtStart = xpAfterAll - totalGained;
       xpGain = buildXpGainResult(xpAtStart, xpAfterAll, breakdown);
+
+      await notifyAdminsOfWeekCompletion(user.id, session);
     }
 
     const [withLabel] = await attachProgramDayLabels([session]);

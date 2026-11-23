@@ -604,12 +604,18 @@ model Notification {
   recipientId   String
   actor         User            @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
   actorId       String
-  type          String          // "like" | "comment"
+  type          String          // "like" | "comment" | "powerSplitWeekCompleted"
   session       WorkoutSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   sessionId     String?
   activityLog   ActivityLog?    @relation(fields: [activityLogId], references: [id], onDelete: Cascade)
   activityLogId String?
   commentText   String?         // snapshot at creation time — survives the comment itself later being deleted
+  // "powerSplitWeekCompleted" only — which block/week the actor just
+  // finished, so the admin's "Update their next week" button can deep-link
+  // straight into coach mode (/workout/power-split?forUserId=<actorId>)
+  // without having to look the lifter up again.
+  powerSplitBlockId  String?
+  powerSplitWeekNumber Int?
   read          Boolean         @default(false)
   createdAt     DateTime        @default(now())
 
