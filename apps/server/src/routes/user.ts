@@ -47,6 +47,7 @@ userRouter.patch(
       distanceUnit,
       lengthUnit,
       language,
+      weeklyGoal,
       prTableExerciseIds,
       cardExerciseIds,
       cardBackground,
@@ -68,6 +69,9 @@ userRouter.patch(
       distanceUnit?: string;
       lengthUnit?: string;
       language?: string;
+      // Target workouts/week for the Progress-tab ring — cross-device like
+      // the other Parameters fields, so it survives a cleared cache/new device.
+      weeklyGoal?: number;
       handle?: string;
       // "public" exposes everything (incl. photos) to anyone; "private"
       // requires an accepted follow — see lib/visibility.ts.
@@ -91,6 +95,10 @@ userRouter.patch(
 
     if (experienceLevel !== undefined && !["beginner", "intermediate", "advanced"].includes(experienceLevel)) {
       return res.status(400).json({ error: "experienceLevel must be \"beginner\", \"intermediate\" or \"advanced\"" });
+    }
+
+    if (weeklyGoal !== undefined && (!Number.isInteger(weeklyGoal) || weeklyGoal < 1 || weeklyGoal > 21)) {
+      return res.status(400).json({ error: "weeklyGoal must be an integer between 1 and 21" });
     }
 
     if (handle !== undefined) {
@@ -132,6 +140,7 @@ userRouter.patch(
         distanceUnit,
         lengthUnit,
         language,
+        weeklyGoal,
         prTableExerciseIds: prTableExerciseIds === undefined ? undefined : prTableExerciseIds ? JSON.stringify(prTableExerciseIds) : null,
         cardExerciseIds: cardExerciseIds === undefined ? undefined : cardExerciseIds ? JSON.stringify(cardExerciseIds) : null,
         cardBackground,

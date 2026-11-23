@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { ArrowCounterClockwise, Barbell, CaretDown, MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
-import { listSessions, SessionDto } from "../api";
+import { getUser, listSessions, SessionDto } from "../api";
 import { Nav } from "../components/Nav";
 import { FeedSection } from "../components/FeedSection";
 import { FriendSuggestions } from "../components/FriendSuggestions";
@@ -59,12 +59,24 @@ export default function Home() {
   // showing at all or staying up for its normal few seconds.
   const [showGoalToast, setShowGoalToast] = useState<boolean | null>(null);
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  // Starts from the cached (localStorage) value for an instant first paint,
+  // then reconciles against the server — same source of truth as
+  // WeeklyGoalRing, so a target set on one device doesn't look "reset" here.
+  const [weeklyGoal, setWeeklyGoal] = useState(getWeeklyGoal);
+  const [weeklyGoalLoaded, setWeeklyGoalLoaded] = useState(false);
 
   useEffect(() => {
     listSessions()
       .then(setSessions)
       .catch((e) => setError(e.message))
       .finally(() => setSessionsLoaded(true));
+  }, []);
+
+  useEffect(() => {
+    getUser()
+      .then((u) => setWeeklyGoal(u.weeklyGoal))
+      .catch(() => {})
+      .finally(() => setWeeklyGoalLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -106,16 +118,15 @@ export default function Home() {
     setRangeEnd(null);
   }
 
-  const weeklyGoal = getWeeklyGoal();
   const weekStart = startOfWeek(new Date());
   const doneThisWeek = sessions.filter((s) => s.status === "completed" && new Date(s.date) >= weekStart).length;
   const goalRemaining = Math.max(0, weeklyGoal - doneThisWeek);
 
   useEffect(() => {
-    if (!sessionsLoaded || showGoalToast != null) return;
+    if (!sessionsLoaded || !weeklyGoalLoaded || showGoalToast != null) return;
     setShowGoalToast(goalRemaining > 0 && shouldShowGoalNudge());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionsLoaded]);
+  }, [sessionsLoaded, weeklyGoalLoaded]);
 
   const availableFeedMuscles = Array.from(new Set(sessions.flatMap((s) => s.entries.flatMap((e) => e.exercise.muscleGroups))));
   // Reuses whatever exercises already came down with the sessions list (no

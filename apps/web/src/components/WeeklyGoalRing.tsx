@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Barbell, Minus, Plus } from "@phosphor-icons/react";
 import { safeSetItem } from "../lib/safeStorage";
+import { getUser, updateUser } from "../api";
 import { useT } from "../i18n/I18nContext";
 import { ChartInfoButton } from "./ChartInfo";
 
@@ -58,9 +59,12 @@ function pickRandom(pool: string[]): string {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-// A weekly workout-count target, entirely client-side (not worth a DB field
-// for a single-user app) — ported from the design handoff's "Weekly goal"
-// ring (Gym Tracker App.dc.html ~L472-483).
+// A weekly workout-count target. Server-persisted on User.weeklyGoal (not
+// localStorage-only — that silently diverged per device/browser, so a target
+// set on one device looked like it "reset" on another), with localStorage
+// kept only as an instant-paint cache so the ring doesn't flash the default
+// before the user fetch resolves. Ported from the design handoff's "Weekly
+// goal" ring (Gym Tracker App.dc.html ~L472-483).
 export function WeeklyGoalRing({
   doneThisWeek,
   infoDescription,
@@ -80,11 +84,23 @@ export function WeeklyGoalRing({
   const inRangeMode = rangeAverage != null;
   const displayValue = inRangeMode ? rangeAverage : doneThisWeek;
 
+  // Reconcile against the server once it resolves — the cached/localStorage
+  // value above is only for the first paint, not the source of truth.
+  useEffect(() => {
+    getUser()
+      .then((u) => {
+        setTarget(u.weeklyGoal);
+        safeSetItem(STORAGE_KEY, String(u.weeklyGoal));
+      })
+      .catch(() => {});
+  }, []);
+
   function setGoal(next: number) {
     if (inRangeMode) return;
     const clamped = Math.max(MIN_GOAL, Math.min(MAX_GOAL, next));
     setTarget(clamped);
     safeSetItem(STORAGE_KEY, String(clamped));
+    updateUser({ weeklyGoal: clamped }).catch(() => {});
   }
 
   const pct = Math.min(1, displayValue / target);

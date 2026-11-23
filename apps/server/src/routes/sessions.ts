@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
 import { Owned } from "../lib/ownership";
@@ -36,15 +35,16 @@ async function notifyAdminsOfWeekCompletion(userId: string, session: { id: strin
   ]);
   if (!block || admins.length === 0) return;
 
-  // powerSplitBlockId/powerSplitWeekNumber aren't in the generated Prisma
-  // Client yet (see routes/notifications.ts's matching comment) — raw
-  // insert until that's regenerated.
-  for (const admin of admins) {
-    await prisma.$executeRaw`
-      INSERT INTO "Notification" (id, "recipientId", "actorId", type, "sessionId", "powerSplitBlockId", "powerSplitWeekNumber", read, "createdAt")
-      VALUES (${randomUUID()}, ${admin.id}, ${userId}, 'powerSplitWeekCompleted', ${session.id}, ${block.id}, ${weekNumber}, false, now())
-    `;
-  }
+  await prisma.notification.createMany({
+    data: admins.map((admin) => ({
+      recipientId: admin.id,
+      actorId: userId,
+      type: "powerSplitWeekCompleted",
+      sessionId: session.id,
+      powerSplitBlockId: block.id,
+      powerSplitWeekNumber: weekNumber,
+    })),
+  });
 }
 
 export const sessionsRouter = Router();

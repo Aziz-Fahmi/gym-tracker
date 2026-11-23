@@ -47,6 +47,7 @@ model User {
   distanceUnit String @default("km") // "km" | "miles"
   lengthUnit   String @default("cm") // "cm" | "inches"
   language     String @default("en")
+  weeklyGoal   Int    @default(4) // target workouts/week for the Progress-tab ring — cross-device, was localStorage-only before and silently diverged per-browser/device
 
   // ---- Account profile ----
   name       String?

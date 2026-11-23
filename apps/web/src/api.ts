@@ -1014,6 +1014,8 @@ export interface UserDto {
   distanceUnit: string;
   lengthUnit: string;
   language: string;
+  // Target workouts/week for the Progress-tab ring — cross-device.
+  weeklyGoal: number;
   name: string | null;
   age: number | null;
   bio: string | null;
@@ -1123,6 +1125,7 @@ export const updateUser = (
     distanceUnit: string;
     lengthUnit: string;
     language: string;
+    weeklyGoal: number;
     prTableExerciseIds: string[] | null;
     cardExerciseIds: string[] | null;
     cardBackground: string | null;
