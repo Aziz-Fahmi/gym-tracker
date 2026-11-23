@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Minus, Plus, ArrowsClockwise, CalendarBlank, Clock, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info, X } from "@phosphor-icons/react";
+import { Minus, Plus, ArrowsClockwise, CalendarBlank, CheckCircle, Circle, Clock, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, HeartStraight, Info, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import {
   ActivityDto,
@@ -11,6 +11,7 @@ import {
   getAdminUserExerciseHistory,
   getAdminUserPrograms,
   getAdminUserRepMaxes,
+  getAdminUserSessions,
   getProgram,
   getPrograms,
   ProgramDetail,
@@ -19,6 +20,7 @@ import {
   setUserBodybuildingProgram,
   updateCustomProgram,
 } from "../api";
+import { BbLastWeekSummary, summarizeLastClosedBbWeek } from "../lib/bodybuildingWeeks";
 import { BackButton } from "../components/BackButton";
 import { useConfirm } from "../components/ConfirmDialog";
 import { ExercisePicker } from "../components/ExercisePicker";
@@ -456,6 +458,12 @@ export default function CreateRoutine() {
   // did last time without leaving this screen. Only the latest row is kept
   // here (full week-by-week history is one tap away via "View in library").
   const [clientLastResults, setClientLastResults] = useState<Map<string, ExerciseHistoryRow>>(new Map());
+  // Coaching flow, editing an existing split only — the most recently
+  // *closed* week's per-day/per-exercise compliance, shown as a card at the
+  // top of this screen so adjustments to next week's numbers are based on
+  // what the client actually did, not a guess (see summarizeLastClosedBbWeek).
+  const [lastWeekSummary, setLastWeekSummary] = useState<BbLastWeekSummary | null>(null);
+  const [lastWeekExpanded, setLastWeekExpanded] = useState(true);
   const addingExerciseDraftKey = `routine-adding-exercise:${editId ?? "new"}`;
   const restoredAddingExercise = loadDraft<{ dayIndex: number }>(addingExerciseDraftKey);
   // "Add exercises" now navigates to the same dedicated picker route the
@@ -648,6 +656,16 @@ export default function CreateRoutine() {
       )
     ).then((pairs) => setClientLastResults(new Map(pairs.filter((p): p is [string, ExerciseHistoryRow] => p != null))));
   }, [forUserId, exerciseIdsKey]);
+
+  useEffect(() => {
+    if (!forUserId || !editId) {
+      setLastWeekSummary(null);
+      return;
+    }
+    Promise.all([getProgram(editId), getAdminUserSessions(forUserId, { programId: editId })])
+      .then(([program, sessions]) => setLastWeekSummary(summarizeLastClosedBbWeek(program, sessions)))
+      .catch(() => setLastWeekSummary(null));
+  }, [forUserId, editId]);
 
   // Restores scroll position after returning from "View in library" on an
   // exercise row — a real route change, so this page unmounts/remounts.
@@ -1258,6 +1276,64 @@ export default function CreateRoutine() {
         >
           <ArrowsClockwise size={14} /> Import an existing split
         </button>
+      )}
+
+      {forUserId && lastWeekSummary && (
+        <div className="rounded-[20px] p-4 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
+          <button onClick={() => setLastWeekExpanded((v) => !v)} className="flex items-center gap-2.5 text-left">
+            <span
+              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+              style={{ background: "color-mix(in oklab, var(--neon) 18%, transparent)", color: "var(--neon)" }}
+            >
+              <HeartStraight size={16} weight="fill" />
+            </span>
+            <span className="flex-1">
+              <div className="text-sm font-semibold">Week {lastWeekSummary.weekNumber} progress</div>
+              <div className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                What {forUserName ?? "they"} actually did last week
+              </div>
+            </span>
+            <CaretDown size={14} weight="bold" color="var(--color-neutral-500)" style={{ transform: lastWeekExpanded ? "rotate(180deg)" : "none", transition: "transform .15s" }} />
+          </button>
+          {lastWeekExpanded && (
+            <div className="flex flex-col gap-2.5">
+              {lastWeekSummary.days.map((day) => (
+                <div key={day.dayId} className="rounded-2xl p-3 flex flex-col gap-1.5" style={{ background: "var(--color-neutral-900)" }}>
+                  <div className="flex items-center gap-2">
+                    {day.completed ? (
+                      <CheckCircle size={14} weight="fill" color="var(--neon)" />
+                    ) : (
+                      <Circle size={14} color="var(--color-neutral-600)" />
+                    )}
+                    <span className="text-xs font-semibold">{day.dayLabel}</span>
+                    {!day.completed && (
+                      <span className="text-[11px]" style={{ color: "var(--color-neutral-600)" }}>
+                        not logged
+                      </span>
+                    )}
+                  </div>
+                  {day.exercises.length > 0 && (
+                    <div className="flex flex-col gap-1 pl-[22px]">
+                      {day.exercises.map((ex) => (
+                        <div key={ex.exerciseId} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate" style={{ color: "var(--color-neutral-400)" }}>
+                            {ex.exerciseName}
+                          </span>
+                          <span
+                            className="shrink-0 font-semibold"
+                            style={{ color: ex.totalSets === 0 ? "var(--color-neutral-600)" : ex.metSets >= ex.totalSets ? "var(--neon)" : "var(--color-neutral-400)" }}
+                          >
+                            {ex.metSets}/{ex.totalSets} sets hit target
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       <div className="relative">
