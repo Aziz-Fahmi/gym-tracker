@@ -1,15 +1,16 @@
+import { useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Barbell, FileText } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { ProgramDetail, SessionDto } from "../api";
+import { assignBodybuildingWeeks } from "../lib/bodybuildingWeeks";
 import { formatSeconds } from "../lib/sets";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 
 type DaySlots = ProgramDetail["weeks"][number]["days"][number]["exerciseSlots"];
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Read-only spreadsheet rendering of the same per-week template the Day view
 // shows — same role as PowerSplitSheet, just without %TM/RPE columns since
@@ -27,9 +28,11 @@ export default function BodybuildingSheetPage() {
   const navState = forUserName ? { state: { forUserName } } : undefined;
   const days = program?.weeks[0]?.days ?? [];
 
-  const startIso = program?.blockStartedAt ?? program?.createdAt ?? null;
-  const weekStart = startIso ? new Date(startIso).getTime() + (weekNumber - 1) * WEEK_MS : null;
-  const weekEnd = weekStart != null ? weekStart + WEEK_MS : null;
+  const assignment = useMemo(
+    () => (program ? assignBodybuildingWeeks(sessions, program.id, days.map((d) => d.id)) : []),
+    [program, sessions, days]
+  );
+  const sessionByDay = assignment.find((w) => w.weekNumber === weekNumber)?.sessionByDay ?? new Map<string, SessionDto>();
 
   return (
     <div
@@ -87,16 +90,7 @@ export default function BodybuildingSheetPage() {
       ) : (
         <div className="flex flex-col gap-4">
           {days.map((day) => {
-            const daySession =
-              weekStart != null && weekEnd != null
-                ? sessions.find(
-                    (s) =>
-                      s.status === "completed" &&
-                      s.programDayId === day.id &&
-                      new Date(s.date).getTime() >= weekStart &&
-                      new Date(s.date).getTime() < weekEnd
-                  )
-                : undefined;
+            const daySession = sessionByDay.get(day.id);
             return (
               <DayTable key={day.id} label={day.label || `Day ${day.dayNumber}`} slots={day.exerciseSlots ?? []} weightUnit={weightUnit} daySession={daySession} />
             );

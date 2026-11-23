@@ -1,17 +1,17 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Barbell, CheckCircle, FileText, Lock } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { EntityImage } from "../components/EntityImage";
 import { Nav } from "../components/Nav";
+import { SessionDto } from "../api";
+import { assignBodybuildingWeeks, realCurrentBbWeek } from "../lib/bodybuildingWeeks";
 import { startBodybuildingDayWorkout } from "../lib/bodybuildingStart";
 import { formatSeconds } from "../lib/sets";
 import { getActivityIcon } from "../lib/activityIcons";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Per-week Day view, same role as PowerSplitBlock's "Daily view" — day-tab
 // row, exercise list for the selected day, and (self-service only) a
@@ -35,36 +35,18 @@ export default function BodybuildingWeekPage() {
   const days = program?.weeks[0]?.days ?? [];
   const activeDay = days[activeDayIndex];
 
-  const startIso = program?.blockStartedAt ?? program?.createdAt ?? null;
-  const weekStart = startIso ? new Date(startIso).getTime() + (weekNumber - 1) * WEEK_MS : null;
-  const weekEnd = weekStart != null ? weekStart + WEEK_MS : null;
-  const doneDayIds = new Set(
-    weekStart != null && weekEnd != null
-      ? sessions
-          .filter((s) => s.status === "completed" && s.programDayId && new Date(s.date).getTime() >= weekStart && new Date(s.date).getTime() < weekEnd)
-          .map((s) => s.programDayId)
-      : []
-  );
-
-  // Same guardrail as PowerSplitBlock's isFutureWeek: a fixed-length block
-  // (blockWeeks set) can't be jumped ahead of just because its weeks are
-  // date-derived rather than explicitly "locked" — scan from week 1 for the
-  // first one that isn't fully done yet. A flat/indefinite plan (blockWeeks
-  // null) has no block to get ahead of, so it's exempt.
   const totalWeeks = program?.blockWeeks ?? null;
-  let realCurrentWeek = weekNumber;
-  if (totalWeeks != null && startIso && days.length > 0) {
-    realCurrentWeek = totalWeeks;
-    for (let w = 1; w <= totalWeeks; w++) {
-      const s = new Date(startIso).getTime() + (w - 1) * WEEK_MS;
-      const e = s + WEEK_MS;
-      const doneCount = days.filter((d) => sessions.some((sess) => sess.status === "completed" && sess.programDayId === d.id && new Date(sess.date).getTime() >= s && new Date(sess.date).getTime() < e)).length;
-      if (doneCount < days.length) {
-        realCurrentWeek = w;
-        break;
-      }
-    }
-  }
+  const assignment = useMemo(
+    () => (program ? assignBodybuildingWeeks(sessions, program.id, days.map((d) => d.id)) : []),
+    [program, sessions, days]
+  );
+  const sessionByDay = assignment.find((w) => w.weekNumber === weekNumber)?.sessionByDay ?? new Map<string, SessionDto>();
+  const doneDayIds = new Set(sessionByDay.keys());
+
+  // Same guardrail as PowerSplitBlock's isFutureWeek, but driven by actual
+  // completion (assignBodybuildingWeeks) instead of a calendar countdown —
+  // a fixed-length block (blockWeeks set) can't be jumped ahead of.
+  const realCurrentWeek = realCurrentBbWeek(assignment, totalWeeks);
   const isFutureWeek = totalWeeks != null && weekNumber > realCurrentWeek;
 
   async function handleStart() {
@@ -169,16 +151,7 @@ export default function BodybuildingWeekPage() {
                 // silently rewrite how a finished week reads. Same
                 // live-template-vs-snapshot preference as
                 // computeBodybuildingHealth.
-                const daySession =
-                  weekStart != null && weekEnd != null
-                    ? sessions.find(
-                        (s) =>
-                          s.status === "completed" &&
-                          s.programDayId === activeDay.id &&
-                          new Date(s.date).getTime() >= weekStart &&
-                          new Date(s.date).getTime() < weekEnd
-                      )
-                    : undefined;
+                const daySession = sessionByDay.get(activeDay.id);
 
                 return (activeDay.exerciseSlots ?? []).map((slot) => {
                   const entry = daySession?.entries.find((e) => e.exerciseId === slot.exercise?.id);

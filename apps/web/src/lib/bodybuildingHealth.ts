@@ -1,4 +1,5 @@
 import { ProgramDetail, SessionDto } from "../api";
+import { assignBodybuildingWeeks } from "./bodybuildingWeeks";
 
 export type BbHealthStatus = "green" | "yellow" | "red" | "unknown";
 
@@ -51,16 +52,7 @@ export interface BbExerciseHealth {
   topSets: BbTopSetPoint[];
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const GRACE_MS = 3 * 24 * 60 * 60 * 1000;
-
-function weeksElapsed(startIso: string): number {
-  return Math.max(1, Math.floor((Date.now() - new Date(startIso).getTime()) / WEEK_MS) + 1);
-}
-
-function weekNumberForDate(dateIso: string, startIso: string): number {
-  return Math.max(1, Math.floor((new Date(dateIso).getTime() - new Date(startIso).getTime()) / WEEK_MS) + 1);
-}
 
 interface SlotRef {
   dayId: string;
@@ -80,7 +72,11 @@ interface SlotRef {
 export function computeBodybuildingHealth(program: ProgramDetail, sessions: SessionDto[]): BbExerciseHealth[] {
   const days = program.weeks[0]?.days ?? [];
   const startIso = program.blockStartedAt ?? program.createdAt;
-  let elapsed = weeksElapsed(startIso);
+  const assignment = assignBodybuildingWeeks(sessions, program.id, days.map((d) => d.id));
+  // How many weeks to render — every week touched so far (including the
+  // trailing, not-yet-finished one so its partial progress still shows up),
+  // capped at the block's fixed length if it has one.
+  let elapsed = assignment[assignment.length - 1]?.weekNumber ?? 1;
   if (program.blockWeeks != null) elapsed = Math.min(elapsed, program.blockWeeks);
 
   const linkedSessions = sessions.filter((s) => s.programId === program.id && s.status === "completed");
@@ -107,9 +103,10 @@ export function computeBodybuildingHealth(program: ProgramDetail, sessions: Sess
   }
 
   const sessionByDayWeek = new Map<string, SessionDto>();
-  for (const s of linkedSessions) {
-    if (!s.programDayId) continue;
-    sessionByDayWeek.set(`${s.programDayId}:${weekNumberForDate(s.date, startIso)}`, s);
+  for (const w of assignment) {
+    for (const [dayId, s] of w.sessionByDay) {
+      sessionByDayWeek.set(`${dayId}:${w.weekNumber}`, s);
+    }
   }
 
   const result: BbExerciseHealth[] = [];

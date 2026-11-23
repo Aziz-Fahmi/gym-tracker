@@ -7,11 +7,10 @@ import { PremiumBadge } from "../components/PremiumBadge";
 import { getUser } from "../api";
 import { SegmentBar } from "../components/SegmentBar";
 import { computeBodybuildingHealth } from "../lib/bodybuildingHealth";
+import { assignBodybuildingWeeks, realCurrentBbWeek } from "../lib/bodybuildingWeeks";
 import { usePremiumStatus } from "../lib/premium";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Entry point for the coached Bodybuilding section — reached from
 // WorkoutHub's Plan Builder sheet (self-service), or from AdminUserDetail's
@@ -47,24 +46,14 @@ export default function BodybuildingHub() {
   const gated = !isReadOnly && (!isPremium || (!isAdmin && premiumTrack !== "bodybuilding" && premiumTrack !== "both"));
 
   const days = program?.weeks[0]?.days ?? [];
-  const blockWeek =
-    program?.blockWeeks != null && program.blockStartedAt
-      ? Math.min(program.blockWeeks, Math.floor((Date.now() - new Date(program.blockStartedAt).getTime()) / WEEK_MS) + 1)
-      : null;
+  const assignment = useMemo(
+    () => (program ? assignBodybuildingWeeks(sessions, program.id, days.map((d) => d.id)) : []),
+    [program, sessions, days]
+  );
+  const blockWeek = program?.blockWeeks != null ? realCurrentBbWeek(assignment, program.blockWeeks) : null;
 
-  const startIso = program?.blockStartedAt ?? program?.createdAt ?? null;
   const doneDayIdsThisWeek =
-    program && startIso && blockWeek != null
-      ? (() => {
-          const start = new Date(startIso).getTime() + (blockWeek - 1) * WEEK_MS;
-          const end = start + WEEK_MS;
-          return new Set(
-            sessions
-              .filter((s) => s.status === "completed" && s.programDayId && new Date(s.date).getTime() >= start && new Date(s.date).getTime() < end)
-              .map((s) => s.programDayId)
-          );
-        })()
-      : null;
+    blockWeek != null ? new Set(assignment.find((w) => w.weekNumber === blockWeek)?.sessionByDay.keys() ?? []) : null;
   // The one "current day" row the card shows, same role as Power Split's
   // "Day X of 4" — the first day this week not yet done, or Day 1 if the
   // week is fresh or every day's already done.

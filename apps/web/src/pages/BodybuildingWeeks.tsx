@@ -1,11 +1,11 @@
+import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { CalendarCheck, CaretRight, CheckCircle, HeartStraight } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
+import { assignBodybuildingWeeks } from "../lib/bodybuildingWeeks";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Block-level home screen for a Bodybuilding coaching split, same role as
 // PowerSplitWeeks — lists every week of the block as a card with a
@@ -21,19 +21,15 @@ export default function BodybuildingWeeksPage() {
   const navState = forUserName ? { state: { forUserName } } : undefined;
 
   const days = program?.weeks[0]?.days ?? [];
-  const startIso = program?.blockStartedAt ?? program?.createdAt ?? null;
   const totalWeeks = program?.blockWeeks ?? null;
 
+  const assignment = useMemo(
+    () => (program ? assignBodybuildingWeeks(sessions, program.id, days.map((d) => d.id)) : []),
+    [program, sessions, days]
+  );
+
   function doneCountForWeek(weekNumber: number): number {
-    if (!startIso) return 0;
-    const start = new Date(startIso).getTime() + (weekNumber - 1) * WEEK_MS;
-    const end = start + WEEK_MS;
-    const dayIdsDone = new Set(
-      sessions
-        .filter((s) => s.status === "completed" && s.programDayId && new Date(s.date).getTime() >= start && new Date(s.date).getTime() < end)
-        .map((s) => s.programDayId)
-    );
-    return days.filter((d) => dayIdsDone.has(d.id)).length;
+    return assignment.find((w) => w.weekNumber === weekNumber)?.sessionByDay.size ?? 0;
   }
 
   return (

@@ -6,11 +6,10 @@ import { Nav } from "../components/Nav";
 import { SegmentBar } from "../components/SegmentBar";
 import { getProgram, getPowerSplitBlock, getUser, listPowerSplitBlocks, listSessions, ProgramDetail, PsBlock, PsBlockSummary, SessionDto } from "../api";
 import { computeBodybuildingHealth } from "../lib/bodybuildingHealth";
+import { assignBodybuildingWeeks, realCurrentBbWeek } from "../lib/bodybuildingWeeks";
 import { usePremiumStatus } from "../lib/premium";
 import { DAY_FOCUS } from "../lib/powerSplitDisplay";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const LIFT_FIELDS: { key: "squat" | "bench" | "deadlift" | "ohp"; abbr: string; half: keyof PsBlockSummary["maxes"] }[] = [
   { key: "squat", abbr: "Sq", half: "squatHalf" },
@@ -110,23 +109,13 @@ export default function PlanBuilder() {
   }, [bbProgramId]);
 
   const bbDays = bbProgram?.weeks[0]?.days ?? [];
-  const bbBlockWeek =
-    bbProgram?.blockWeeks != null && bbProgram.blockStartedAt
-      ? Math.min(bbProgram.blockWeeks, Math.floor((Date.now() - new Date(bbProgram.blockStartedAt).getTime()) / WEEK_MS) + 1)
-      : null;
-  const bbStartIso = bbProgram?.blockStartedAt ?? bbProgram?.createdAt ?? null;
+  const bbAssignment = useMemo(
+    () => (bbProgram ? assignBodybuildingWeeks(bbSessions, bbProgram.id, bbDays.map((d) => d.id)) : []),
+    [bbProgram, bbSessions, bbDays]
+  );
+  const bbBlockWeek = bbProgram?.blockWeeks != null ? realCurrentBbWeek(bbAssignment, bbProgram.blockWeeks) : null;
   const bbDoneDayIdsThisWeek =
-    bbProgram && bbStartIso && bbBlockWeek != null
-      ? (() => {
-          const start = new Date(bbStartIso).getTime() + (bbBlockWeek - 1) * WEEK_MS;
-          const end = start + WEEK_MS;
-          return new Set(
-            bbSessions
-              .filter((s) => s.status === "completed" && s.programDayId && new Date(s.date).getTime() >= start && new Date(s.date).getTime() < end)
-              .map((s) => s.programDayId)
-          );
-        })()
-      : null;
+    bbBlockWeek != null ? new Set(bbAssignment.find((w) => w.weekNumber === bbBlockWeek)?.sessionByDay.keys() ?? []) : null;
   const bbCurrentDay = bbDoneDayIdsThisWeek ? bbDays.find((d) => !bbDoneDayIdsThisWeek.has(d.id)) ?? bbDays[0] ?? null : null;
 
   const bbWeeklyCompliance = useMemo((): number | null => {
