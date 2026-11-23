@@ -4021,7 +4021,7 @@ export default function ActiveSession() {
           {isInProgress && !readOnly ? (
             <button
               onClick={() => setShowFinishReview(true)}
-              className={`btn-primary h-full px-4 shrink-0 ${workoutFullyDone ? "animate-gt-pulse-glow" : ""}`}
+              className={`btn-primary flex items-center justify-center px-4 shrink-0 ${workoutFullyDone ? "animate-gt-pulse-glow" : ""}`}
               // The glow is a box-shadow ring that extends ~8px past the
               // button's own edge — close enough to the title pill (gap-1.5
               // = 6px) for the two to visually touch/overlap while glowing.
