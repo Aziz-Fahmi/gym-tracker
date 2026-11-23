@@ -34,7 +34,11 @@ interface RequestOptions extends RequestInit {
 // otherwise means the only way to recover is a manual full-page reload (each
 // one gets a fresh connection attempt). A hard timeout turns that silent hang
 // into a real, retryable failure.
-const REQUEST_TIMEOUT_MS = 12000;
+// Public Funnel clients (no Tailscale installed, like a user's phone on
+// plain WiFi/mobile data) go through an extra relay hop that a direct
+// Tailscale connection skips — slower and less consistent, so this needs
+// more headroom than a LAN/tailnet request ever would.
+const REQUEST_TIMEOUT_MS = 20000;
 const RETRY_COUNT = 2;
 const RETRY_DELAY_MS = 800;
 
@@ -99,6 +103,12 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
         queueMutation({ path, method, body: init.body ? JSON.parse(init.body as string) : undefined });
         return offlineFallback() as T;
       }
+      // Nothing cached to fall back to and nothing queueable — surface a
+      // message a user can actually act on instead of the raw browser
+      // string ("signal is aborted without reason", "Failed to fetch"),
+      // which pages like Profile render directly on-screen verbatim.
+      console.error(`Network error for ${method} ${path}:`, e);
+      throw new Error("Connection timed out — check your signal and try again");
     }
     throw e;
   }
