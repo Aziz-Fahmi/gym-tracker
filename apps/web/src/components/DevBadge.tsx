@@ -1,14 +1,11 @@
 import { createPortal } from "react-dom";
 import { Flask } from "@phosphor-icons/react";
+import { isDevInstance } from "../lib/devInstance";
 
-// Dev and prod share the exact same bundle — the only thing that actually
-// differs at runtime is which port served it (see launcher/dev-instance.js:
-// prod is 5173, dev is 5174). A permanently-visible badge here is the
-// cheapest way to never mistake one for the other mid-test.
-const DEV_WEB_PORT = "5174";
-
+// A permanently-visible badge is the cheapest way to never mistake the dev
+// instance for prod mid-test.
 export function DevBadge() {
-  if (typeof window === "undefined" || window.location.port !== DEV_WEB_PORT) return null;
+  if (!isDevInstance()) return null;
   return createPortal(
     <div
       className="fixed top-0 right-0 z-40 flex justify-end pointer-events-none"

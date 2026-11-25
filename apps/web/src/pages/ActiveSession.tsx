@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type { Exercise, ProgramType, RirStatus } from "@gym-tracker/shared";
 import { halfToKg, kgToHalf, rirStatus } from "@gym-tracker/shared";
 import { round1 } from "../lib/powerSplitDisplay";
+import { isDevInstance } from "../lib/devInstance";
 import { ArrowCounterClockwise, ArrowElbowDownRight, ArrowsClockwise, Bicycle, Camera, CaretLeft, CaretRight, Check, CheckCircle, Circle, DotsSixVertical, Fire, GearSix, Link, MagnifyingGlass, Minus, Pause, PencilSimple, Play, Plus, Clock, Sparkle, Star, Timer, Trash, TrendUp, Trophy, Warning, Wind, X } from "@phosphor-icons/react";
 import {
   ActivityDto,
@@ -1943,8 +1944,10 @@ export default function ActiveSession() {
     }
     setCooldownShown(true);
   }, [cooldownShown, canShowCooldown, allSetsJustDone, cooldownShownKey]);
-  const showWarmupCard = canShowWarmup && warmupShown;
-  const showCooldownCard = canShowCooldown && cooldownShown;
+  // Hidden from real users until this feature is properly finished — stays
+  // visible on the dev instance to keep working on it.
+  const showWarmupCard = canShowWarmup && warmupShown && isDevInstance();
+  const showCooldownCard = canShowCooldown && cooldownShown && isDevInstance();
   // Rest timers live here (keyed by entry id), NOT inside ExerciseRestTimer —
   // that component only ever renders for the focused exercise, so if it owned
   // the countdown itself, switching focus to a different exercise mid-rest
@@ -3622,6 +3625,13 @@ export default function ActiveSession() {
   async function saveEntryNotes(entry: EntryDto, notes: string) {
     try {
       await patchEntry(entry.id, { notes });
+      // The textarea is uncontrolled (defaultValue, not value) — nothing
+      // keeps `session` itself in sync with what got typed. Without this, a
+      // `session` refetch/re-render any time after typing but before this
+      // PATCH is reflected back could remount the textarea against the old
+      // `entry.notes` still sitting in state, silently reverting whatever
+      // was just typed.
+      setSession((prev) => (prev ? { ...prev, entries: prev.entries.map((e) => (e.id === entry.id ? { ...e, notes } : e)) } : prev));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -4032,7 +4042,10 @@ export default function ActiveSession() {
               Finish
             </button>
           ) : (
-            <span className="text-xs font-semibold px-[11px] py-[5px] rounded-full shrink-0" style={{ background: "var(--color-accent-900)", color: "var(--color-accent-200)" }}>
+            <span
+              className="flex items-center justify-center text-xs font-semibold px-[11px] rounded-full shrink-0"
+              style={{ background: "var(--color-accent-900)", color: "var(--color-accent-200)" }}
+            >
               Completed
             </span>
           )}
