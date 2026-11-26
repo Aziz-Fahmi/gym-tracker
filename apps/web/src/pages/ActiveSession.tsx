@@ -89,26 +89,34 @@ import {
   showInactivityReminderNotification,
 } from "../lib/workoutNotification";
 
+function measureTextarea(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight}px`;
+}
+
 // Notes fields auto-grow to fit their content instead of offering a manual
 // resize handle — call on mount (as a ref callback) and on every keystroke
 // (onInput) so the height always matches what's actually typed.
 export function resizeTextarea(el: HTMLTextAreaElement | null) {
   if (!el) return;
-  el.style.height = "auto";
-  el.style.height = `${el.scrollHeight}px`;
-  // The ref callback fires on mount, which can race the custom webfont
-  // ("Saira") still loading — scrollHeight measured against the fallback
-  // font's (narrower) metrics can under-count how many lines pre-filled
-  // notes actually need, permanently clipping the box since nothing else
-  // re-measures after that first paint. Re-measure once the real font is
-  // in, cheaply — this resolves instantly (a no-op re-set) on every other
-  // call once fonts are already loaded, e.g. every keystroke's onInput.
+  measureTextarea(el);
+  // The ref callback fires the instant this textarea mounts, which can be
+  // mid-animation (an exercise card expanding, a swipe transition settling)
+  // — scrollHeight measured while the box's real layout hasn't landed yet
+  // under-counts pre-filled notes, clipping them until something else
+  // forces a remount (e.g. swiping the card away and back). Same fix as the
+  // scroll-restore race elsewhere in this file: a single measurement isn't
+  // enough, so retry over ~400ms to catch layout settling late, same window
+  // used for the custom "Saira" webfont (narrower fallback-font metrics
+  // under-measure the same way on a cold load). Cheap no-ops once things
+  // have already settled, which is every other call (every keystroke).
+  // Not cleaned up on unmount — these are short (<=400ms) one-shot timers
+  // guarded by isConnected, and a callback ref's return value isn't wired up
+  // as a cleanup function until React 19 (this app is on 18).
+  window.setTimeout(() => el.isConnected && measureTextarea(el), 150);
+  window.setTimeout(() => el.isConnected && measureTextarea(el), 400);
   if (typeof document !== "undefined" && document.fonts) {
-    document.fonts.ready.then(() => {
-      if (!el.isConnected) return;
-      el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
-    });
+    document.fonts.ready.then(() => el.isConnected && measureTextarea(el));
   }
 }
 

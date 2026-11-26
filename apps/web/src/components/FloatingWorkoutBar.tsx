@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Check, Trash } from "@phosphor-icons/react";
-import { ActivityLogDto, deleteActivityLog, deleteSession, EntryDto, getExerciseRestDefaults, listActivityLogs, listSessions, patchSet, SessionDto, SetLogDto } from "../api";
+import { ActivityLogDto, deleteActivityLog, deleteSession, EntryDto, getExerciseRestDefaults, patchSet, SessionDto, SetLogDto } from "../api";
 import { getWorkoutName } from "../lib/workoutActions";
+import { refreshActiveWorkout, useActiveWorkoutState } from "../lib/activeWorkoutStore";
 import { useConfirm } from "./ConfirmDialog";
 import { toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
 import { playRestEndSound } from "../lib/sound";
@@ -107,26 +108,24 @@ export function FloatingWorkoutBar() {
 
   // Re-check on every navigation so starting/finishing a workout or a
   // standalone activity elsewhere in the app is picked up without a store.
+  // The actual fetch is shared (activeWorkoutStore) with useActiveWorkoutBar
+  // — used on ~28 pages — so this no longer fires its own duplicate
+  // listSessions()/listActivityLogs() pair on top of every one of those.
+  const { sessions, activityLogs } = useActiveWorkoutState();
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([listSessions(), listActivityLogs()])
-      .then(([sessions, logs]) => {
-        if (cancelled) return;
-        const session = sessions.find((s) => s.status === "in_progress");
-        if (session) {
-          setActive({ kind: "session", session });
-          return;
-        }
-        // Only a standalone activity (not one attached to a workout, which
-        // is already covered by that workout's own session bar) counts here.
-        const log = logs.find((l) => l.status === "in_progress" && !l.sessionId);
-        setActive(log ? { kind: "activity", log } : null);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    refreshActiveWorkout();
   }, [location.pathname]);
+  useEffect(() => {
+    const session = sessions.find((s) => s.status === "in_progress");
+    if (session) {
+      setActive({ kind: "session", session });
+      return;
+    }
+    // Only a standalone activity (not one attached to a workout, which is
+    // already covered by that workout's own session bar) counts here.
+    const log = activityLogs.find((l) => l.status === "in_progress" && !l.sessionId);
+    setActive(log ? { kind: "activity", log } : null);
+  }, [sessions, activityLogs]);
 
   useEffect(() => {
     if (!active) return;
