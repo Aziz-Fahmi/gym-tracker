@@ -96,6 +96,20 @@ export function resizeTextarea(el: HTMLTextAreaElement | null) {
   if (!el) return;
   el.style.height = "auto";
   el.style.height = `${el.scrollHeight}px`;
+  // The ref callback fires on mount, which can race the custom webfont
+  // ("Saira") still loading — scrollHeight measured against the fallback
+  // font's (narrower) metrics can under-count how many lines pre-filled
+  // notes actually need, permanently clipping the box since nothing else
+  // re-measures after that first paint. Re-measure once the real font is
+  // in, cheaply — this resolves instantly (a no-op re-set) on every other
+  // call once fonts are already loaded, e.g. every keystroke's onInput.
+  if (typeof document !== "undefined" && document.fonts) {
+    document.fonts.ready.then(() => {
+      if (!el.isConnected) return;
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    });
+  }
 }
 
 // Warmup sets don't count toward the working-set numbering — the first working

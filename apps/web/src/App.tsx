@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { HashRouter, Route, Routes } from "react-router-dom";
+import { HashRouter, Route, Routes, useParams } from "react-router-dom";
 import { getAuthStatus, getUser, returnToAdmin, type ImpersonatedBy } from "./api";
 import { applyAppTheme } from "./components/cardColors";
 import { SplashScreen } from "./components/SplashScreen";
@@ -58,6 +58,27 @@ const FindFriends = lazy(() => import("./pages/FindFriends"));
 const Notifications = lazy(() => import("./pages/Notifications"));
 const ActiveSession = lazy(() => import("./pages/ActiveSession"));
 const ActiveActivity = lazy(() => import("./pages/ActiveActivity"));
+
+// Both pages key a pile of session-scoped state off `id` (rest timers, pause
+// state, timing state, removed-slots, etc.) via one-time lazy useState
+// initializers read from sessionStorage/localStorage — correct only if the
+// component actually remounts when `id` changes. React Router reuses the
+// same component instance across navigations within the same <Route> (same
+// path pattern, different param), so going from one workout/activity
+// straight to another in-app (e.g. live workout -> Profile -> a different
+// past workout) left all of that state holding the FIRST id's values while
+// the page displayed the second id's data — including the live workout's
+// own elapsed/pause state, which is why its timer could look permanently
+// stuck/gone even back on its own page. Keying by `id` forces a full
+// unmount/remount on every id change, same as a hard navigation would.
+function ActiveSessionRoute() {
+  const { id } = useParams<{ id: string }>();
+  return <ActiveSession key={id} />;
+}
+function ActiveActivityRoute() {
+  const { id } = useParams<{ id: string }>();
+  return <ActiveActivity key={id} />;
+}
 const CreateRoutine = lazy(() => import("./pages/CreateRoutine"));
 const Settings = lazy(() => import("./pages/Settings"));
 const AccountSettings = lazy(() => import("./pages/AccountSettings"));
@@ -191,8 +212,8 @@ export default function App() {
         <Route path="/routine/:id/view" element={<PublicRoutineDetail />} />
         <Route path="/friends" element={<FindFriends />} />
         <Route path="/notifications" element={<Notifications />} />
-        <Route path="/session/:id" element={<ActiveSession />} />
-        <Route path="/activity/:id" element={<ActiveActivity />} />
+        <Route path="/session/:id" element={<ActiveSessionRoute />} />
+        <Route path="/activity/:id" element={<ActiveActivityRoute />} />
         <Route path="/routines/new" element={<CreateRoutine />} />
         <Route path="/routines/:id/edit" element={<CreateRoutine />} />
         <Route path="/settings" element={<Settings />} />

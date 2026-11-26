@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { ArrowCounterClockwise, Barbell, CaretDown, MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
-import { getUser, listSessions, SessionDto } from "../api";
+import { ActivityLogDto, getUser, listActivityLogs, listSessions, SessionDto } from "../api";
 import { Nav } from "../components/Nav";
 import { FeedSection } from "../components/FeedSection";
 import { FriendSuggestions } from "../components/FriendSuggestions";
@@ -27,6 +27,7 @@ export default function Home() {
   const hasFloatingBar = useActiveWorkoutBar();
   const { t, tRaw } = useT();
   const [sessions, setSessions] = useState<SessionDto[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [feedMuscles, setFeedMuscles] = useState<string[]>([]);
@@ -70,6 +71,13 @@ export default function Home() {
       .then(setSessions)
       .catch((e) => setError(e.message))
       .finally(() => setSessionsLoaded(true));
+  }, []);
+
+  // Standalone (non-workout) activity logs count toward the weekly goal too
+  // — Progress.tsx's ring already includes them, and this toast needs to
+  // agree with that number instead of under-counting sessions only.
+  useEffect(() => {
+    listActivityLogs().then(setActivityLogs).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -119,7 +127,8 @@ export default function Home() {
   }
 
   const weekStart = startOfWeek(new Date());
-  const doneThisWeek = sessions.filter((s) => s.status === "completed" && new Date(s.date) >= weekStart).length;
+  const standaloneActivityLogs = activityLogs.filter((l) => !l.sessionId);
+  const doneThisWeek = [...sessions, ...standaloneActivityLogs].filter((h) => h.status === "completed" && new Date(h.date) >= weekStart).length;
   const goalRemaining = Math.max(0, weeklyGoal - doneThisWeek);
 
   useEffect(() => {
