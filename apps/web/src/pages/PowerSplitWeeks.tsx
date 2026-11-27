@@ -26,6 +26,7 @@ import {
   PsWeek,
   removePowerSplitWeek,
   getPowerSplitBlock,
+  SessionDto,
 } from "../api";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
@@ -45,6 +46,7 @@ export default function PowerSplitWeeksPage() {
   const [closing, setClosing] = useState(false);
   const [blockCelebration, setBlockCelebration] = useState<{ summaries: PsLiftSummary[]; accessoryOverrides: PsOverride[] } | null>(null);
   const [doneByWeek, setDoneByWeek] = useState<Record<number, number>>({});
+  const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const { confirm, dialog } = useConfirm();
 
@@ -66,6 +68,7 @@ export default function PowerSplitWeeksPage() {
     if (!block) return;
     listSessions()
       .then((sessions) => {
+        setSessions(sessions);
         const counts: Record<number, number> = {};
         for (const w of block.weeks) {
           let n = 0;
@@ -253,6 +256,7 @@ export default function PowerSplitWeeksPage() {
         <CloseSheet
           block={block}
           exercises={exercises}
+          sessions={sessions}
           onClose={() => setClosing(false)}
           onConfirm={async (summaries, accessoryOverrides) => {
             await refresh(() => closePowerSplitBlock(blockId, summaries));
@@ -376,24 +380,82 @@ function accessoryFeedbackCandidates(block: PsBlock): AccessoryFeedbackCandidate
   return list;
 }
 
+// The same week blockClose.ts's e1rmFromTopSet is meant to be fed from — the
+// final progressive (wave/extension) week, never the deload (see
+// packages/shared/src/powerSplit/extension.ts's own lastProgressiveWeek).
+function lastProgressiveWeek(block: PsBlock): PsWeek | undefined {
+  const progressive = block.weeks.filter((w) => w.type !== "deload");
+  return progressive[progressive.length - 1];
+}
+
+// Finds what the lifter actually logged for a main lift's top-line set in
+// the block's final progressive week, so the close-block sheet can start
+// from the real number instead of asking the lifter to remember and re-type
+// it. Positional matching against planned (non-warmup) groups, same
+// convention as powerSplitHealth.ts's setsForExerciseBlock — picks the
+// heaviest logged, completed set within the lift's own work/top group
+// (ties broken by more reps), or null if that week was never logged.
+function detectedTopSet(block: PsBlock, sessions: SessionDto[], lift: (typeof LIFTS)[number]): { weightKg: number; reps: number; rir: number | null } | null {
+  const week = lastProgressiveWeek(block);
+  if (!week) return null;
+  const sessionName = `Day ${lift.dayId} — Block ${block.blockNumber}, Week ${week.weekNumber}`;
+  const session = sessions.find((s) => s.status === "completed" && s.name === sessionName);
+  if (!session) return null;
+  const ex = week.days[lift.dayId]?.find((e) => e.lineId === lift.lineId);
+  if (!ex) return null;
+  const entry = session.entries.find((e) => e.exercise.name === ex.exerciseName);
+  if (!entry) return null;
+  const workingGroups = ex.groups.filter((g) => !g.isWarmup);
+  const loggedWorking = entry.sets
+    .filter((s) => !s.isWarmup)
+    .slice()
+    .sort((a, b) => a.setNumber - b.setNumber);
+  let li = 0;
+  let best: { weightKg: number; reps: number; rir: number | null } | null = null;
+  for (const g of workingGroups) {
+    for (let i = 0; i < g.sets; i++) {
+      const logged = loggedWorking[li];
+      li++;
+      if (g.key !== lift.groupKey || !logged?.isDone) continue;
+      if (!best || logged.weight > best.weightKg || (logged.weight === best.weightKg && logged.reps > best.reps)) {
+        best = { weightKg: logged.weight, reps: logged.reps, rir: logged.rir ?? null };
+      }
+    }
+  }
+  return best;
+}
+
 function CloseSheet({
   block,
   exercises,
+  sessions,
   onClose,
   onConfirm,
 }: {
   block: PsBlock;
   exercises: Exercise[];
+  sessions: SessionDto[];
   onClose: () => void;
   onConfirm: (summaries: PsLiftSummary[], accessoryOverrides: PsOverride[]) => Promise<void>;
 }) {
   const incrementHalf = barbellIncrementHalf(block.plates);
   const [decisions, setDecisions] = useState<Record<PsLiftId, "clean" | "grind" | "missed">>({ bench: "clean", squat: "clean", deadlift: "clean", ohp: "clean" });
-  const [topSets, setTopSets] = useState<Record<PsLiftId, { weightKg: number; reps: number; rir: number | null }>>({
-    bench: { weightKg: 0, reps: 1, rir: null },
-    squat: { weightKg: 0, reps: 1, rir: null },
-    deadlift: { weightKg: 0, reps: 1, rir: null },
-    ohp: { weightKg: 0, reps: 1, rir: null },
+  // What was actually logged for each lift's top-line set, computed once up
+  // front — used both to pre-fill topSets below and to show the "detected
+  // from your logged set" caption, so the lifter just confirms clean/grind/
+  // missed instead of re-typing their own top set.
+  const detected = useMemo(
+    () =>
+      Object.fromEntries(LIFTS.map((lift) => [lift.key, detectedTopSet(block, sessions, lift)])) as Record<PsLiftId, { weightKg: number; reps: number; rir: number | null } | null>,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  // Still a plain editable field underneath for the rare case a week wasn't
+  // logged (falls back to 0/1/no RIR) or the detected value needs a
+  // correction.
+  const [topSets, setTopSets] = useState<Record<PsLiftId, { weightKg: number; reps: number; rir: number | null }>>(() => {
+    const fallback = { weightKg: 0, reps: 1, rir: null as number | null };
+    return { bench: detected.bench ?? fallback, squat: detected.squat ?? fallback, deadlift: detected.deadlift ?? fallback, ohp: detected.ohp ?? fallback };
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -492,11 +554,16 @@ function CloseSheet({
                 ))}
               </div>
               {decisions[lift.key] === "clean" && (
-                <div className="grid grid-cols-3 gap-1.5">
-                  <MiniNumberField label="Weight (kg)" value={top.weightKg} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], weightKg: v } }))} />
-                  <MiniNumberField label="Reps" value={top.reps} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], reps: v } }))} step={1} />
-                  <MiniNumberField label="RIR (opt.)" value={top.rir ?? 0} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], rir: v } }))} step={1} />
-                </div>
+                <>
+                  <span className="text-[11px]" style={{ color: detected[lift.key] ? "var(--color-accent)" : "var(--color-neutral-500)" }}>
+                    {detected[lift.key] ? "Filled in from your heaviest logged set this block — adjust if needed." : "Nothing logged for this lift's top set — enter it manually."}
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <MiniNumberField label="Weight (kg)" value={top.weightKg} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], weightKg: v } }))} />
+                    <MiniNumberField label="Reps" value={top.reps} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], reps: v } }))} step={1} />
+                    <MiniNumberField label="RIR (opt.)" value={top.rir ?? 0} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], rir: v } }))} step={1} />
+                  </div>
+                </>
               )}
               {summary.warning && (
                 <span className="text-[11px]" style={{ color: "#e8b84b" }}>
@@ -517,12 +584,19 @@ function CloseSheet({
               const feedback = accessoryFeedback[c.name] ?? "same";
               const image = exercises.find((e) => e.name === c.name);
               return (
-                <div key={c.name} className="rounded-2xl p-3 flex items-center gap-2" style={{ background: "var(--color-neutral-900)" }}>
-                  <span className="w-8 h-8 shrink-0 rounded-full overflow-hidden">
-                    <EntityImage name={c.name} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
+                // Name + 3 buttons on one row used to squeeze the name down
+                // to almost nothing on a phone-width screen ("Too easy"/
+                // "Just right"/"Too hard" alone eat most of the row) —
+                // buttons now sit on their own row underneath so the name
+                // always gets the full width.
+                <div key={c.name} className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--color-neutral-900)" }}>
+                  <span className="flex items-center gap-2">
+                    <span className="w-8 h-8 shrink-0 rounded-full overflow-hidden">
+                      <EntityImage name={c.name} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
+                    </span>
+                    <span className="flex-1 text-sm font-medium min-w-0 truncate">{c.name}</span>
                   </span>
-                  <span className="flex-1 text-sm font-medium min-w-0 truncate">{c.name}</span>
-                  <div className="flex gap-1.5 shrink-0">
+                  <div className="flex gap-1.5">
                     {([
                       ["easier", "Too easy"],
                       ["same", "Just right"],
@@ -531,7 +605,7 @@ function CloseSheet({
                       <button
                         key={val}
                         onClick={() => setAccessoryFeedback((prev) => ({ ...prev, [c.name]: val }))}
-                        className="h-8 px-2.5 rounded-full text-[11px] font-semibold whitespace-nowrap"
+                        className="flex-1 h-8 rounded-full text-[11px] font-semibold whitespace-nowrap"
                         style={{
                           border: `1px solid ${feedback === val ? "var(--neon)" : "var(--color-neutral-700)"}`,
                           background: feedback === val ? "var(--neon)" : "transparent",
