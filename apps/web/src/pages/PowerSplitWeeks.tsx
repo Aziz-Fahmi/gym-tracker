@@ -375,6 +375,7 @@ function firstWeekPercentFor(block: PsBlock, lift: (typeof LIFTS)[number]): numb
 interface AccessoryFeedbackCandidate {
   name: string;
   deltaHalf: number; // this exercise's own week-1→week-2 table step, reused as "one notch"
+  weightHalf: number | null; // the frozen planned weight (week 1) — null for a bodyweight-only move with no weighted group
   avgSets: number | null; // null = never logged anywhere in this block
   avgReps: number | null;
 }
@@ -425,7 +426,7 @@ function accessoryFeedbackCandidates(block: PsBlock, sessions: SessionDto[]): Ac
       const g1 = ex.groups.find((g) => !g.isWarmup);
       const g2 = ex2?.groups.find((g) => !g.isWarmup);
       const { avgSets, avgReps } = averageAccessoryPerformance(block, sessions, ex.exerciseName);
-      list.push({ name: ex.exerciseName, deltaHalf: g1 && g2 ? g2.weightHalf - g1.weightHalf : 0, avgSets, avgReps });
+      list.push({ name: ex.exerciseName, deltaHalf: g1 && g2 ? g2.weightHalf - g1.weightHalf : 0, weightHalf: g1?.weightHalf ?? null, avgSets, avgReps });
     }
   }
   return list;
@@ -607,7 +608,7 @@ function CloseSheet({
                   </button>
                 ))}
               </div>
-              {decisions[lift.key] === "clean" && (
+              {decisions[lift.key] === "clean" ? (
                 <>
                   <span className="text-[11px]" style={{ color: detected[lift.key] ? "var(--color-accent)" : "var(--color-neutral-500)" }}>
                     {detected[lift.key] ? "Filled in from your heaviest logged set this block — adjust if needed." : "Nothing logged for this lift's top set — enter it manually."}
@@ -618,6 +619,17 @@ function CloseSheet({
                     <MiniNumberField label="RIR (opt.)" value={top.rir ?? 0} onChange={(v) => setTopSets((p) => ({ ...p, [lift.key]: { ...p[lift.key], rir: v } }))} step={1} />
                   </div>
                 </>
+              ) : (
+                // Grind/missed never move the max regardless of what was
+                // logged (see suggestedMaxForLift — only "clean" uses the
+                // e1RM at all), so these fields stay plain text here instead
+                // of editable — but the actual logged weight still shows,
+                // instead of just vanishing the moment you pick Grind/Missed.
+                <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                  {detected[lift.key]
+                    ? `Logged: ${detected[lift.key]!.weightKg}kg × ${detected[lift.key]!.reps}${detected[lift.key]!.rir != null ? ` @ RIR ${detected[lift.key]!.rir}` : ""}. Grind/missed holds the max regardless.`
+                    : "Nothing logged for this lift's top set. Grind/missed holds the max regardless."}
+                </span>
               )}
               {summary.warning && (
                 <span className="text-[11px]" style={{ color: "#e8b84b" }}>
@@ -651,6 +663,7 @@ function CloseSheet({
                     <span className="flex-1 min-w-0 flex flex-col">
                       <span className="text-sm font-medium truncate">{c.name}</span>
                       <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                        {c.weightHalf ? `${formatKg(c.weightHalf)} kg · ` : ""}
                         {c.avgSets != null && c.avgReps != null ? `Avg ${c.avgSets} sets × ${c.avgReps} reps` : "Not logged this block"}
                       </span>
                     </span>
