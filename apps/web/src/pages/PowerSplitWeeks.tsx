@@ -20,7 +20,9 @@ import {
   listSessions,
   PsBlock,
   PsDayId,
+  PsExerciseBlock,
   PsLiftId,
+  PsSetGroup,
   PsLiftSummary,
   PsOverride,
   PsWeek,
@@ -336,30 +338,78 @@ function WeekRow({ week, isDeload, done, onClick }: { week: PsWeek; isDeload: bo
   );
 }
 
-const LIFTS: { key: PsLiftId; label: string; dayId: PsDayId; lineId: string; groupKey: string }[] = [
-  { key: "bench", label: "Bench", dayId: 1, lineId: "d1_bench_work", groupKey: "work" },
-  { key: "squat", label: "Squat", dayId: 1, lineId: "d1_squat_work", groupKey: "work" },
-  { key: "deadlift", label: "Deadlift", dayId: 2, lineId: "d2_deadlift_work", groupKey: "work" },
-  { key: "ohp", label: "OHP", dayId: 3, lineId: "d3_ohp", groupKey: "top" },
+// Which "work"/"top" group is the real top-line set is derived (see
+// topLineGroup below) rather than hardcoded here — it varies per line (e.g.
+// bench's own work line keys its real set "top", not "work") and a stale
+// guess here previously caused firstWeekPercentFor/detectedTopSet to pick a
+// warmup group by accident.
+const LIFTS: { key: PsLiftId; label: string; dayId: PsDayId; lineId: string }[] = [
+  { key: "bench", label: "Bench", dayId: 1, lineId: "d1_bench_work" },
+  { key: "squat", label: "Squat", dayId: 1, lineId: "d1_squat_work" },
+  { key: "deadlift", label: "Deadlift", dayId: 2, lineId: "d2_deadlift_work" },
+  { key: "ohp", label: "OHP", dayId: 3, lineId: "d3_ohp" },
 ];
+
+// The real top-line (test) set for a main lift's line — whichever "work"/
+// "top" group (naming varies per line: bench/squat/deadlift's own work line
+// keys its real set "top", not "work"; OHP's does use "top" too) carries the
+// heaviest PLANNED weight among that exercise's non-warmup groups. Same
+// convention as powerSplitHealth.ts's TopSetPoint. `lift.groupKey` used to be
+// matched directly, but every main-lift line also has a "work"-keyed WARMUP
+// group listed first, so a plain `.find(g => g.key === lift.groupKey)` could
+// silently grab that warmup group instead of the real set — this picks the
+// heaviest candidate instead of the first-matching-key one.
+function topLineGroup(ex: PsExerciseBlock | undefined): PsSetGroup | undefined {
+  const candidates = ex?.groups.filter((g) => !g.isWarmup && (g.key === "work" || g.key === "top")) ?? [];
+  if (candidates.length === 0) return undefined;
+  return candidates.reduce((best, g) => (g.weightHalf > best.weightHalf ? g : best));
+}
 
 function firstWeekPercentFor(block: PsBlock, lift: (typeof LIFTS)[number]): number {
   const week1 = block.weeks.find((w) => w.weekNumber === 1)!;
   const ex = week1.days[lift.dayId].find((e) => e.lineId === lift.lineId);
-  const group = ex?.groups.find((g) => g.key === lift.groupKey) ?? ex?.groups.find((g) => !g.isWarmup);
+  const group = topLineGroup(ex) ?? ex?.groups.find((g) => !g.isWarmup);
   return group?.targetPercent ?? 70;
 }
 
 interface AccessoryFeedbackCandidate {
   name: string;
   deltaHalf: number; // this exercise's own week-1→week-2 table step, reused as "one notch"
+  avgSets: number | null; // null = never logged anywhere in this block
+  avgReps: number | null;
+}
+
+// Averaged across every completed session in the block that logged this
+// exercise (not just week 1/2, unlike the weight-delta above) — the planned
+// sets/reps are a target, this is what the lifter actually did, which is
+// what they asked to see here alongside the easier/same/harder call.
+function averageAccessoryPerformance(block: PsBlock, sessions: SessionDto[], exerciseName: string): { avgSets: number | null; avgReps: number | null } {
+  let loggedOccurrences = 0;
+  let totalSets = 0;
+  let totalReps = 0;
+  let totalLoggedSets = 0;
+  for (const week of block.weeks) {
+    for (const dayId of [1, 2, 3, 4] as PsDayId[]) {
+      const sessionName = `Day ${dayId} — Block ${block.blockNumber}, Week ${week.weekNumber}`;
+      const session = sessions.find((s) => s.status === "completed" && s.name === sessionName);
+      const entry = session?.entries.find((e) => e.exercise.name === exerciseName);
+      const done = entry?.sets.filter((s) => !s.isWarmup && s.isDone) ?? [];
+      if (done.length === 0) continue;
+      loggedOccurrences++;
+      totalSets += done.length;
+      totalLoggedSets += done.length;
+      totalReps += done.reduce((sum, s) => sum + s.reps, 0);
+    }
+  }
+  if (loggedOccurrences === 0) return { avgSets: null, avgReps: null };
+  return { avgSets: Math.round(totalSets / loggedOccurrences), avgReps: Math.round(totalReps / totalLoggedSets) };
 }
 
 // Accessory/bodybuilding weight never moves during a block (it's frozen —
 // see powerSplitDisplay.ts/buildAccessoryWaveWeek) — this is the only place
 // it can move at all: a 3-way call per exercise at close time, turned into
 // whole-block overrides seeded into the next block at creation.
-function accessoryFeedbackCandidates(block: PsBlock): AccessoryFeedbackCandidate[] {
+function accessoryFeedbackCandidates(block: PsBlock, sessions: SessionDto[]): AccessoryFeedbackCandidate[] {
   const week1 = block.weeks.find((w) => w.weekNumber === 1);
   const week2 = block.weeks.find((w) => w.weekNumber === 2);
   if (!week1) return [];
@@ -374,7 +424,8 @@ function accessoryFeedbackCandidates(block: PsBlock): AccessoryFeedbackCandidate
       const ex2 = week2?.days[dayId]?.find((e) => e.exerciseName === ex.exerciseName && e.lineId === null);
       const g1 = ex.groups.find((g) => !g.isWarmup);
       const g2 = ex2?.groups.find((g) => !g.isWarmup);
-      list.push({ name: ex.exerciseName, deltaHalf: g1 && g2 ? g2.weightHalf - g1.weightHalf : 0 });
+      const { avgSets, avgReps } = averageAccessoryPerformance(block, sessions, ex.exerciseName);
+      list.push({ name: ex.exerciseName, deltaHalf: g1 && g2 ? g2.weightHalf - g1.weightHalf : 0, avgSets, avgReps });
     }
   }
   return list;
@@ -393,8 +444,9 @@ function lastProgressiveWeek(block: PsBlock): PsWeek | undefined {
 // from the real number instead of asking the lifter to remember and re-type
 // it. Positional matching against planned (non-warmup) groups, same
 // convention as powerSplitHealth.ts's setsForExerciseBlock — picks the
-// heaviest logged, completed set within the lift's own work/top group
-// (ties broken by more reps), or null if that week was never logged.
+// heaviest logged, completed set within the real top-line group (see
+// topLineGroup; ties broken by more reps), or null if that week was never
+// logged.
 function detectedTopSet(block: PsBlock, sessions: SessionDto[], lift: (typeof LIFTS)[number]): { weightKg: number; reps: number; rir: number | null } | null {
   const week = lastProgressiveWeek(block);
   if (!week) return null;
@@ -406,6 +458,8 @@ function detectedTopSet(block: PsBlock, sessions: SessionDto[], lift: (typeof LI
   const entry = session.entries.find((e) => e.exercise.name === ex.exerciseName);
   if (!entry) return null;
   const workingGroups = ex.groups.filter((g) => !g.isWarmup);
+  const targetGroup = topLineGroup(ex);
+  if (!targetGroup) return null;
   const loggedWorking = entry.sets
     .filter((s) => !s.isWarmup)
     .slice()
@@ -416,7 +470,7 @@ function detectedTopSet(block: PsBlock, sessions: SessionDto[], lift: (typeof LI
     for (let i = 0; i < g.sets; i++) {
       const logged = loggedWorking[li];
       li++;
-      if (g.key !== lift.groupKey || !logged?.isDone) continue;
+      if (g !== targetGroup || !logged?.isDone) continue;
       if (!best || logged.weight > best.weightKg || (logged.weight === best.weightKg && logged.reps > best.reps)) {
         best = { weightKg: logged.weight, reps: logged.reps, rir: logged.rir ?? null };
       }
@@ -460,7 +514,7 @@ function CloseSheet({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const accessoryCandidates = useMemo(() => accessoryFeedbackCandidates(block), [block]);
+  const accessoryCandidates = useMemo(() => accessoryFeedbackCandidates(block, sessions), [block, sessions]);
   const [accessoryFeedback, setAccessoryFeedback] = useState<Record<string, "easier" | "same" | "harder">>({});
 
   const maxHalf = (lift: PsLiftId) =>
@@ -594,7 +648,12 @@ function CloseSheet({
                     <span className="w-8 h-8 shrink-0 rounded-full overflow-hidden">
                       <EntityImage name={c.name} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
                     </span>
-                    <span className="flex-1 text-sm font-medium min-w-0 truncate">{c.name}</span>
+                    <span className="flex-1 min-w-0 flex flex-col">
+                      <span className="text-sm font-medium truncate">{c.name}</span>
+                      <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                        {c.avgSets != null && c.avgReps != null ? `Avg ${c.avgSets} sets × ${c.avgReps} reps` : "Not logged this block"}
+                      </span>
+                    </span>
                   </span>
                   <div className="flex gap-1.5">
                     {([
