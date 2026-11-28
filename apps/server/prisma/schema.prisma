@@ -649,6 +649,17 @@ model PowerSplitBlock {
   warmupPrefs    String  @default("[]") // JSON WarmupPref[] — lifter's own saved warm-up-set-count habit per main lift
   lockedWeekNumbers String @default("[]") // JSON number[]
   heldAccessories String @default("[]") // JSON string[] — accessory exercise names opted out of extension-week weight increments
+  // Fully hand-authored weeks (JSON Week[], see materializeWeeks) for a block
+  // whose content doesn't fit the rule engine's one fixed template (custom
+  // day structure per week, no deload, exercises moved between days, etc).
+  // null (the normal case) means weeks are generated as usual from
+  // plates/maxes/overrides/extensions. When set, materializeWeeks returns
+  // this directly instead of calling generateBlock/addExtensionWeek —
+  // overrides/warmupPrefs still apply on top, since both operate generically
+  // on any Week[]; extensionWeeksTaken/lockedWeekNumbers are meaningless here
+  // and the web UI hides add/remove-week controls once no week is type
+  // "deload" (see PowerSplitWeeks.tsx's deloadWeek).
+  customWeeks    String?
   version        Int     @default(1) // optimistic concurrency — every write increments this; stale writes (client sent an old `version`) are rejected
   startedAt      DateTime @default(now())
   closedAt       DateTime?

@@ -157,8 +157,14 @@ export default function PowerSplitWeeksPage() {
     navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides, prefillWarmupPrefs } });
   }
 
-  const deloadWeek = block.weeks[block.weeks.length - 1];
-  const nonDeloadWeeks = block.weeks.slice(0, -1);
+  // A hand-authored custom block (see build-block2-style scripts — no
+  // generateBlock/addExtensionWeek involvement) can have no deload week at
+  // all, unlike every auto-generated block which always ends in one.
+  // Assuming the LAST week is always the deload used to be safe because
+  // that was always true for a generated block; it silently mislabels a
+  // custom block's final (often heaviest) week as "Deload" instead.
+  const deloadWeek = block.weeks.find((w) => w.type === "deload");
+  const nonDeloadWeeks = deloadWeek ? block.weeks.filter((w) => w !== deloadWeek) : block.weeks;
   const isClosed = !!block.closedAt;
 
   return (
@@ -219,10 +225,11 @@ export default function PowerSplitWeeksPage() {
           <WeekRow key={w.weekNumber} week={w} isDeload={false} done={doneByWeek[w.weekNumber] ?? 0} onClick={() => navigate(`/workout/power-split/${blockId}/week/${w.weekNumber}`)} />
         ))}
 
-        {/* Only offered once the base 4 weeks exist (always true) and the
-            block isn't closed — sits right before the deload row, the same
-            spot "+Add week" always lived relative to the week list. */}
-        {!isClosed && (
+        {/* Adding/removing weeks needs a deload to insert before (see
+            addExtensionWeek/removeLastExtensionWeek, both of which require
+            one) — a custom block with no deload at all just doesn't offer
+            this, rather than throwing the moment it's tapped. */}
+        {!isClosed && deloadWeek && (
           <button
             onClick={handleAddWeek}
             disabled={busy}
@@ -233,7 +240,7 @@ export default function PowerSplitWeeksPage() {
             Add another week
           </button>
         )}
-        {!isClosed && block.extensionWeeksTaken > 0 && (
+        {!isClosed && deloadWeek && block.extensionWeeksTaken > 0 && (
           <button
             onClick={handleRemoveWeek}
             disabled={busy}
@@ -245,7 +252,9 @@ export default function PowerSplitWeeksPage() {
           </button>
         )}
 
-        <WeekRow week={deloadWeek} isDeload done={doneByWeek[deloadWeek.weekNumber] ?? 0} onClick={() => navigate(`/workout/power-split/${blockId}/week/${deloadWeek.weekNumber}`)} />
+        {deloadWeek && (
+          <WeekRow week={deloadWeek} isDeload done={doneByWeek[deloadWeek.weekNumber] ?? 0} onClick={() => navigate(`/workout/power-split/${blockId}/week/${deloadWeek.weekNumber}`)} />
+        )}
       </div>
 
       {!isClosed && (

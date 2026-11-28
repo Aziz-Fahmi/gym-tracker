@@ -31,6 +31,7 @@ export interface PowerSplitBlockRow {
   overrides: string;
   warmupPrefs: string;
   lockedWeekNumbers: string;
+  customWeeks: string | null;
   version: number;
   startedAt: Date;
   closedAt: Date | null;
@@ -52,9 +53,18 @@ export function materializeWeeks(row: PowerSplitBlockRow): Week[] {
   const overrides: Override[] = JSON.parse(row.overrides);
   const lockedWeekNumbers: number[] = JSON.parse(row.lockedWeekNumbers);
 
-  let weeks = generateBlock({ plates, maxes, overrides: [] }).weeks;
-  for (let i = 0; i < row.extensionWeeksTaken; i++) {
-    weeks = addExtensionWeek(weeks, { plates, maxes });
+  // A hand-authored block (content the rule engine's one fixed template
+  // can't represent — custom day structure per week, no deload, exercises
+  // moved between days) stores its weeks directly instead of being
+  // generated. Overrides/warmupPrefs still apply below since both are
+  // generic transforms over any Week[], regardless of where it came from.
+  let weeks: Week[] = row.customWeeks
+    ? JSON.parse(row.customWeeks)
+    : generateBlock({ plates, maxes, overrides: [] }).weeks;
+  if (!row.customWeeks) {
+    for (let i = 0; i < row.extensionWeeksTaken; i++) {
+      weeks = addExtensionWeek(weeks, { plates, maxes });
+    }
   }
   weeks = weeks.map((w) => (lockedWeekNumbers.includes(w.weekNumber) ? { ...w, locked: true } : w));
   weeks = applyOverrides(weeks, overrides, maxHalfForLift(maxes));
