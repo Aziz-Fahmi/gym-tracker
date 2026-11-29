@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, CaretRight, ClockCounterClockwise, Stack, Ticket, UsersThree } from "@phosphor-icons/react";
+import { Barbell, CaretRight, ClockCounterClockwise, Lightbulb, Stack, Ticket, UsersThree } from "@phosphor-icons/react";
 import { getAdminUsers, getInvites, getMarkedExercises } from "../api";
 import { BackButton } from "../components/BackButton";
 
@@ -16,6 +16,7 @@ const CARDS = [
   { to: "/settings/admin/invites", icon: Ticket, title: "Invites", desc: "Mint invite codes, track who's used one" },
   { to: "/settings/admin/exercise-cleanup", icon: Stack, title: "Exercise cleanup", desc: "Review duplicates, bulk-delete unused flagged exercises" },
   { to: "/settings/admin/audit", icon: ClockCounterClockwise, title: "Audit log", desc: "Every admin edit across every account" },
+  { to: "/settings/admin/tips", icon: Lightbulb, title: "Tips", desc: "Manage tip categories and the tips library" },
 ] as const;
 
 // Single landing page for everything admin-only — previously these four

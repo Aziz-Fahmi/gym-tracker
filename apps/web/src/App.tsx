@@ -31,6 +31,9 @@ const RoutinesManage = lazy(() => import("./pages/RoutinesManage"));
 const ActivitiesPicker = lazy(() => import("./pages/ActivitiesPicker"));
 const ExerciseLibraryPage = lazy(() => import("./pages/ExerciseLibraryPage"));
 const StretchesPage = lazy(() => import("./pages/StretchesPage"));
+const TipsLibrary = lazy(() => import("./pages/TipsLibrary"));
+const TipCategoryPage = lazy(() => import("./pages/TipCategoryPage"));
+const TipDetail = lazy(() => import("./pages/TipDetail"));
 const ExerciseDetail = lazy(() => import("./pages/ExerciseDetail"));
 const ExercisePickerPage = lazy(() => import("./pages/ExercisePickerPage"));
 const AddActivityPickerPage = lazy(() => import("./pages/AddActivityPickerPage"));
@@ -83,6 +86,7 @@ const CreateRoutine = lazy(() => import("./pages/CreateRoutine"));
 const Settings = lazy(() => import("./pages/Settings"));
 const AccountSettings = lazy(() => import("./pages/AccountSettings"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const AdminTips = lazy(() => import("./pages/AdminTips"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 const AdminInvites = lazy(() => import("./pages/AdminInvites"));
 const AdminAuditLog = lazy(() => import("./pages/AdminAuditLog"));
@@ -202,6 +206,9 @@ export default function App() {
         <Route path="/workout/activities" element={<ActivitiesPicker />} />
         <Route path="/workout/library" element={<ExerciseLibraryPage />} />
         <Route path="/workout/stretches" element={<StretchesPage />} />
+        <Route path="/tips" element={<TipsLibrary />} />
+        <Route path="/tips/category/:id" element={<TipCategoryPage />} />
+        <Route path="/tips/:id" element={<TipDetail />} />
         <Route path="/workout/library/pick" element={<ExercisePickerPage />} />
         <Route path="/activities/pick" element={<AddActivityPickerPage />} />
         <Route path="/workout/builder" element={<WorkoutBuilderPage />} />
@@ -271,6 +278,14 @@ export default function App() {
           element={
             <AdminGuard>
               <AdminAuditLog />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/settings/admin/tips"
+          element={
+            <AdminGuard>
+              <AdminTips />
             </AdminGuard>
           }
         />

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { ArrowCounterClockwise, Barbell, CaretDown, MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
-import { ActivityLogDto, getUser, listActivityLogs, listSessions, SessionDto } from "../api";
+import { ArrowCounterClockwise, Barbell, CaretDown, CaretRight, MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
+import { ActivityLogDto, getDailyTip, getUser, listActivityLogs, listSessions, SessionDto, TipDetail } from "../api";
+import { getTipIcon } from "../lib/tipIcons";
 import { Nav } from "../components/Nav";
 import { FeedSection } from "../components/FeedSection";
 import { FriendSuggestions } from "../components/FriendSuggestions";
@@ -65,6 +66,13 @@ export default function Home() {
   // WeeklyGoalRing, so a target set on one device doesn't look "reset" here.
   const [weeklyGoal, setWeeklyGoal] = useState(getWeeklyGoal);
   const [weeklyGoalLoaded, setWeeklyGoalLoaded] = useState(false);
+  const [dailyTip, setDailyTip] = useState<TipDetail | null>(null);
+
+  useEffect(() => {
+    getDailyTip()
+      .then(setDailyTip)
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     listSessions()
@@ -287,6 +295,8 @@ export default function Home() {
 
       <FriendSuggestions />
 
+      {dailyTip && <DailyTipCard tip={dailyTip} />}
+
       <div className="flex flex-col gap-3 px-4 mb-6">
         <div className="grid grid-cols-2 p-1 rounded-full" style={{ background: "var(--color-surface)" }}>
           <button
@@ -308,6 +318,36 @@ export default function Home() {
         <FeedSection muscles={feedMuscles} rangeStart={rangeStart} rangeEnd={rangeEnd} scope={feedScope} />
       </div>
     </div>
+  );
+}
+
+// One random-but-stable (same all day, see GET /api/tips/daily) tip,
+// tappable through to its full page with the source. Icon/color come from
+// the tip's own category, same icon-first language as every other card in
+// the app.
+function DailyTipCard({ tip }: { tip: TipDetail }) {
+  const navigate = useNavigate();
+  const Icon = getTipIcon(tip.category.icon);
+  return (
+    <button
+      onClick={() => navigate(`/tips/${tip.id}`)}
+      className="w-[calc(100%-32px)] mx-4 rounded-2xl p-3.5 flex items-center gap-3 text-left mb-4 animate-gt-rise"
+      style={{ background: "var(--color-surface)" }}
+    >
+      <span
+        className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
+        style={{ background: `color-mix(in oklab, ${tip.category.color} 22%, var(--color-neutral-900))` }}
+      >
+        <Icon size={20} weight="duotone" color={tip.category.color} />
+      </span>
+      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+        <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+          Tip of the day · {tip.category.name}
+        </span>
+        <span className="text-[14px] font-semibold leading-tight truncate">{tip.title}</span>
+      </div>
+      <CaretRight size={14} color="var(--color-neutral-600)" />
+    </button>
   );
 }
 

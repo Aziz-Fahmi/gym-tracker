@@ -1796,3 +1796,53 @@ export const subscribePush = (sub: { endpoint: string; keys: { p256dh: string; a
 export const scheduleRestEndPush = (key: string, delaySeconds: number, exerciseName: string | null) =>
   request<void>("/push/schedule-rest-end", { method: "POST", body: JSON.stringify({ key, delaySeconds, exerciseName }) });
 export const cancelRestEndPush = (key: string) => request<void>("/push/cancel-rest-end", { method: "POST", body: JSON.stringify({ key }) });
+
+// ---------- Tips library ----------
+export interface TipCategorySummary {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  order: number;
+  tipCount: number;
+}
+export interface TipCategoryDetail {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  tips: { id: string; title: string }[];
+}
+export interface TipCategoryRef {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+}
+export interface TipDetail {
+  id: string;
+  title: string;
+  body: string;
+  source: string;
+  sourceUrl: string | null;
+  category: TipCategoryRef;
+}
+
+export const getTipCategories = () => request<TipCategorySummary[]>("/tips/categories");
+export const getTipCategory = (id: string) => request<TipCategoryDetail>(`/tips/categories/${id}`);
+export const getDailyTip = () => request<TipDetail | null>("/tips/daily");
+export const getTip = (id: string) => request<TipDetail>(`/tips/${id}`);
+
+export const createTipCategory = (body: { name: string; icon: string; color: string; order?: number }) =>
+  request<TipCategorySummary>("/tips/categories", { method: "POST", body: JSON.stringify(body) });
+export const updateTipCategory = (id: string, body: { name?: string; icon?: string; color?: string; order?: number }) =>
+  request<TipCategorySummary>(`/tips/categories/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteTipCategory = (id: string) => request<void>(`/tips/categories/${id}`, { method: "DELETE" });
+
+export const createTip = (body: { categoryId: string; title: string; body: string; source: string; sourceUrl?: string | null; order?: number }) =>
+  request<TipDetail>("/tips", { method: "POST", body: JSON.stringify(body) });
+export const updateTip = (
+  id: string,
+  body: { categoryId?: string; title?: string; body?: string; source?: string; sourceUrl?: string | null; order?: number }
+) => request<TipDetail>(`/tips/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteTip = (id: string) => request<void>(`/tips/${id}`, { method: "DELETE" });

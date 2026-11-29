@@ -705,3 +705,36 @@ model PowerSplitBlockHistory {
 
   @@index([userId, blockNumber])
 }
+
+// ---- Tips library ----
+// General knowledge content (nutrition, warm-ups, stretching, hydration,
+// sleep, stress, muscle anatomy, recovery, habits, ...) shown one-per-day
+// on Home and browsable in full from its own library page. No per-user
+// "which tip did I see" table — the daily tip is derived deterministically
+// from today's date + userId (see routes/tips.ts), same store-inputs-
+// derive-outputs principle as Power Split, so there's nothing to keep in
+// sync and no cron job needed to roll it over at midnight.
+model TipCategory {
+  id        String   @id @default(cuid())
+  name      String
+  icon      String // Phosphor icon name, e.g. "Drop", "Moon", "Fire"
+  color     String // CSS color (hex or var()) for the icon chip background
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  tips      Tip[]
+}
+
+model Tip {
+  id         String      @id @default(cuid())
+  category   TipCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  categoryId String
+  title      String
+  body       String // full detail text shown on the tip's own page
+  source     String // citation shown at the bottom of the tip page, e.g. "Sleep Foundation"
+  sourceUrl  String?
+  order      Int         @default(0)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([categoryId])
+}

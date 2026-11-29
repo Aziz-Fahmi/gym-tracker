@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Exercise } from "@gym-tracker/shared";
-import { MagnifyingGlass, SlidersHorizontal, Plus, X, ArrowLeft, Barbell, Check, PencilSimple, Star, Tag, Trash } from "@phosphor-icons/react";
+import { MagnifyingGlass, SlidersHorizontal, Plus, X, ArrowLeft, Barbell, Check, Lightbulb, PencilSimple, Star, Tag, Trash } from "@phosphor-icons/react";
 import {
   createExercise,
   deleteExercise,
@@ -499,6 +499,16 @@ export default function ExerciseLibraryPage() {
             <Star size={19} weight={favoritesOnly ? "fill" : "bold"} />
           </button>
         </div>
+        <button
+          onClick={() => navigate("/tips")}
+          className="flex items-center gap-2.5 h-11 px-3.5 rounded-2xl text-left"
+          style={{ background: "var(--color-surface)" }}
+        >
+          <span className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
+            <Lightbulb size={16} weight="duotone" color="var(--color-accent)" />
+          </span>
+          <span className="flex-1 text-[13px] font-semibold">Nutrition, sleep, recovery &amp; more — browse the Tips library</span>
+        </button>
       </div>
 
       {error && (

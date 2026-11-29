@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, Books, Play, PersonSimpleRun, MagicWand, Wind } from "@phosphor-icons/react";
-import { getActivities, getExercises } from "../api";
+import { Barbell, Books, Lightbulb, Play, PersonSimpleRun, MagicWand, Wind } from "@phosphor-icons/react";
+import { getActivities, getExercises, getTipCategories } from "../api";
 import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
 import { usePremiumStatus } from "../lib/premium";
@@ -32,16 +32,21 @@ export default function WorkoutHub() {
   const hasFloatingBar = useActiveWorkoutBar();
   const { t } = useT();
   const { isPremium, premiumTrack } = usePremiumStatus();
-  const [counts, setCounts] = useState({ activities: 0, library: 0, stretches: 0 });
+  const [counts, setCounts] = useState({ activities: 0, library: 0, stretches: 0, tips: 0 });
 
   useEffect(() => {
-    Promise.all([getActivities(), getExercises(), getExercises({ muscleGroup: "stretches" })])
-      .then(([activities, exercises, stretches]) => {
+    Promise.all([getActivities(), getExercises(), getExercises({ muscleGroup: "stretches" }), getTipCategories()])
+      .then(([activities, exercises, stretches, tipCategories]) => {
         // `exercises` (no filter) includes the stretches-tagged rows too —
         // subtract them so the Library card's count reflects what its own
         // tile grid actually shows, not an inflated total that includes a
         // section Library no longer displays.
-        setCounts({ activities: activities.length, library: exercises.length - stretches.length, stretches: stretches.length });
+        setCounts({
+          activities: activities.length,
+          library: exercises.length - stretches.length,
+          stretches: stretches.length,
+          tips: tipCategories.reduce((sum, c) => sum + c.tipCount, 0),
+        });
       })
       .catch(() => {});
   }, []);
@@ -100,6 +105,15 @@ export default function WorkoutHub() {
           count={counts.library}
           countLabel={formatLibraryCount(counts.library)}
           delay="0.16s"
+        />
+        <NavCard
+          onClick={() => navigate("/tips")}
+          icon={<Lightbulb size={20} color="var(--color-accent)" />}
+          circle={<Lightbulb size={30} weight="duotone" color="var(--color-accent)" />}
+          title="Tips"
+          sub={`${counts.tips} tips to browse`}
+          count={counts.tips}
+          delay="0.2s"
         />
         {isDevInstance() && (
           <NavCard

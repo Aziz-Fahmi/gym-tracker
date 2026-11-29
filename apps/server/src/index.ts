@@ -33,6 +33,7 @@ import { rankRouter } from "./routes/rank";
 import { adminRouter } from "./routes/admin";
 import { powerSplitRouter } from "./routes/powerSplit";
 import { pushRouter } from "./routes/push";
+import { tipsRouter } from "./routes/tips";
 import { requireAuth } from "./lib/requireAuth";
 import { UPLOADS_ROOT } from "./lib/mediaStorage";
 
@@ -91,6 +92,7 @@ app.use("/api/rank", rankRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/power-split", powerSplitRouter);
 app.use("/api/push", pushRouter);
+app.use("/api/tips", tipsRouter);
 
 // Central error handler — every route is wrapped in asyncHandler, so any
 // thrown/rejected error (including Prisma errors) lands here instead of
