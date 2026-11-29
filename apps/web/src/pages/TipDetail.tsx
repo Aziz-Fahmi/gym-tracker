@@ -44,10 +44,20 @@ export default function TipDetail() {
         {tip && (
           <button
             onClick={() => navigate(`/tips/category/${tip.category.id}`)}
-            className="text-sm font-semibold truncate"
+            className="flex-1 min-w-0 text-left text-sm font-semibold truncate"
             style={{ color: "var(--color-neutral-500)" }}
           >
             {tip.category.name}
+          </button>
+        )}
+        {tip && (
+          <button
+            onClick={toggleFavorite}
+            aria-label={tip.isFavorite ? "Unstar tip" : "Star tip"}
+            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+            style={{ background: "var(--color-surface)" }}
+          >
+            <Star size={16} weight={tip.isFavorite ? "fill" : "regular"} color={tip.isFavorite ? "#facc15" : "var(--color-neutral-500)"} />
           </button>
         )}
       </div>
@@ -70,17 +80,6 @@ export default function TipDetail() {
             <h1 className="text-2xl font-semibold text-center leading-tight" style={{ fontFamily: "var(--font-display)" }}>
               {tip.title}
             </h1>
-            <button
-              onClick={toggleFavorite}
-              aria-label={tip.isFavorite ? "Unstar tip" : "Star tip"}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full"
-              style={{ background: "var(--color-surface)" }}
-            >
-              <Star size={15} weight={tip.isFavorite ? "fill" : "regular"} color={tip.isFavorite ? "#facc15" : "var(--color-neutral-500)"} />
-              <span className="text-[12px] font-semibold" style={{ color: tip.isFavorite ? "#facc15" : "var(--color-neutral-500)" }}>
-                {tip.isFavorite ? "Favorited" : "Add to favorites"}
-              </span>
-            </button>
           </div>
 
           <p className="text-[15px] leading-relaxed" style={{ color: "var(--color-neutral-300)" }}>

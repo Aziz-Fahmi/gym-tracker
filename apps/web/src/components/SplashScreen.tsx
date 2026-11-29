@@ -20,7 +20,11 @@ export function SplashScreen({ onDone }: { onDone: () => void }) {
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 transition-opacity duration-300 ${
+      // `h-dvh` (not `inset-0`, which sizes to the full layout viewport) tracks
+      // the browser's actually-visible area — on a fresh reload the address
+      // bar is showing, so a layout-viewport-sized box is taller than what's
+      // visible and its centered content renders below the real middle.
+      className={`fixed top-0 left-0 w-full h-dvh z-[100] flex flex-col items-center justify-center gap-3 transition-opacity duration-300 ${
         fadingOut ? "opacity-0" : "opacity-100"
       }`}
       style={{ background: "var(--color-bg)" }}
