@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { ArrowCounterClockwise, Barbell, CaretDown, CaretRight, MagnifyingGlass, SlidersHorizontal } from "@phosphor-icons/react";
-import { ActivityLogDto, getDailyTip, getUser, listActivityLogs, listSessions, SessionDto, TipDetail } from "../api";
+import { ArrowCounterClockwise, Barbell, CaretDown, CaretRight, MagnifyingGlass, SlidersHorizontal, X } from "@phosphor-icons/react";
+import { ActivityLogDto, getDailyTip, getUser, listActivityLogs, listSessions, SessionDto, TipDetail, updateUser } from "../api";
 import { getTipIcon } from "../lib/tipIcons";
 import { Nav } from "../components/Nav";
 import { FeedSection } from "../components/FeedSection";
@@ -67,6 +67,7 @@ export default function Home() {
   const [weeklyGoal, setWeeklyGoal] = useState(getWeeklyGoal);
   const [weeklyGoalLoaded, setWeeklyGoalLoaded] = useState(false);
   const [dailyTip, setDailyTip] = useState<TipDetail | null>(null);
+  const [hideDailyTip, setHideDailyTip] = useState(false);
 
   useEffect(() => {
     getDailyTip()
@@ -90,10 +91,23 @@ export default function Home() {
 
   useEffect(() => {
     getUser()
-      .then((u) => setWeeklyGoal(u.weeklyGoal))
+      .then((u) => {
+        setWeeklyGoal(u.weeklyGoal);
+        setHideDailyTip(u.hideDailyTip);
+      })
       .catch(() => {})
       .finally(() => setWeeklyGoalLoaded(true));
   }, []);
+
+  function handleHideDailyTip() {
+    setHideDailyTip(true);
+    updateUser({ hideDailyTip: true }).catch(() => {});
+  }
+
+  function handleShowDailyTip() {
+    setHideDailyTip(false);
+    updateUser({ hideDailyTip: false }).catch(() => {});
+  }
 
   useEffect(() => {
     try {
@@ -295,7 +309,8 @@ export default function Home() {
 
       <FriendSuggestions />
 
-      {dailyTip && <DailyTipCard tip={dailyTip} />}
+      {dailyTip && !hideDailyTip && <DailyTipCard tip={dailyTip} onHide={handleHideDailyTip} />}
+      {dailyTip && hideDailyTip && <ShowDailyTipRow onShow={handleShowDailyTip} />}
 
       <div className="flex flex-col gap-3 px-4 mb-6">
         <div className="grid grid-cols-2 p-1 rounded-full" style={{ background: "var(--color-surface)" }}>
@@ -321,32 +336,62 @@ export default function Home() {
   );
 }
 
-// One random-but-stable (same all day, see GET /api/tips/daily) tip,
-// tappable through to its full page with the source. Icon/color come from
-// the tip's own category, same icon-first language as every other card in
-// the app.
-function DailyTipCard({ tip }: { tip: TipDetail }) {
+// One random-but-stable (same all day, see GET /api/tips/daily) tip, full
+// text shown right here instead of just a title. Tapping the body opens the
+// tip's own page for the source; the X hides the whole card (see
+// ShowDailyTipRow below for how it comes back). Icon/color come from the
+// tip's own category, same icon-first language as every other card in the
+// app.
+function DailyTipCard({ tip, onHide }: { tip: TipDetail; onHide: () => void }) {
   const navigate = useNavigate();
   const Icon = getTipIcon(tip.category.icon);
   return (
-    <button
-      onClick={() => navigate(`/tips/${tip.id}`)}
-      className="w-[calc(100%-32px)] mx-4 rounded-2xl p-3.5 flex items-center gap-3 text-left mb-4 animate-gt-rise"
-      style={{ background: "var(--color-surface)" }}
-    >
-      <span
-        className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
-        style={{ background: `color-mix(in oklab, ${tip.category.color} 22%, var(--color-neutral-900))` }}
-      >
-        <Icon size={20} weight="duotone" color={tip.category.color} />
-      </span>
-      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-        <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
-          Tip of the day · {tip.category.name}
+    <div className="mx-4 rounded-2xl p-3.5 flex flex-col gap-2.5 mb-4 animate-gt-rise" style={{ background: "var(--color-surface)" }}>
+      <div className="flex items-center gap-3">
+        <span
+          className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: `color-mix(in oklab, ${tip.category.color} 22%, var(--color-neutral-900))` }}
+        >
+          <Icon size={18} weight="duotone" color={tip.category.color} />
         </span>
-        <span className="text-[14px] font-semibold leading-tight truncate">{tip.title}</span>
+        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+            Tip of the day · {tip.category.name}
+          </span>
+          <span className="text-[14px] font-semibold leading-tight">{tip.title}</span>
+        </div>
+        <button
+          onClick={onHide}
+          aria-label="Hide tip of the day"
+          className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+          style={{ background: "var(--color-neutral-900)" }}
+        >
+          <X size={13} color="var(--color-neutral-500)" />
+        </button>
       </div>
-      <CaretRight size={14} color="var(--color-neutral-600)" />
+      <button onClick={() => navigate(`/tips/${tip.id}`)} className="text-left">
+        <p className="text-[13px] leading-relaxed" style={{ color: "var(--color-neutral-300)" }}>
+          {tip.body}
+        </p>
+        <span className="text-[12px] font-semibold inline-flex items-center gap-1 mt-1.5" style={{ color: "var(--color-accent)" }}>
+          See source <CaretRight size={11} />
+        </span>
+      </button>
+    </div>
+  );
+}
+
+// Shown in place of the full card once the user hides it for the day — a
+// single tappable row so turning it back on is just as easy as turning it
+// off, instead of burying the switch in a settings page nobody would find.
+function ShowDailyTipRow({ onShow }: { onShow: () => void }) {
+  return (
+    <button
+      onClick={onShow}
+      className="mx-4 h-11 rounded-2xl flex items-center justify-center gap-1.5 mb-4 text-[13px] font-semibold"
+      style={{ background: "var(--color-surface)", color: "var(--color-neutral-400)" }}
+    >
+      Tip of the day is hidden, tap to show
     </button>
   );
 }

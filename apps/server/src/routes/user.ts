@@ -56,6 +56,7 @@ userRouter.patch(
       visibility,
       email,
       experienceLevel,
+      hideDailyTip,
     } = req.body as {
       email?: string;
       name?: string | null;
@@ -91,6 +92,8 @@ userRouter.patch(
       // gets fixed templates, intermediate/advanced get the data-driven
       // generator). Not a privilege, so no admin gate like isPremium has.
       experienceLevel?: "beginner" | "intermediate" | "advanced";
+      // Home's daily-tip card dismissed by the user — see schema comment.
+      hideDailyTip?: boolean;
     };
 
     if (experienceLevel !== undefined && !["beginner", "intermediate", "advanced"].includes(experienceLevel)) {
@@ -148,6 +151,7 @@ userRouter.patch(
         handle: handle === undefined ? undefined : handle.trim().toLowerCase(),
         visibility,
         experienceLevel,
+        hideDailyTip,
       },
     });
 

@@ -29,6 +29,7 @@ model User {
   // premium before this field existed (Power Split predates Bodybuilding).
   premiumTrack    String?
   experienceLevel String  @default("beginner") // "beginner" | "intermediate" | "advanced" — self-set, drives which program-builder flow Workout shows
+  hideDailyTip    Boolean @default(false) // Home's daily-tip card dismissed by the user — shows a small "tap to show" row instead
 
   // ---- Coaching (Bodybuilding section) ----
   // The one Program currently assigned as this user's active bodybuilding

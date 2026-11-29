@@ -1051,6 +1051,8 @@ export interface UserDto {
   // this user's active bodybuilding split, if any. See routes/admin.ts's
   // /bodybuilding-program and BodybuildingHub.tsx.
   bodybuildingProgramId: string | null;
+  // Home's daily-tip card dismissed by the user.
+  hideDailyTip: boolean;
 }
 
 export const getUser = () => request<UserDto>("/user");
@@ -1143,6 +1145,7 @@ export const updateUser = (
     handle: string;
     visibility: "public" | "private";
     experienceLevel: "beginner" | "intermediate" | "advanced";
+    hideDailyTip: boolean;
   }>
 ) => request<UserDto>("/user", { method: "PATCH", body: JSON.stringify(body) });
 

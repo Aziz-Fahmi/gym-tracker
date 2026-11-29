@@ -507,7 +507,7 @@ export default function ExerciseLibraryPage() {
           <span className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" }}>
             <Lightbulb size={16} weight="duotone" color="var(--color-accent)" />
           </span>
-          <span className="flex-1 text-[13px] font-semibold">Nutrition, sleep, recovery &amp; more — browse the Tips library</span>
+          <span className="flex-1 text-[13px] font-semibold">Nutrition, sleep, recovery &amp; more. Browse the Tips library</span>
         </button>
       </div>
 
