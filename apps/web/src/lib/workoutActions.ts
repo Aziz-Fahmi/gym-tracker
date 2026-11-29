@@ -45,10 +45,13 @@ export function parseSplitAndDay(session: Pick<SessionDto, "name" | "programDayL
 }
 
 // Builds a routine day from a session's exercises, using each exercise's
-// working sets (excluding warmups) as the target sets — each set keeps its
-// own logged reps/weight rather than collapsing to one shared value. Also
-// carries over any activities (e.g. a cycling log) logged in the session as
-// planned activities for the day, so those aren't dropped on the floor.
+// logged sets — in the session's own order, warmups included — as the
+// target sets, each keeping its own reps/weight/isWarmup rather than
+// collapsing to one shared value. This is also what makes applying session
+// changes to a day carry forward a reordered exercise list and a changed
+// warmup count, not just working-set weights/reps. Also carries over any
+// activities (e.g. a cycling log) logged in the session as planned
+// activities for the day, so those aren't dropped on the floor.
 // `keepPlannedActivities` carries forward planned activities the user never
 // started this time (so they have no activityLogs entry) but also never
 // explicitly discarded — without it, applying session changes to a routine
@@ -62,11 +65,9 @@ export function buildDayFromSession(
   return {
     label,
     exercises: session.entries.map((entry) => {
-      const workingSets = entry.sets.filter((s) => !s.isWarmup);
-      const sourceSets = workingSets.length > 0 ? workingSets : entry.sets;
       const sets =
-        sourceSets.length > 0
-          ? sourceSets.map((s) => ({ targetReps: s.reps, fixedWeight: s.weight }))
+        entry.sets.length > 0
+          ? entry.sets.map((s) => ({ targetReps: s.reps, fixedWeight: s.weight, isWarmup: s.isWarmup }))
           : [{ targetReps: 8, fixedWeight: null }];
       return { exerciseId: entry.exerciseId, sets };
     }),
@@ -127,9 +128,28 @@ export interface DayChangeActivityDiff {
   kind: "added" | "removed";
 }
 
+export interface DayChangeWarmupDiff {
+  exerciseId: string;
+  name: string;
+  plannedCount: number;
+  loggedCount: number;
+  imageUrl: string | null;
+  thumbPath: string | null;
+  demoImageUrl: string | null;
+}
+
+// One diff for the whole day, not per exercise — "reorder" is a single
+// change to the list, same as Power Split's equivalent.
+export interface DayChangeOrderDiff {
+  fromOrder: string[]; // exercise names, in the day's planned order
+  toOrder: string[]; // exercise names, in the session's logged order
+}
+
 export interface DayChanges {
   exercises: DayChangeExerciseDiff[];
   activities: DayChangeActivityDiff[];
+  warmups: DayChangeWarmupDiff[];
+  order: DayChangeOrderDiff | null;
 }
 
 // Structured diff between the session's current state and the routine day
@@ -147,6 +167,7 @@ export function getDayChanges(
   const entryByExerciseId = new Map(session.entries.map((e) => [e.exerciseId, e]));
   const originalByExerciseId = new Map(day.slots.map((s) => [s.exercise.id, s]));
   const exercises: DayChangeExerciseDiff[] = [];
+  const warmups: DayChangeWarmupDiff[] = [];
 
   for (const entry of session.entries) {
     if (!originalByExerciseId.has(entry.exerciseId)) {
@@ -204,6 +225,41 @@ export function getDayChanges(
         demoImageUrl: slot.exercise.demoImageUrl,
       });
     }
+
+    // A warmup added/removed this session — counted by a plain tally, not
+    // positionally like the working-set diff above, so it's unaffected by
+    // the lifter having reordered sets within the exercise.
+    const plannedWarmupCount = slot.sets.filter((s) => s.isWarmup).length;
+    const loggedWarmupCount = entry.sets.filter((s) => s.isWarmup).length;
+    if (plannedWarmupCount !== loggedWarmupCount) {
+      warmups.push({
+        exerciseId: slot.exercise.id,
+        name: slot.exercise.name,
+        plannedCount: plannedWarmupCount,
+        loggedCount: loggedWarmupCount,
+        imageUrl: slot.exercise.imageUrl,
+        thumbPath: slot.exercise.thumbPath,
+        demoImageUrl: slot.exercise.demoImageUrl,
+      });
+    }
+  }
+
+  // The day's exercises reordered this session, e.g. moving one exercise
+  // after another. Exercises the lifter skipped this session, or added/
+  // removed (already flagged above), are left out of the comparison so
+  // they're never mistaken for a reorder.
+  const plannedIds = new Set(day.slots.map((s) => s.exercise.id));
+  const loggedIdsInOrder = session.entries.filter((e) => plannedIds.has(e.exerciseId)).map((e) => e.exerciseId);
+  const loggedIdSet = new Set(loggedIdsInOrder);
+  const plannedIdsFiltered = day.slots.map((s) => s.exercise.id).filter((eid) => loggedIdSet.has(eid));
+  const idToName = new Map(day.slots.map((s) => [s.exercise.id, s.exercise.name]));
+  for (const e of session.entries) if (!idToName.has(e.exerciseId)) idToName.set(e.exerciseId, e.exercise.name);
+  let order: DayChangeOrderDiff | null = null;
+  if (plannedIdsFiltered.length >= 2 && plannedIdsFiltered.some((eid, i) => eid !== loggedIdsInOrder[i])) {
+    order = {
+      fromOrder: plannedIdsFiltered.map((eid) => idToName.get(eid)!),
+      toOrder: loggedIdsInOrder.map((eid) => idToName.get(eid)!),
+    };
   }
 
   const originalActivityIds = new Set(day.activities.map((a) => a.activity.id));
@@ -229,11 +285,11 @@ export function getDayChanges(
     .filter((a) => removedActivityIds.includes(a.activity.id))
     .map((a) => ({ activityId: a.activity.id, name: a.activity.name, icon: a.activity.icon, kind: "removed" }));
 
-  return { exercises, activities: [...loggedAdded, ...pendingAdded, ...removed] };
+  return { exercises, activities: [...loggedAdded, ...pendingAdded, ...removed], warmups, order };
 }
 
 export function dayHasAnyChanges(changes: DayChanges): boolean {
-  return changes.exercises.length > 0 || changes.activities.length > 0;
+  return changes.exercises.length > 0 || changes.activities.length > 0 || changes.warmups.length > 0 || changes.order != null;
 }
 
 // Two-line "split on top, workout underneath" breakdown for any workout

@@ -5392,6 +5392,31 @@ export default function ActiveSession() {
                       </div>
                     </div>
                   ))}
+                  {dayChanges.order && (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                        Exercise order changed
+                      </span>
+                      <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                        {dayChanges.order.toOrder.join(" → ")}
+                      </span>
+                    </div>
+                  )}
+                  {dayChanges.warmups.map((w) => (
+                    <div key={w.exerciseId} className="flex gap-2.5">
+                      <div className="w-9 h-9 rounded-full overflow-hidden shrink-0">
+                        <EntityImage name={w.name} imageUrl={w.imageUrl} thumbPath={w.thumbPath} demoImageUrl={w.demoImageUrl} />
+                      </div>
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <span className="text-xs font-semibold" style={{ color: "var(--color-neutral-300)" }}>
+                          {w.name} · warm-ups changed
+                        </span>
+                        <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                          {w.plannedCount} planned → {w.loggedCount} logged
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                   {dayChanges.activities.map((a) => {
                     const ActivityIcon = getActivityIcon({ name: a.name, icon: a.icon });
                     return (
