@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CaretRight } from "@phosphor-icons/react";
-import { getTipCategory, TipCategoryDetail } from "../api";
+import { CaretRight, Star } from "@phosphor-icons/react";
+import { favoriteTip, getTipCategory, TipCategoryDetail, unfavoriteTip } from "../api";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { getTipIcon } from "../lib/tipIcons";
@@ -20,6 +20,18 @@ export default function TipCategoryPage() {
       .then(setCategory)
       .catch((e) => setError(e.message));
   }, [id]);
+
+  // Favorites bubble to the top (server already sorts this way); toggling
+  // re-sorts locally too, same optimistic-update shape as ExercisePicker's star.
+  function toggleFavorite(tipId: string, isFavorite: boolean) {
+    setCategory((c) => {
+      if (!c) return c;
+      const tips = c.tips.map((t) => (t.id === tipId ? { ...t, isFavorite: !isFavorite } : t));
+      tips.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite));
+      return { ...c, tips };
+    });
+    (isFavorite ? unfavoriteTip(tipId) : favoriteTip(tipId)).catch(() => {});
+  }
 
   const Icon = category ? getTipIcon(category.icon) : null;
 
@@ -52,15 +64,26 @@ export default function TipCategoryPage() {
 
       <div className="px-4 rounded-[20px] overflow-hidden flex flex-col" style={{ background: "var(--color-surface)" }}>
         {category?.tips.map((t, i) => (
-          <button
+          <div
             key={t.id}
-            onClick={() => navigate(`/tips/${t.id}`)}
-            className="w-full flex items-center gap-3 px-4 py-3.5 text-left"
+            className="w-full flex items-center gap-1 px-2"
             style={{ borderTop: i > 0 ? "1px solid var(--color-neutral-800)" : undefined }}
           >
-            <span className="flex-1 min-w-0 text-[15px] font-medium truncate">{t.title}</span>
-            <CaretRight size={14} color="var(--color-neutral-600)" />
-          </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFavorite(t.id, t.isFavorite);
+              }}
+              aria-label={t.isFavorite ? "Unstar tip" : "Star tip"}
+              className="p-2.5 shrink-0"
+            >
+              <Star size={16} weight={t.isFavorite ? "fill" : "regular"} color={t.isFavorite ? "#facc15" : "var(--color-neutral-600)"} />
+            </button>
+            <button onClick={() => navigate(`/tips/${t.id}`)} className="flex-1 min-w-0 flex items-center gap-3 py-3.5 text-left">
+              <span className="flex-1 min-w-0 text-[15px] font-medium truncate">{t.title}</span>
+              <CaretRight size={14} color="var(--color-neutral-600)" />
+            </button>
+          </div>
         ))}
       </div>
     </div>

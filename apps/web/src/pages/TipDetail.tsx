@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Link as LinkIcon } from "@phosphor-icons/react";
-import { getTip, TipDetail as TipDetailDto } from "../api";
+import { Link as LinkIcon, Star } from "@phosphor-icons/react";
+import { favoriteTip, getTip, TipDetail as TipDetailDto, unfavoriteTip } from "../api";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { getTipIcon } from "../lib/tipIcons";
@@ -23,6 +23,13 @@ export default function TipDetail() {
       .then(setTip)
       .catch((e) => setError(e.message));
   }, [id]);
+
+  function toggleFavorite() {
+    if (!tip) return;
+    const next = !tip.isFavorite;
+    setTip({ ...tip, isFavorite: next });
+    (next ? favoriteTip(tip.id) : unfavoriteTip(tip.id)).catch(() => {});
+  }
 
   const Icon = tip ? getTipIcon(tip.category.icon) : null;
 
@@ -63,6 +70,17 @@ export default function TipDetail() {
             <h1 className="text-2xl font-semibold text-center leading-tight" style={{ fontFamily: "var(--font-display)" }}>
               {tip.title}
             </h1>
+            <button
+              onClick={toggleFavorite}
+              aria-label={tip.isFavorite ? "Unstar tip" : "Star tip"}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+              style={{ background: "var(--color-surface)" }}
+            >
+              <Star size={15} weight={tip.isFavorite ? "fill" : "regular"} color={tip.isFavorite ? "#facc15" : "var(--color-neutral-500)"} />
+              <span className="text-[12px] font-semibold" style={{ color: tip.isFavorite ? "#facc15" : "var(--color-neutral-500)" }}>
+                {tip.isFavorite ? "Favorited" : "Add to favorites"}
+              </span>
+            </button>
           </div>
 
           <p className="text-[15px] leading-relaxed" style={{ color: "var(--color-neutral-300)" }}>

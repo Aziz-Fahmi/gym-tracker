@@ -28,6 +28,9 @@ tipsRouter.get(
 
 // GET /api/tips/categories/:id — a category plus its tips (title only; full
 // body is fetched per-tip from GET /api/tips/:id to keep this list light).
+// Favorited tips (for the current user) sort to the top, same convention as
+// ExerciseFavorite in routes/exercises.ts — everything else keeps its
+// existing order underneath.
 tipsRouter.get(
   "/categories/:id",
   asyncHandler(async (req, res) => {
@@ -36,12 +39,22 @@ tipsRouter.get(
       include: { tips: { orderBy: { order: "asc" } } },
     });
     if (!category) return res.status(404).json({ error: "Category not found" });
+
+    const favoriteRows = await prisma.tipFavorite.findMany({
+      where: { userId: req.user!.id, tip: { categoryId: category.id } },
+      select: { tipId: true },
+    });
+    const favoriteIds = new Set(favoriteRows.map((r) => r.tipId));
+
+    const tips = category.tips.map((t) => ({ id: t.id, title: t.title, isFavorite: favoriteIds.has(t.id) }));
+    tips.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite));
+
     res.json({
       id: category.id,
       name: category.name,
       icon: category.icon,
       color: category.color,
-      tips: category.tips.map((t) => ({ id: t.id, title: t.title })),
+      tips,
     });
   })
 );
@@ -89,14 +102,42 @@ tipsRouter.get(
   asyncHandler(async (req, res) => {
     const tip = await prisma.tip.findUnique({ where: { id: req.params.id }, include: { category: true } });
     if (!tip) return res.status(404).json({ error: "Tip not found" });
+    const favorite = await prisma.tipFavorite.findUnique({ where: { userId_tipId: { userId: req.user!.id, tipId: tip.id } } });
     res.json({
       id: tip.id,
       title: tip.title,
       body: tip.body,
       source: tip.source,
       sourceUrl: tip.sourceUrl,
+      isFavorite: Boolean(favorite),
       category: { id: tip.category.id, name: tip.category.name, icon: tip.category.icon, color: tip.category.color },
     });
+  })
+);
+
+// POST /api/tips/:id/favorite — star a tip (idempotent)
+tipsRouter.post(
+  "/:id/favorite",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const tip = await prisma.tip.findUnique({ where: { id: req.params.id } });
+    if (!tip) return res.status(404).json({ error: "Tip not found" });
+    await prisma.tipFavorite.upsert({
+      where: { userId_tipId: { userId: user.id, tipId: tip.id } },
+      create: { userId: user.id, tipId: tip.id },
+      update: {},
+    });
+    res.status(204).send();
+  })
+);
+
+// DELETE /api/tips/:id/favorite — unstar
+tipsRouter.delete(
+  "/:id/favorite",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    await prisma.tipFavorite.deleteMany({ where: { userId: user.id, tipId: req.params.id } });
+    res.status(204).send();
   })
 );
 

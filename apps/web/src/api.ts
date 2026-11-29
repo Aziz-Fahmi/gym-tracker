@@ -1814,7 +1814,7 @@ export interface TipCategoryDetail {
   name: string;
   icon: string;
   color: string;
-  tips: { id: string; title: string }[];
+  tips: { id: string; title: string; isFavorite: boolean }[];
 }
 export interface TipCategoryRef {
   id: string;
@@ -1828,6 +1828,7 @@ export interface TipDetail {
   body: string;
   source: string;
   sourceUrl: string | null;
+  isFavorite?: boolean; // absent on /tips/daily, which isn't tied to one user's favorite state
   category: TipCategoryRef;
 }
 
@@ -1835,6 +1836,8 @@ export const getTipCategories = () => request<TipCategorySummary[]>("/tips/categ
 export const getTipCategory = (id: string) => request<TipCategoryDetail>(`/tips/categories/${id}`);
 export const getDailyTip = () => request<TipDetail | null>("/tips/daily");
 export const getTip = (id: string) => request<TipDetail>(`/tips/${id}`);
+export const favoriteTip = (id: string) => request<void>(`/tips/${id}/favorite`, { method: "POST" });
+export const unfavoriteTip = (id: string) => request<void>(`/tips/${id}/favorite`, { method: "DELETE" });
 
 export const createTipCategory = (body: { name: string; icon: string; color: string; order?: number }) =>
   request<TipCategorySummary>("/tips/categories", { method: "POST", body: JSON.stringify(body) });
