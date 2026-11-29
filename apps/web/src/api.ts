@@ -1662,12 +1662,22 @@ export interface PsOverride {
   includeDeload?: boolean;
   createdAt: string;
 }
-// The lifter's own saved warm-up-set-count habit for one main lift,
-// learned from a live workout — see Toast undo wiring in ActiveSession.tsx.
+// The lifter's own saved warm-up-set-count habit for one exercise (main
+// lift or accessory), learned from a live workout — reviewed and confirmed
+// in the Finish-workout screen, see ActiveSession.tsx.
 export interface PsWarmupPref {
   id: string;
   exerciseName: string;
   sets: number;
+  fromWeek: number;
+  createdAt: string;
+}
+// The lifter's own saved exercise order for one day, learned from a live
+// workout — same review flow as PsWarmupPref above.
+export interface PsExerciseOrderPref {
+  id: string;
+  dayId: PsDayId;
+  order: string[];
   fromWeek: number;
   createdAt: string;
 }
@@ -1682,6 +1692,7 @@ export interface PsBlock {
   extensionWeeksTaken: number;
   overrides: PsOverride[];
   warmupPrefs: PsWarmupPref[];
+  exerciseOrderPrefs: PsExerciseOrderPref[];
   lockedWeekNumbers: number[];
   version: number;
   startedAt: string;
@@ -1727,6 +1738,9 @@ export const createPowerSplitBlock = (
     // Seeds the new block with the previous block's learned warm-up-set
     // counts (same reasoning as `overrides` above).
     warmupPrefs?: PsWarmupPref[];
+    // Seeds the new block with the previous block's learned exercise
+    // order per day (same reasoning as `warmupPrefs` above).
+    exerciseOrderPrefs?: PsExerciseOrderPref[];
   },
   forUserId?: string
 ) => request<PsBlock>(`/power-split/blocks${forUserId ? `?forUserId=${forUserId}` : ""}`, { method: "POST", body: JSON.stringify(body) });
@@ -1756,6 +1770,11 @@ export const setPowerSplitWarmupPref = (
   body: { exerciseName: string; sets: number; fromWeek: number },
   forUserId?: string
 ) => request<PsBlock>(`/power-split/blocks/${id}/warmup-prefs${forUserId ? `?forUserId=${forUserId}` : ""}`, { method: "POST", body: JSON.stringify(body) });
+export const setPowerSplitExerciseOrder = (
+  id: string,
+  body: { dayId: PsDayId; order: string[]; fromWeek: number },
+  forUserId?: string
+) => request<PsBlock>(`/power-split/blocks/${id}/exercise-order${forUserId ? `?forUserId=${forUserId}` : ""}`, { method: "POST", body: JSON.stringify(body) });
 export const changePowerSplitPlates = (id: string, smallestPlateKg: number) =>
   request<PsBlock & { snappedOverrides: string[] }>(`/power-split/blocks/${id}/plate-change`, {
     method: "POST",

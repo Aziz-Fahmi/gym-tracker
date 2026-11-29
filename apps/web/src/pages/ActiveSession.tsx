@@ -33,8 +33,10 @@ import {
   patchSession,
   patchSet,
   PsBlock,
+  PsDayId,
   PsLineId,
   reorderSets,
+  setPowerSplitExerciseOrder,
   setPowerSplitWarmupPref,
   ResolvedDay,
   SessionDto,
@@ -1141,6 +1143,64 @@ function computeAccessoryWeightDiffs(session: SessionDto, block: PsBlock, dayId:
   return diffs;
 }
 
+// A warm-up added or removed this session, for any exercise (main lift or
+// accessory) — reviewed at Finish time alongside the weight diffs above,
+// rather than saved immediately mid-workout, so there's one consistent
+// place to carry it forward (or not). Counting is a plain tally of logged
+// `isWarmup` sets, not a positional match against plan groups, so it's
+// unaffected by the lifter having reordered sets within the exercise.
+interface PsWarmupCountDiff {
+  exerciseName: string;
+  plannedCount: number;
+  loggedCount: number;
+  carryForward: boolean;
+}
+
+function computePsWarmupCountDiffs(session: SessionDto, block: PsBlock, dayId: number, weekNumber: number): PsWarmupCountDiff[] {
+  const week = block.weeks.find((w) => w.weekNumber === weekNumber);
+  if (!week) return [];
+  const dayBlocks = week.days[dayId as keyof typeof week.days] ?? [];
+  const diffs: PsWarmupCountDiff[] = [];
+  for (const ex of dayBlocks) {
+    const entry = session.entries.find((e) => e.exercise.name === ex.exerciseName);
+    if (!entry) continue;
+    const plannedCount = ex.groups.filter((g) => g.isWarmup).reduce((n, g) => n + g.sets, 0);
+    const loggedCount = entry.sets.filter((s) => s.isWarmup).length;
+    if (plannedCount !== loggedCount) {
+      diffs.push({ exerciseName: ex.exerciseName, plannedCount, loggedCount, carryForward: true });
+    }
+  }
+  return diffs;
+}
+
+// The day's exercises reordered this session — e.g. Deadlift moved after
+// Dumbbell Bench Press — reviewed the same way as the warm-up count diffs
+// above. One diff per day (not per exercise), since "reorder" is a single
+// change to the whole list. Exercises the lifter skipped this session are
+// left out of the comparison entirely, so skipping something never reads
+// as a reorder.
+interface PsOrderDiff {
+  dayId: number;
+  fromOrder: string[];
+  toOrder: string[];
+  carryForward: boolean;
+}
+
+function computePsOrderDiff(session: SessionDto, block: PsBlock, dayId: number, weekNumber: number): PsOrderDiff | null {
+  const week = block.weeks.find((w) => w.weekNumber === weekNumber);
+  if (!week) return null;
+  const dayBlocks = week.days[dayId as keyof typeof week.days] ?? [];
+  const plannedNames = dayBlocks.map((ex) => ex.exerciseName);
+  const plannedSet = new Set(plannedNames);
+  const loggedNames = session.entries.filter((e) => plannedSet.has(e.exercise.name)).map((e) => e.exercise.name);
+  const loggedSet = new Set(loggedNames);
+  const plannedFiltered = plannedNames.filter((n) => loggedSet.has(n));
+  if (plannedFiltered.length < 2) return null;
+  const changed = plannedFiltered.some((n, i) => n !== loggedNames[i]);
+  if (!changed) return null;
+  return { dayId, fromOrder: plannedFiltered, toOrder: loggedNames, carryForward: true };
+}
+
 interface PlannedSetInfo {
   percent: number | null;
   // What the plan's `percent` was computed against — lets the %TM column
@@ -1181,20 +1241,6 @@ function mainLiftPlannedSets(block: PsBlock, dayId: number, weekNumber: number, 
     for (let i = 0; i < g.sets; i++) flat.push(info);
   }
   return flat;
-}
-
-// How many warm-up sets the plan currently prescribes for this main lift —
-// the baseline `handleSelectSetType`/`handleDeleteSet` compare the lifter's
-// actual logged warm-up count against, to decide whether a warm-up pref
-// needs saving. Returns null for anything that isn't a main lift in this
-// block/day/week (accessories never get a savable warm-up preference).
-function plannedWarmupCount(block: PsBlock, dayId: number, weekNumber: number, exerciseName: string): number | null {
-  const week = block.weeks.find((w) => w.weekNumber === weekNumber);
-  if (!week) return null;
-  const dayBlocks = week.days[dayId as keyof typeof week.days] ?? [];
-  const ex = dayBlocks.find((e) => e.isMainLift && e.exerciseName === exerciseName);
-  if (!ex) return null;
-  return ex.groups.filter((g) => g.isWarmup).length;
 }
 
 // A logged set the user manually added beyond this exercise's prescribed
@@ -1817,12 +1863,17 @@ export default function ActiveSession() {
   // computed/shown for block-day sessions; null means "not applicable or
   // still loading".
   const [psAccessoryDiffs, setPsAccessoryDiffs] = useState<AccessoryWeightDiff[] | null>(null);
-  // Toast shown when a warm-up add/remove deviates from the plan — saved
-  // for future workouts as a WarmupPref (see maybeSaveWarmupPref below).
-  const [psWarmupToast, setPsWarmupToast] = useState<{ message: string; undo: () => void } | null>(null);
+  // Warm-up count and exercise-order changes — reviewed in the same Finish
+  // screen as the weight diffs above, instead of an immediate mid-workout
+  // toast, so there's one place to confirm every "carry this forward?"
+  // decision before the workout actually ends.
+  const [psWarmupDiffs, setPsWarmupDiffs] = useState<PsWarmupCountDiff[] | null>(null);
+  const [psOrderDiff, setPsOrderDiff] = useState<PsOrderDiff | null>(null);
   useEffect(() => {
     if (!showFinishReview || !session || !psLiveBlock || psLiveDayId == null || psLiveWeekNumber == null) return;
     setPsAccessoryDiffs(computeAccessoryWeightDiffs(session, psLiveBlock, psLiveDayId, psLiveWeekNumber));
+    setPsWarmupDiffs(computePsWarmupCountDiffs(session, psLiveBlock, psLiveDayId, psLiveWeekNumber));
+    setPsOrderDiff(computePsOrderDiff(session, psLiveBlock, psLiveDayId, psLiveWeekNumber));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showFinishReview]);
   // Power Split finisher swap — if the seeded finisher activity (Cycling, or
@@ -3270,50 +3321,13 @@ export default function ActiveSession() {
     }
   }
 
-  // Called right after a warm-up add/remove on a Power Split main lift —
-  // `newWarmupCount` is the count the lifter just ended up with, computed
-  // from already-known local state rather than re-reading `session` (which
-  // the caller's own `load(id)` hasn't necessarily landed yet by the time
-  // this runs). If it differs from what the plan currently prescribes, save
-  // it as a WarmupPref from next week onward (this week's own plan, and
-  // every already-logged week, is untouched — see applyWarmupPrefs'
-  // `fromWeek`/locked-week handling) and surface an Undo toast that just
-  // re-saves the previous count.
-  async function maybeSaveWarmupPref(exerciseName: string, newWarmupCount: number) {
-    if (!psLiveBlock || psLiveDayId == null || psLiveWeekNumber == null) return;
-    const planned = plannedWarmupCount(psLiveBlock, psLiveDayId, psLiveWeekNumber, exerciseName);
-    if (planned == null || planned === newWarmupCount) return;
-    const fromWeek = psLiveWeekNumber + 1;
-    try {
-      const updated = await setPowerSplitWarmupPref(psLiveBlock.id, { exerciseName, sets: newWarmupCount, fromWeek });
-      setPsLiveBlock(updated);
-      setPsWarmupToast({
-        message: "Warm-ups saved for future workouts",
-        undo: () => {
-          setPowerSplitWarmupPref(psLiveBlock.id, { exerciseName, sets: planned, fromWeek })
-            .then(setPsLiveBlock)
-            .catch((e) => setError((e as Error).message));
-        },
-      });
-    } catch {
-      // Best-effort — a failed save here shouldn't block the set edit that
-      // triggered it, which has already succeeded.
-    }
-  }
-
   async function handleDeleteSet(setId: string) {
     const ok = await confirm("Are you sure you want to delete this set?");
     if (!ok) return;
-    const entry = session?.entries.find((e) => e.sets.some((s) => s.id === setId));
-    const deletedSet = entry?.sets.find((s) => s.id === setId);
     markActivity();
     try {
       await deleteSet(setId);
       if (id) await load(id);
-      if (entry && deletedSet?.isWarmup) {
-        const newCount = entry.sets.filter((s) => s.isWarmup).length - 1;
-        await maybeSaveWarmupPref(entry.exercise.name, newCount);
-      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -3502,8 +3516,6 @@ export default function ActiveSession() {
   // the next real working-set number rather than needing a separate "set
   // number" field.
   async function handleSelectSetType(setId: string, type: SetType) {
-    const entry = session?.entries.find((e) => e.sets.some((s) => s.id === setId));
-    const prevSet = entry?.sets.find((s) => s.id === setId);
     markActivity();
     const next = {
       isWarmup: type === "warmup",
@@ -3513,11 +3525,6 @@ export default function ActiveSession() {
     try {
       await patchSet(setId, next);
       if (id) await load(id);
-      if (entry && prevSet && prevSet.isWarmup !== next.isWarmup) {
-        const delta = next.isWarmup ? 1 : -1;
-        const newCount = entry.sets.filter((s) => s.isWarmup).length + delta;
-        await maybeSaveWarmupPref(entry.exercise.name, newCount);
-      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -3808,6 +3815,36 @@ export default function ActiveSession() {
             // finishing the workout itself — surface it but keep going.
             setError((e as Error).message);
           }
+        }
+      }
+      // Power Split: carry forward any warm-up-count change the lifter
+      // opted into — covers accessories too, not just main lifts (see
+      // computePsWarmupCountDiffs).
+      if (psWarmupDiffs && psLiveBlock && psLiveWeekNumber != null) {
+        for (const diff of psWarmupDiffs) {
+          if (!diff.carryForward) continue;
+          try {
+            await setPowerSplitWarmupPref(psLiveBlock.id, {
+              exerciseName: diff.exerciseName,
+              sets: diff.loggedCount,
+              fromWeek: psLiveWeekNumber + 1,
+            });
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        }
+      }
+      // Power Split: carry forward the exercise order the lifter rearranged
+      // this session, e.g. moving Deadlift after Dumbbell Bench Press.
+      if (psOrderDiff?.carryForward && psLiveBlock && psLiveWeekNumber != null) {
+        try {
+          await setPowerSplitExerciseOrder(psLiveBlock.id, {
+            dayId: psOrderDiff.dayId as PsDayId,
+            order: psOrderDiff.toOrder,
+            fromWeek: psLiveWeekNumber + 1,
+          });
+        } catch (e) {
+          setError((e as Error).message);
         }
       }
       if (psFinisherSwap?.keep) {
@@ -5204,6 +5241,90 @@ export default function ActiveSession() {
               </div>
             )}
 
+            {psWarmupDiffs && psWarmupDiffs.length > 0 && (
+              <div className="rounded-2xl p-3 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium">Warm-ups changed</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    Carry it forward so next week's same day starts with this many warm-up sets.
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {psWarmupDiffs.map((diff, i) => {
+                    const matchedExercise = session?.entries.find((e) => e.exercise.name === diff.exerciseName)?.exercise;
+                    return (
+                      <button
+                        key={diff.exerciseName}
+                        onClick={() =>
+                          setPsWarmupDiffs((prev) => prev!.map((d, j) => (j === i ? { ...d, carryForward: !d.carryForward } : d)))
+                        }
+                        className="flex items-center gap-2.5 rounded-xl p-2.5 text-left"
+                        style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
+                      >
+                        <div className="w-9 h-9 rounded-full overflow-hidden shrink-0">
+                          <EntityImage
+                            name={diff.exerciseName}
+                            imageUrl={matchedExercise?.imageUrl}
+                            thumbPath={matchedExercise?.thumbPath}
+                            demoImageUrl={matchedExercise?.demoImageUrl}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-0.5 flex-1 min-w-0">
+                          <span className="text-xs font-semibold truncate">{diff.exerciseName}</span>
+                          <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                            {diff.plannedCount} planned → {diff.loggedCount} logged
+                          </span>
+                        </div>
+                        <span
+                          className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center transition-shadow duration-150"
+                          style={{
+                            background: diff.carryForward ? "var(--neon)" : "var(--color-neutral-800)",
+                            color: "#0a0a0a",
+                            boxShadow: diff.carryForward ? "0 0 0 3px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 10px var(--neon)" : "none",
+                          }}
+                        >
+                          {diff.carryForward && <Check size={13} weight="bold" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {psOrderDiff && (
+              <div className="rounded-2xl p-3 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium">Exercise order changed</span>
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    Keep this order for this day going forward?
+                  </span>
+                </div>
+                <button
+                  onClick={() => setPsOrderDiff((prev) => (prev ? { ...prev, carryForward: !prev.carryForward } : prev))}
+                  className="flex items-center gap-2.5 rounded-xl p-2.5 text-left"
+                  style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
+                >
+                  <div className="flex flex-col gap-0.5 flex-1 min-w-0">
+                    <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                      {psOrderDiff.fromOrder.join(" → ")}
+                    </span>
+                    <span className="text-xs font-semibold truncate">{psOrderDiff.toOrder.join(" → ")}</span>
+                  </div>
+                  <span
+                    className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center transition-shadow duration-150"
+                    style={{
+                      background: psOrderDiff.carryForward ? "var(--neon)" : "var(--color-neutral-800)",
+                      color: "#0a0a0a",
+                      boxShadow: psOrderDiff.carryForward ? "0 0 0 3px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 10px var(--neon)" : "none",
+                    }}
+                  >
+                    {psOrderDiff.carryForward && <Check size={13} weight="bold" />}
+                  </span>
+                </button>
+              </div>
+            )}
+
             {psFinisherSwap && (
               <div className="rounded-2xl p-3 flex flex-col gap-3" style={{ background: "var(--color-neutral-900)" }}>
                 <div className="flex flex-col gap-0.5">
@@ -5624,14 +5745,6 @@ export default function ActiveSession() {
         })()}
 
       {cropSrc && <ImageCropper src={cropSrc} aspect={1} onDone={handleCropDone} onCancel={advanceCropQueue} />}
-
-      {psWarmupToast && (
-        <Toast
-          message={psWarmupToast.message}
-          onDone={() => setPsWarmupToast(null)}
-          action={{ label: "Undo", onClick: psWarmupToast.undo }}
-        />
-      )}
 
       {dialog}
       {celebration && (

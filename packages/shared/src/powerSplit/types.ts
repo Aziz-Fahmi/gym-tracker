@@ -133,18 +133,34 @@ export interface Override {
   createdAt: string;
 }
 
-// A lifter's own saved warm-up habit for one main lift — e.g. "I always do
-// 4 warm-up sets, not the default 2" — learned from a live workout instead
-// of configured up front. `sets` replaces the engine's default warm-up
-// count for this exercise from `fromWeek` onward; weights stay
-// auto-calculated by the usual 45%-70% ramp (see warmupPercents). Scoped to
-// one block (new blocks seed their own from the previous block's, same as
-// Override) rather than the user, so it never changes how a past block
-// derived.
+// A lifter's own saved warm-up habit for one exercise (main lift or
+// accessory) — e.g. "I always do 4 warm-up sets, not the default 2" —
+// learned from a live workout instead of configured up front. `sets`
+// replaces the engine's default warm-up count for this exercise from
+// `fromWeek` onward; weights stay auto-calculated by the usual 45%-70% ramp
+// (see warmupPercents) for a main lift, or half the working weight for an
+// accessory (same convention the engine already uses for its single
+// default warm-up). Scoped to one block (new blocks seed their own from the
+// previous block's, same as Override) rather than the user, so it never
+// changes how a past block derived.
 export interface WarmupPref {
   id: string;
   exerciseName: string;
   sets: number; // 0..6
+  fromWeek: number;
+  createdAt: string;
+}
+
+// A lifter's own saved exercise order for one day — e.g. they moved
+// Deadlift after Dumbbell Bench Press mid-workout, and want that order to
+// stick for next time, instead of the plan quietly reverting to the
+// generated/authored order. Only reorders — it never adds or removes an
+// exercise from the day. Same block/fromWeek/locked-week scoping as
+// WarmupPref and Override.
+export interface ExerciseOrderPref {
+  id: string;
+  dayId: DayId;
+  order: string[]; // exerciseName[], desired order; exercises not listed keep their relative order and sort last
   fromWeek: number;
   createdAt: string;
 }
@@ -161,6 +177,9 @@ export interface BlockInputs {
   // not consumed by `generateBlock` itself (applied as a post-pass by the
   // server, see apps/server/src/lib/powerSplit.ts).
   warmupPrefs?: WarmupPref[];
+  // Optional — same as warmupPrefs above (absent on blocks created before
+  // this feature existed, applied as a post-pass by the server).
+  exerciseOrderPrefs?: ExerciseOrderPref[];
   version: number; // incrementing, for optimistic-concurrency writes
 }
 

@@ -646,7 +646,8 @@ model PowerSplitBlock {
   bumps          String // JSON BumpSettings
   extensionWeeksTaken Int @default(0)
   overrides      String  @default("[]") // JSON Override[]
-  warmupPrefs    String  @default("[]") // JSON WarmupPref[] — lifter's own saved warm-up-set-count habit per main lift
+  warmupPrefs    String  @default("[]") // JSON WarmupPref[] — lifter's own saved warm-up-set-count habit per exercise
+  exerciseOrderPrefs String @default("[]") // JSON ExerciseOrderPref[] — lifter's own saved exercise order per day
   lockedWeekNumbers String @default("[]") // JSON number[]
   heldAccessories String @default("[]") // JSON string[] — accessory exercise names opted out of extension-week weight increments
   // Fully hand-authored weeks (JSON Week[], see materializeWeeks) for a block

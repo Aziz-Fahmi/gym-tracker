@@ -5,7 +5,9 @@ import {
   addExtensionWeek,
   BumpSettings,
   computeOverrideDelta,
+  DayId,
   DEFAULT_BUMPS,
+  ExerciseOrderPref,
   generateBlock,
   Maxes,
   Override,
@@ -13,7 +15,16 @@ import {
   removeLastExtensionWeek,
   WarmupPref,
 } from "@gym-tracker/shared";
-import { parseLockedWeeks, parseMaxes, parseOverrides, parsePlates, parseWarmupPrefs, PowerSplitBlockRow, toClientBlock } from "../lib/powerSplit";
+import {
+  parseExerciseOrderPrefs,
+  parseLockedWeeks,
+  parseMaxes,
+  parseOverrides,
+  parsePlates,
+  parseWarmupPrefs,
+  PowerSplitBlockRow,
+  toClientBlock,
+} from "../lib/powerSplit";
 
 export const powerSplitRouter = Router();
 
@@ -105,7 +116,14 @@ powerSplitRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.user!.isAdmin) return res.status(403).json({ error: "Ask your coach to set up a Powerlifting Split for you" });
 
-    const { plates, maxesKg, bumps, overrides: seedOverrides, warmupPrefs: seedWarmupPrefs } = req.body as {
+    const {
+      plates,
+      maxesKg,
+      bumps,
+      overrides: seedOverrides,
+      warmupPrefs: seedWarmupPrefs,
+      exerciseOrderPrefs: seedExerciseOrderPrefs,
+    } = req.body as {
       plates: { unit: "kg" | "lb"; barKg: number; smallestPlateKg: number; dumbbellStepKg: number; cableStepKg: number };
       maxesKg: { bench: number; squat: number; deadlift: number; ohp: number };
       bumps?: BumpSettings;
@@ -118,6 +136,9 @@ powerSplitRouter.post(
       // counts, same reasoning as `overrides` above — a saved habit stays a
       // habit across blocks, it just never rewrites the block that taught it.
       warmupPrefs?: WarmupPref[];
+      // Seeds the new block with the previous block's learned exercise
+      // order per day, same reasoning as `warmupPrefs` above.
+      exerciseOrderPrefs?: ExerciseOrderPref[];
     };
 
     const fieldErrors: Record<string, string> = {};
@@ -145,6 +166,7 @@ powerSplitRouter.post(
     const bumpSettings = bumps ?? DEFAULT_BUMPS;
     const overrides = Array.isArray(seedOverrides) ? seedOverrides : [];
     const warmupPrefs = Array.isArray(seedWarmupPrefs) ? seedWarmupPrefs : [];
+    const exerciseOrderPrefs = Array.isArray(seedExerciseOrderPrefs) ? seedExerciseOrderPrefs : [];
 
     // Validates the inputs (including any seeded overrides) actually
     // generate before writing anything (atomic — nothing is written on a
@@ -164,9 +186,10 @@ powerSplitRouter.post(
         bumps: JSON.stringify(bumpSettings),
         overrides: JSON.stringify(overrides),
         warmupPrefs: JSON.stringify(warmupPrefs),
+        exerciseOrderPrefs: JSON.stringify(exerciseOrderPrefs),
       },
     });
-    await audit(row.id, "generate", { maxes, plates: plateSettings, overrides, warmupPrefs });
+    await audit(row.id, "generate", { maxes, plates: plateSettings, overrides, warmupPrefs, exerciseOrderPrefs });
     res.status(201).json(toClientBlock(row as PowerSplitBlockRow));
   })
 );
@@ -325,6 +348,49 @@ powerSplitRouter.post(
       data: { warmupPrefs: JSON.stringify(prefs), version: { increment: 1 } },
     });
     await audit(row.id, "warmupPref", { pref });
+    res.json(toClientBlock(updated as PowerSplitBlockRow));
+  })
+);
+
+// POST /api/power-split/blocks/:id/exercise-order — saves the lifter's own
+// exercise order for one day (e.g. they moved Deadlift after Dumbbell Bench
+// Press mid-workout). Replaces any existing pref for the same dayId+fromWeek
+// rather than appending, same convention as warmup-prefs above.
+powerSplitRouter.post(
+  "/blocks/:id/exercise-order",
+  asyncHandler(async (req, res) => {
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
+    if (!row) return res.status(404).json({ error: "Block not found" });
+
+    const { dayId, order, fromWeek } = req.body as { dayId?: number; order?: string[]; fromWeek?: number };
+    if (typeof dayId !== "number" || ![1, 2, 3, 4].includes(dayId)) {
+      return res.status(400).json({ error: "dayId must be 1, 2, 3 or 4" });
+    }
+    if (!Array.isArray(order) || order.some((n) => typeof n !== "string")) {
+      return res.status(400).json({ error: "order must be an array of exercise names" });
+    }
+    if (typeof fromWeek !== "number") return res.status(400).json({ error: "fromWeek is required" });
+
+    const lockedWeekNumbers = parseLockedWeeks(row);
+    if (lockedWeekNumbers.includes(fromWeek)) {
+      return res.status(400).json({ error: `Week ${fromWeek} is locked — order changes only apply to unlocked weeks` });
+    }
+
+    const prefs = parseExerciseOrderPrefs(row).filter((p) => !(p.dayId === dayId && p.fromWeek === fromWeek));
+    const pref: ExerciseOrderPref = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      dayId: dayId as DayId,
+      order,
+      fromWeek,
+      createdAt: new Date().toISOString(),
+    };
+    prefs.push(pref);
+
+    const updated = await prisma.powerSplitBlock.update({
+      where: { id: row.id, version: row.version },
+      data: { exerciseOrderPrefs: JSON.stringify(prefs), version: { increment: 1 } },
+    });
+    await audit(row.id, "exerciseOrderPref", { pref });
     res.json(toClientBlock(updated as PowerSplitBlockRow));
   })
 );

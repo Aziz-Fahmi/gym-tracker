@@ -7,10 +7,12 @@
 // every GET without a cache.
 import {
   addExtensionWeek,
+  applyExerciseOrderPrefs,
   applyOverrides,
   applyWarmupPrefs,
   Block as EngineBlock,
   BumpSettings,
+  ExerciseOrderPref,
   generateBlock,
   Maxes,
   Override,
@@ -30,6 +32,7 @@ export interface PowerSplitBlockRow {
   extensionWeeksTaken: number;
   overrides: string;
   warmupPrefs: string;
+  exerciseOrderPrefs: string;
   lockedWeekNumbers: string;
   customWeeks: string | null;
   version: number;
@@ -72,6 +75,10 @@ export function materializeWeeks(row: PowerSplitBlockRow): Week[] {
   // run after applyOverrides.
   const warmupPrefs: WarmupPref[] = JSON.parse(row.warmupPrefs);
   weeks = applyWarmupPrefs(weeks, warmupPrefs, plates, maxes);
+  // Reordering doesn't touch weights/sets, so it can run anywhere relative
+  // to the two passes above — kept last since it's purely cosmetic.
+  const exerciseOrderPrefs: ExerciseOrderPref[] = JSON.parse(row.exerciseOrderPrefs);
+  weeks = applyExerciseOrderPrefs(weeks, exerciseOrderPrefs);
   return weeks;
 }
 
@@ -90,6 +97,9 @@ export function parseOverrides(row: PowerSplitBlockRow): Override[] {
 export function parseWarmupPrefs(row: PowerSplitBlockRow): WarmupPref[] {
   return JSON.parse(row.warmupPrefs);
 }
+export function parseExerciseOrderPrefs(row: PowerSplitBlockRow): ExerciseOrderPref[] {
+  return JSON.parse(row.exerciseOrderPrefs);
+}
 export function parseLockedWeeks(row: PowerSplitBlockRow): number[] {
   return JSON.parse(row.lockedWeekNumbers);
 }
@@ -106,6 +116,7 @@ export function toClientBlock(row: PowerSplitBlockRow) {
     extensionWeeksTaken: row.extensionWeeksTaken,
     overrides: parseOverrides(row),
     warmupPrefs: parseWarmupPrefs(row),
+    exerciseOrderPrefs: parseExerciseOrderPrefs(row),
     lockedWeekNumbers: parseLockedWeeks(row),
     version: row.version,
     startedAt: row.startedAt,

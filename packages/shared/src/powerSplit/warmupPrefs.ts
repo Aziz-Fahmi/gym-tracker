@@ -9,15 +9,16 @@ function maxHalfForLift(liftId: string | null, maxes: Maxes): number | null {
   return null;
 }
 
-// Rebuilds main-lift warm-up groups to match the lifter's own saved habit —
-// e.g. always doing 4 warm-ups instead of the default 2 — applied as a
-// post-pass over already-generated/overridden weeks, exactly like
+// Rebuilds an exercise's warm-up groups to match the lifter's own saved
+// habit — e.g. always doing 4 warm-ups instead of the default 2 — applied
+// as a post-pass over already-generated/overridden weeks, exactly like
 // applyOverrides (engineering principle 1: never thread this through the
 // ~12 warmupGroups call sites in engine.ts/extension.ts). Locked weeks are
 // skipped (principle 5); so is any week before the pref's `fromWeek`, which
 // is how a mid-block change never rewrites a week that's already in
-// progress or done. Accessories are untouched — only main lifts (`lineId !=
-// null`) carry a scalable warm-up ramp.
+// progress or done. Applies to any exercise matched by name — main lift or
+// accessory — since both can have a savable warm-up habit; an accessory's
+// warm-up ramps off its own working weight the same way a main lift's does.
 export function applyWarmupPrefs(weeks: Week[], prefs: WarmupPref[], plates: PlateSettings, maxes: Maxes): Week[] {
   if (prefs.length === 0) return weeks;
   return weeks.map((week) => {
@@ -25,7 +26,6 @@ export function applyWarmupPrefs(weeks: Week[], prefs: WarmupPref[], plates: Pla
     const days = {} as Week["days"];
     (Object.keys(week.days) as unknown as DayId[]).forEach((dayId) => {
       days[dayId] = week.days[dayId].map((ex) => {
-        if (ex.lineId === null) return ex; // accessories keep their own fixed 1-set/50% scheme
         const applicable = prefs.filter((p) => p.exerciseName === ex.exerciseName && week.weekNumber >= p.fromWeek);
         if (applicable.length === 0) return ex;
         // Most recent applicable change wins, so an older fromWeek doesn't

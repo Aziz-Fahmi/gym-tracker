@@ -154,7 +154,11 @@ export default function PowerSplitWeeksPage() {
     // — a saved habit stays a habit across blocks — but `fromWeek` is reset
     // to 1, since the new block's own week numbers start over.
     const prefillWarmupPrefs = currentBlock.warmupPrefs.map((p) => ({ ...p, fromWeek: 1 }));
-    navigate("/workout/power-split", { state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides, prefillWarmupPrefs } });
+    // Same reasoning — exercise order is a habit too, not tied to one block.
+    const prefillExerciseOrderPrefs = currentBlock.exerciseOrderPrefs.map((p) => ({ ...p, fromWeek: 1 }));
+    navigate("/workout/power-split", {
+      state: { prefillMaxes: suggestedMaxes, prefillOverrides: accessoryOverrides, prefillWarmupPrefs, prefillExerciseOrderPrefs },
+    });
   }
 
   // A hand-authored custom block (see build-block2-style scripts — no
