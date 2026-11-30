@@ -53,7 +53,7 @@ const RPE_TABLE: { rpe: number; def: string }[] = [
 const ROLE_EXPLANATIONS: { role: SplitRole; text: string }[] = [
   { role: "Main", text: "That lift's standard work for the week, at moderate weight for more reps." },
   { role: "Top", text: "A heavier top single/ramp later in the week, lower reps at a higher percentage than the main work day." },
-  { role: "PracticeBench", text: "Other bench variations using the same training max without being the main or top set: Paused Bench (Day 2), Close-Grip Bench (Day 4)." },
+  { role: "PracticeBench", text: "Other bench variations using the same training max without being the main or top set, such as Paused Bench and Close-Grip Bench." },
   { role: "Accessory", text: "Tied to a lift without driving its training max: Leg Extension for squat; Incline Bench Press, DB Bench Press, Weighted Tricep Dips and Lever Chest Press for bench; DB One-Arm Row for back." },
   { role: "Bodybuilding", text: "Everything else: isolation and conditioning work not tied to any lift's training max." },
 ];

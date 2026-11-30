@@ -145,7 +145,7 @@ export const DAY_FOCUS: Record<number, string> = {
   1: "Squat & Bench",
   2: "Deadlift & Paused Bench",
   3: "Squat Top Set, Bench Top Set & OHP",
-  4: "Deadlift Top Set & Close-Grip Bench",
+  4: "Deadlift Top Set & Bench",
 };
 
 // Guards the week-complete celebration to once per block+week — without
