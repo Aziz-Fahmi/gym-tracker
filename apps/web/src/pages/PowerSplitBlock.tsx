@@ -515,7 +515,7 @@ function ExerciseCard({
         {!hideRPE && <span className="w-14 text-right">RPE</span>}
       </div>
       <div className="flex flex-col gap-1.5">
-        {groups.map((g) => {
+        {groups.map((g, groupIndex) => {
           const editable = !locked && !g.isWarmup && g.targetPercent != null;
           const status = g.estimatedRir != null ? rirStatus(g.estimatedRir) : null;
           const repsLabel = g.isWarmup
@@ -525,7 +525,13 @@ function ExerciseCard({
           const rpeEstimated = g.estimatedRir != null ? round1(10 - g.estimatedRir) : null;
           return (
             <div
-              key={g.key}
+              // Index, not just g.key — several fixed-weight warm-up/ramp
+              // sets on the same exercise can legitimately share a key
+              // (e.g. multiple "work"-keyed warm-ups), and duplicate React
+              // keys within one list make reconciliation unreliable across
+              // re-renders (e.g. swiping between days), which showed up as
+              // rows piling up instead of being replaced.
+              key={`${g.key}-${groupIndex}`}
               onClick={() => editable && onEditGroup(g)}
               className="flex items-center gap-2 rounded-xl px-2.5 py-2"
               style={{ background: g.isWarmup ? "transparent" : "var(--color-surface)", cursor: editable ? "pointer" : "default" }}

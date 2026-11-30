@@ -304,8 +304,12 @@ function buildGroups(exercises: PsExerciseBlock[], unit: "kg" | "lbs"): SheetExe
     exerciseName: abbreviateExerciseName(ex.exerciseName),
     note: ex.note,
     role: roleForExercise(ex),
-    rows: ex.groups.map((g) => ({
-      key: `${ex.exerciseName}-${ex.lineId}-${g.key}`,
+    rows: ex.groups.map((g, gi) => ({
+      // Index, not just g.key — several fixed-weight warm-up/ramp sets on
+      // one exercise can share a key (e.g. multiple "work"-keyed warm-ups),
+      // and duplicate React keys within a list make reconciliation
+      // unreliable across re-renders (rows piling up instead of replacing).
+      key: `${ex.exerciseName}-${ex.lineId}-${g.key}-${gi}`,
       sets: g.sets,
       reps: `${g.reps}${g.repRangeMax ? `-${g.repRangeMax}` : ""}${g.isAmrap ? "+" : ""}`,
       weightDisplay: toDisplayWeight(Number(formatKg(g.weightHalf)), unit),
