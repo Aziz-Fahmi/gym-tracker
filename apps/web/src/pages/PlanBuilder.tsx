@@ -11,11 +11,12 @@ import { usePremiumStatus } from "../lib/premium";
 import { DAY_FOCUS } from "../lib/powerSplitDisplay";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
-const LIFT_FIELDS: { key: "squat" | "bench" | "deadlift" | "ohp"; abbr: string; half: keyof PsBlockSummary["maxes"] }[] = [
+// OHP isn't a tracked main lift anymore (see powerSplitDisplay.ts's
+// NAMED_ACCESSORIES) — dropped from this mini TM grid, same as the Hub's.
+const LIFT_FIELDS: { key: "squat" | "bench" | "deadlift"; abbr: string; half: keyof PsBlockSummary["maxes"] }[] = [
   { key: "squat", abbr: "Sq", half: "squatHalf" },
   { key: "bench", abbr: "Bn", half: "benchHalf" },
   { key: "deadlift", abbr: "Dl", half: "deadliftHalf" },
-  { key: "ohp", abbr: "OH", half: "ohpHalf" },
 ];
 
 // One screen, two track banners — reached from WorkoutHub's "Plan Builder"
@@ -208,7 +209,7 @@ export default function PlanBuilder() {
                     </span>
                   </div>
                 )}
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   {LIFT_FIELDS.map((l) => (
                     <div key={l.key} className="flex flex-col items-center gap-0.5 rounded-xl py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
                       <span className="text-[10px] font-medium" style={{ color: "var(--color-neutral-500)" }}>

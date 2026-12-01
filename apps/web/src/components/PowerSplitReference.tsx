@@ -101,11 +101,15 @@ export function PowerSplitReference({
   skipEntrance?: boolean;
 }) {
   const unitLabel = weightUnit === "lbs" ? "LB" : "KG";
+  // OHP isn't a tracked main lift anymore (see powerSplitDisplay.ts's
+  // NAMED_ACCESSORIES) — its training max still exists (kept for the
+  // strength-rank stat and the OHP exercise's starting weight) but no
+  // percentage prescribed anywhere in this sheet works off it, so it
+  // doesn't belong in this table alongside the three that do.
   const TRAINING_MAX_ROWS = [
     { label: "Bench", half: maxes.benchHalf, color: "#5b9bf7" },
     { label: "Squat", half: maxes.squatHalf, color: "var(--neon)" },
     { label: "Deadlift", half: maxes.deadliftHalf, color: "#e8b84b" },
-    { label: "OHP", half: maxes.ohpHalf, color: "#a78bfa" },
   ];
   const trueMaxDisplay = (half: number) => toDisplayWeight(Number(formatKg(half)) / 0.9, weightUnit);
 
@@ -156,7 +160,7 @@ export function PowerSplitReference({
               Training maxes
               <ChartInfoButton
                 title="Training maxes"
-                description="Set below your true 1-rep max so there's always room to add weight over the block. Every percentage prescribed anywhere in this sheet works off these four numbers."
+                description="Set below your true 1-rep max so there's always room to add weight over the block. Every percentage prescribed anywhere in this sheet works off these three numbers."
                 extra={
                   <div className="flex flex-col gap-1.5 mt-1">
                     {TRAINING_MAX_ROWS.map((r) => (

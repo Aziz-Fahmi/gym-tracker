@@ -41,12 +41,13 @@ const MAIN_LIFTS = [
 
 // (lift key, display label, the half-unit field it reads off PsMaxes) — used
 // for both the current-block TM grid and the past-block trend badges so the
-// four lifts are always presented in the same order everywhere.
+// three tracked main lifts are always presented in the same order
+// everywhere. OHP isn't one of them anymore (see powerSplitDisplay.ts's
+// NAMED_ACCESSORIES) — it no longer gets a close-out trend badge either.
 const LIFT_FIELDS: { key: PsLiftId; label: string; abbr: string; half: keyof PsBlockSummary["maxes"] }[] = [
   { key: "squat", label: "Squat", abbr: "Sq", half: "squatHalf" },
   { key: "bench", label: "Bench", abbr: "Bn", half: "benchHalf" },
   { key: "deadlift", label: "Deadlift", abbr: "Dl", half: "deadliftHalf" },
-  { key: "ohp", label: "OHP", abbr: "OH", half: "ohpHalf" },
 ];
 
 interface PrefillMaxes {
@@ -263,7 +264,7 @@ export default function PowerSplitHub() {
                 </div>
               )}
 
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {LIFT_FIELDS.map((l) => (
                   <div key={l.key} className="flex flex-col items-center gap-0.5 rounded-xl py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
                     <span className="text-[10px] font-medium" style={{ color: "var(--color-neutral-500)" }}>
