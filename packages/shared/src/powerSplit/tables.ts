@@ -1,15 +1,5 @@
 // Raw percentage tables from the spec. These are pure data — no weight math
 // here, that happens in engine.ts once a max/increment is known.
-//
-// RIR assumptions not spelled out verbatim in the spec (documented, not
-// silently guessed): OHP's ramp1/ramp2 sets aren't called "top sets", so
-// they don't get the wk1-2=RIR2/wk3+=RIR1 top-set rule — ramp1 is treated
-// like a backoff (RIR 3), ramp2 one step tighter (RIR 2), and the AMRAP top
-// set is prescribed RIR 0 (pushing near failure, consistent with it being a
-// "x+" set). Paused bench and close-grip bench's top lines DO get the
-// standard top-set RIR rule since the spec lists them alongside squat/bench/
-// deadlift/OHP under "every squat, bench, deadlift, OHP, paused bench,
-// close-grip bench and incline bench set" in the display requirements.
 
 export interface TablePct {
   key: "work" | "top" | "backoff";
@@ -60,20 +50,3 @@ export const CLOSE_GRIP_DELOAD = { pct: 60, sets: 2, reps: 5 };
 export const INCLINE_BENCH_PCT = 65; // 2x4-6, rounded UP to next multiple of 5kg (or increment)
 export const INCLINE_BENCH_DELOAD_PCT = 55; // 2x4, rounded to increment normally
 
-// ---- Day 3 OHP ----
-export interface OhpWaveRow {
-  ramp1Pct: number;
-  ramp2Pct: number;
-  topPct: number;
-  topReps: number; // minimum reps for the AMRAP
-}
-export const OHP_WAVE: OhpWaveRow[] = [
-  { ramp1Pct: 66, ramp2Pct: 78, topPct: 85, topReps: 3 },
-  { ramp1Pct: 70, ramp2Pct: 83, topPct: 90, topReps: 3 },
-  { ramp1Pct: 74, ramp2Pct: 88, topPct: 95, topReps: 1 },
-  { ramp1Pct: 78, ramp2Pct: 93, topPct: 100, topReps: 1 },
-];
-// Deload is literal kg (not a percentage) per the spec's table — see module
-// doc. Values are in kg; converted to half-kg and rounded to the barbell
-// increment in engine.ts.
-export const OHP_DELOAD_KG = { ramp1: 30, ramp2: 35, top: 35 };

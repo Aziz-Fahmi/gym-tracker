@@ -142,19 +142,6 @@ describe("golden: wave weeks (fine plates, 1.25kg smallest plate)", () => {
     }
   });
 
-  it("Day 3 OHP (ramp1, ramp2, top)", () => {
-    const expected = [
-      [40, 47.5, 50],
-      [42.5, 50, 55],
-      [45, 52.5, 57.5],
-      [47.5, 55, 60],
-    ];
-    expected.forEach((exp, i) => {
-      const g = workingGroups(findEx(weeks, i + 1, 3, "d3_ohp"));
-      expect(g.map((x) => kgOf(x.weightHalf))).toEqual(exp);
-    });
-  });
-
   it("warm-ups: Day 1 squat week 1 is 52.5x6 and 82.5x6", () => {
     const ex = findEx(weeks, 1, 1, "d1_squat_work");
     const wu = ex.groups.filter((g) => g.isWarmup);
@@ -193,8 +180,6 @@ describe("golden: deload", () => {
     expect(get(3, "d3_bench_top")).toEqual([67.5]);
     expect(get(4, "d4_deadlift_top")).toEqual([132.5]);
     expect(get(4, "d4_close_grip_bench")).toEqual([57.5]);
-    const ohp = get(3, "d3_ohp");
-    expect(ohp).toEqual([30, 35, 35]);
   });
 });
 
@@ -214,7 +199,6 @@ describe("golden: extension weeks (Add week pressed 3 times, fine plates)", () =
         d3_squat_top: [3, [147.5, 135]],
         d3_bench_top: [3, [90, 82.5]],
         d4_deadlift_top: [4, [175, 160]],
-        d3_ohp: [3, [50, 57.5, 62.5]],
       },
       6: {
         d1_squat_work: [1, [140, 132.5]],
@@ -223,7 +207,6 @@ describe("golden: extension weeks (Add week pressed 3 times, fine plates)", () =
         d3_squat_top: [3, [150, 137.5]],
         d3_bench_top: [3, [92.5, 85]],
         d4_deadlift_top: [4, [177.5, 162.5]],
-        d3_ohp: [3, [52.5, 60, 65]],
       },
       7: {
         d1_squat_work: [1, [142.5, 135]],
@@ -232,7 +215,6 @@ describe("golden: extension weeks (Add week pressed 3 times, fine plates)", () =
         d3_squat_top: [3, [152.5, 140]],
         d3_bench_top: [3, [95, 87.5]],
         d4_deadlift_top: [4, [180, 165]],
-        d3_ohp: [3, [55, 62.5, 67.5]],
       },
     };
     for (const [wnStr, lines] of Object.entries(expected)) {

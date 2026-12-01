@@ -22,14 +22,13 @@ export const LINE_META: Record<string, { label: string; role: SplitRole }> = {
   d2_paused_bench: { label: "Paused Bench", role: "PracticeBench" },
   d3_squat_top: { label: "Squat", role: "Top" },
   d3_bench_top: { label: "Bench", role: "Top" },
-  d3_ohp: { label: "OHP", role: "Main" },
   d4_deadlift_top: { label: "Deadlift", role: "Top" },
   d4_close_grip_bench: { label: "Close-Grip Bench", role: "PracticeBench" },
 };
 export const DAY_LINE_ORDER: Record<PsDayId, PsLineId[]> = {
   1: ["d1_squat_work", "d1_bench_work"],
   2: ["d2_deadlift_work", "d2_paused_bench"],
-  3: ["d3_squat_top", "d3_bench_top", "d3_ohp"],
+  3: ["d3_squat_top", "d3_bench_top"],
   4: ["d4_deadlift_top", "d4_close_grip_bench"],
 };
 
@@ -44,6 +43,9 @@ export const NAMED_ACCESSORIES = new Set([
   "Weighted Tricep Dips",
   "Lever Chest Press",
   "Dumbbell One Arm Bent-Over Row",
+  // OHP is no longer a tracked main lift (see LINE_META/DAY_LINE_ORDER) —
+  // it's a normal accessory now, same as the rest of this list.
+  "Barbell Standing Wide Military Press",
 ]);
 
 export function roleForExercise(ex: PsExerciseBlock): SplitRole {

@@ -31,8 +31,6 @@ import {
   FIVE_S_WAVE,
   INCLINE_BENCH_DELOAD_PCT,
   INCLINE_BENCH_PCT,
-  OHP_DELOAD_KG,
-  OHP_WAVE,
   PAUSED_BENCH_DELOAD,
   PAUSED_BENCH_PCT,
   TablePct,
@@ -256,29 +254,6 @@ export function buildInclineBenchDeload(benchMaxHalf: number, incrementHalf: num
   });
 }
 
-// ---- Day 3 OHP ----
-export function buildOhpWaveWeek(ohpMaxHalf: number, incrementHalf: number, weekIndex: number): SetGroup[] {
-  const row = OHP_WAVE[weekIndex];
-  const r1 = pctOfMaxHalf(ohpMaxHalf, row.ramp1Pct, incrementHalf);
-  const r2 = pctOfMaxHalf(ohpMaxHalf, row.ramp2Pct, incrementHalf);
-  const top = pctOfMaxHalf(ohpMaxHalf, row.topPct, incrementHalf);
-  return [
-    buildGroup({ key: "ramp1", sets: 1, reps: 5, weightHalf: r1, maxHalf: ohpMaxHalf, targetPercent: row.ramp1Pct, prescribedRir: 3, calcChain: pctChain(row.ramp1Pct, ohpMaxHalf, r1) }),
-    buildGroup({ key: "ramp2", sets: 1, reps: 3, weightHalf: r2, maxHalf: ohpMaxHalf, targetPercent: row.ramp2Pct, prescribedRir: 2, calcChain: pctChain(row.ramp2Pct, ohpMaxHalf, r2) }),
-    buildGroup({ key: "top", sets: 1, reps: row.topReps, weightHalf: top, maxHalf: ohpMaxHalf, targetPercent: row.topPct, prescribedRir: 0, isAmrap: true, calcChain: pctChain(row.topPct, ohpMaxHalf, top) }),
-  ];
-}
-export function buildOhpDeload(incrementHalf: number): SetGroup[] {
-  const r1 = roundToIncrement(kgToHalf(OHP_DELOAD_KG.ramp1), incrementHalf);
-  const r2 = roundToIncrement(kgToHalf(OHP_DELOAD_KG.ramp2), incrementHalf);
-  const top = roundToIncrement(kgToHalf(OHP_DELOAD_KG.top), incrementHalf);
-  return [
-    buildGroup({ key: "ramp1", sets: 1, reps: 5, weightHalf: r1, maxHalf: null, targetPercent: null, prescribedRir: 3, calcChain: literalChain(`fixed ${OHP_DELOAD_KG.ramp1} kg`, r1) }),
-    buildGroup({ key: "ramp2", sets: 1, reps: 3, weightHalf: r2, maxHalf: null, targetPercent: null, prescribedRir: 2, calcChain: literalChain(`fixed ${OHP_DELOAD_KG.ramp2} kg`, r2) }),
-    buildGroup({ key: "top", sets: 1, reps: 3, weightHalf: top, maxHalf: null, targetPercent: null, prescribedRir: 2, calcChain: literalChain(`fixed ${OHP_DELOAD_KG.top} kg`, top) }),
-  ];
-}
-
 // ---- Assemble all 4 wave weeks + deload for every main line, with
 // flat-week compensation applied per groupKey sequence. ----
 export interface MainLineWeeks {
@@ -353,20 +328,21 @@ function dayExercise(
 }
 
 function accessoryBlock(spec: AccessorySpec, weekIndex: number, weekNumber: number, plates: PlateSettings): ExerciseBlock {
-  const working = buildAccessoryWaveWeek(spec, weekIndex, weekNumber, plates.dumbbellStepHalf, plates.cableStepHalf);
+  const working = buildAccessoryWaveWeek(spec, weekIndex, weekNumber, plates.dumbbellStepHalf, plates.cableStepHalf, barbellIncrementHalf(plates));
   const wu = accessoryWarmup(working[0]?.weightHalf ?? null, working[0] ? incrementForAccessory(spec, plates) : 1);
   const wuGroup: SetGroup[] = wu != null ? [{ ...working[0], sets: 1, weightHalf: wu, isWarmup: true, prescribedRir: null, estimatedRir: null, calcChain: `~50% of first working load → ${wu / 2} kg` }] : [];
   return { exerciseName: spec.exerciseName, dayId: spec.dayId, lineId: null, isMainLift: false, liftId: null, groups: [...wuGroup, ...working] };
 }
 
 function accessoryDeloadBlock(spec: AccessorySpec, plates: PlateSettings): ExerciseBlock {
-  const working = buildAccessoryDeload(spec, plates.dumbbellStepHalf, plates.cableStepHalf);
+  const working = buildAccessoryDeload(spec, plates.dumbbellStepHalf, plates.cableStepHalf, barbellIncrementHalf(plates));
   return { exerciseName: spec.exerciseName, dayId: spec.dayId, lineId: null, isMainLift: false, liftId: null, groups: working };
 }
 
 export function incrementForAccessory(spec: AccessorySpec, plates: PlateSettings): number {
   if (spec.stepKind === "dumbbell") return plates.dumbbellStepHalf;
   if (spec.stepKind === "cableMachine") return plates.cableStepHalf;
+  if (spec.stepKind === "barbell") return barbellIncrementHalf(plates);
   return 1;
 }
 
@@ -388,8 +364,6 @@ export function generateBlock(inputs: Pick<BlockInputs, "plates" | "maxes" | "ov
   const inclineBenchDeload = buildInclineBenchDeload(maxes.benchHalf, incrementHalf);
   const closeGrip = buildCloseGripBench(maxes.benchHalf, incrementHalf, 1);
   const closeGripDeload = buildCloseGripBenchDeload(maxes.benchHalf, incrementHalf);
-  const ohpWave = [1, 2, 3, 4].map((_, idx) => buildOhpWaveWeek(maxes.ohpHalf, incrementHalf, idx));
-  const ohpDeload = buildOhpDeload(incrementHalf);
 
   const weeks: Week[] = [];
   for (let wn = 1; wn <= 4; wn++) {
@@ -403,7 +377,6 @@ export function generateBlock(inputs: Pick<BlockInputs, "plates" | "maxes" | "ov
     const squatD3Wu = warmupGroups(squat3s.wave[idx][0].weightHalf, plates);
     const benchD3Wu = warmupGroups(bench3s.wave[idx][0].weightHalf, plates);
     const deadliftD4Wu = warmupGroups(deadlift3s.wave[idx][0].weightHalf, plates);
-    const ohpD3Wu = warmupGroups(ohpWave[idx][0].weightHalf, plates);
     const closeGripWu = warmupGroups(closeGripWk[0].weightHalf, plates);
     const pausedBenchWu = warmupGroups(pausedBench.weightHalf, plates);
     const inclineBenchWu = warmupGroups(inclineBench.weightHalf, plates);
@@ -427,7 +400,6 @@ export function generateBlock(inputs: Pick<BlockInputs, "plates" | "maxes" | "ov
       3: [
         dayExercise(EXERCISE_NAMES.bench, 3, "d3_bench_top", "bench", true, benchD3Wu, bench3s.wave[idx]),
         ...acc("benchAcc", 3),
-        dayExercise(EXERCISE_NAMES.ohp, 3, "d3_ohp", "ohp", true, ohpD3Wu, ohpWave[idx]),
         ...acc("shoulderAcc", 3),
         dayExercise(EXERCISE_NAMES.squat, 3, "d3_squat_top", "squat", true, squatD3Wu, squat3s.wave[idx]),
         ...acc("legAcc", 3),
@@ -472,7 +444,6 @@ export function generateBlock(inputs: Pick<BlockInputs, "plates" | "maxes" | "ov
     3: [
       dayExercise(EXERCISE_NAMES.bench, 3, "d3_bench_top", "bench", true, warmupGroups(bench3s.deload[0].weightHalf, plates), bench3s.deload),
       ...accDeload("benchAcc", 3),
-      dayExercise(EXERCISE_NAMES.ohp, 3, "d3_ohp", "ohp", true, warmupGroups(ohpDeload[0].weightHalf, plates), ohpDeload),
       ...accDeload("shoulderAcc", 3),
       dayExercise(EXERCISE_NAMES.squat, 3, "d3_squat_top", "squat", true, warmupGroups(squat3s.deload[0].weightHalf, plates), squat3s.deload),
       ...accDeload("legAcc", 3),

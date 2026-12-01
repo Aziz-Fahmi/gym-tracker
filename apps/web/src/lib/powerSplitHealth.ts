@@ -66,7 +66,9 @@ export interface LiftHealth {
   topSets: TopSetPoint[]; // one per week that has a work/top set, in week order
 }
 
-const LIFTS: PsLiftId[] = ["squat", "bench", "deadlift", "ohp"];
+// OHP isn't a tracked main lift anymore (see powerSplitDisplay.ts's
+// NAMED_ACCESSORIES) — it shows up in computeAccessoryHealth below instead.
+const LIFTS: PsLiftId[] = ["squat", "bench", "deadlift"];
 const DAY_IDS: PsDayId[] = [1, 2, 3, 4];
 
 // Bench's combined card tracks the real progressive line (5s work / 3s top)

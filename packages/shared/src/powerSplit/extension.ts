@@ -100,7 +100,8 @@ export function buildExtensionWeek(weeks: Week[], inputs: ExtensionInputs): Week
         // weeks included — only the lifter's close-out feedback changes it,
         // for the next block.
         const newWorking = holdAccessoryGroups(prevWorking);
-        const incrementHalfForWarmup = spec.stepKind === "dumbbell" ? inputs.plates.dumbbellStepHalf : spec.stepKind === "cableMachine" ? inputs.plates.cableStepHalf : 1;
+        const incrementHalfForWarmup =
+          spec.stepKind === "dumbbell" ? inputs.plates.dumbbellStepHalf : spec.stepKind === "cableMachine" ? inputs.plates.cableStepHalf : spec.stepKind === "barbell" ? incrementHalf : 1;
         const wuHalf = accessoryWarmup(newWorking[0]?.weightHalf ?? null, incrementHalfForWarmup);
         const wuGroups: SetGroup[] = wuHalf != null ? [{ ...newWorking[0], sets: 1, weightHalf: wuHalf, isWarmup: true, prescribedRir: null, estimatedRir: null, calcChain: `~50% of first working load → ${formatKg(wuHalf)} kg` }] : [];
         return { ...ex, groups: [...wuGroups, ...newWorking] };

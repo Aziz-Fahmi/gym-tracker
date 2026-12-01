@@ -28,11 +28,12 @@ import { safeSetItem } from "../lib/safeStorage";
 
 // (lift key, display label) — same order LIFT_FIELDS uses everywhere else
 // in the Power Split screens.
+// OHP isn't a tracked main lift anymore — it shows up in the Accessories
+// section instead (see powerSplitHealth.ts's computeAccessoryHealth).
 const LIFTS: { key: PsLiftId; label: string }[] = [
   { key: "squat", label: "Squat" },
   { key: "bench", label: "Bench" },
   { key: "deadlift", label: "Deadlift" },
-  { key: "ohp", label: "OHP" },
 ];
 
 const STATUS_META: Record<HealthStatus, { label: string; color: string }> = {

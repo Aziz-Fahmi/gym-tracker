@@ -16,7 +16,7 @@ import { DayId, ExerciseBlock, SetGroup, Week } from "./types";
 import { kgToHalf, roundToIncrement } from "./units";
 import { EXERCISE_NAMES } from "./exerciseNames";
 
-export type AccessoryStepKind = "dumbbell" | "cableMachine" | "bodyweightLoad" | "bodyweightReps" | "bodyweightSeconds";
+export type AccessoryStepKind = "dumbbell" | "cableMachine" | "bodyweightLoad" | "bodyweightReps" | "bodyweightSeconds" | "barbell";
 
 // Explicit placement group, per the session order rule, rather than relying
 // on array position — "benchAcc" accessories render right after that day's
@@ -40,7 +40,7 @@ export interface AccessorySpec {
 
 const { cableTricepsPushdown, cableOverheadTricepsExtension, leverLegExtension, hangingLegHipRaise, weightedFrontPlank, cableKneelingCrunch } = EXERCISE_NAMES;
 const { dumbbellBenchPress, weightedPullUp, cableSeatedRow, dumbbellInclineBicepsCurl, dumbbellHammerCurl, dumbbellOneArmReverseWristCurl } = EXERCISE_NAMES;
-const { weightedTricepDips, dumbbellSeatedShoulderPress, dumbbellLateralRaise, leverSeatedReverseFly, leverSeatedCalfRaise } = EXERCISE_NAMES;
+const { weightedTricepDips, dumbbellSeatedShoulderPress, dumbbellLateralRaise, leverSeatedReverseFly, leverSeatedCalfRaise, ohp } = EXERCISE_NAMES;
 const { leverChestPress, dumbbellOneArmRow, dumbbellRomanianDeadlift, leverLyingLegCurl, leverSeatedLegCurl } = EXERCISE_NAMES;
 
 export const ACCESSORIES: AccessorySpec[] = [
@@ -95,6 +95,11 @@ export const ACCESSORIES: AccessorySpec[] = [
 
   // ---- Day 3 ---- (bench accessory, then shoulder accessories after OHP, then squat accessory)
   { exerciseName: weightedTricepDips, dayId: 3, group: "benchAcc", stepKind: "bodyweightLoad", reps: [10, 10], weekLoadsKg: [[17.5, 17.5], [20, 20], [25, 25], [27.5, 27.5]] },
+  // OHP used to be a tracked main lift with its own %-of-max wave/deload —
+  // it's now a normal shoulder accessory like the rest of this group: a
+  // flat load the lifter sets themselves and nudges via Override between
+  // blocks, same ~50% auto-warmup as every other accessory below.
+  { exerciseName: ohp, dayId: 3, group: "shoulderAcc", stepKind: "barbell", reps: [8, 8], weekLoadsKg: [[40, 40], [40, 40], [40, 40], [40, 40]] },
   {
     exerciseName: dumbbellSeatedShoulderPress,
     dayId: 3,
@@ -140,14 +145,22 @@ function accessoryRir(weekNumber: number, isLastSet: boolean): number {
   return weekNumber >= 3 ? Math.max(0, base - 1) : base;
 }
 
-function stepHalfFor(kind: AccessoryStepKind, dumbbellStepHalf: number, cableStepHalf: number): number {
+function stepHalfFor(kind: AccessoryStepKind, dumbbellStepHalf: number, cableStepHalf: number, barbellStepHalf: number): number {
   if (kind === "dumbbell") return dumbbellStepHalf;
   if (kind === "cableMachine") return cableStepHalf;
+  if (kind === "barbell") return barbellStepHalf;
   if (kind === "bodyweightLoad") return kgToHalf(2.5); // "weighted bodyweight +2.5 kg"
   return 0; // reps/seconds types step by count, handled separately
 }
 
-export function buildAccessoryWaveWeek(spec: AccessorySpec, weekIndex: number, weekNumber: number, dumbbellStepHalf: number, cableStepHalf: number): SetGroup[] {
+export function buildAccessoryWaveWeek(
+  spec: AccessorySpec,
+  weekIndex: number,
+  weekNumber: number,
+  dumbbellStepHalf: number,
+  cableStepHalf: number,
+  barbellStepHalf: number
+): SetGroup[] {
   // Accessory/bodybuilding weight never moves within a block — the only
   // progression happens between blocks, decided by the lifter's close-out
   // feedback (see ROLE_LEGEND/CloseSheet). `weekIndex` is still threaded
@@ -156,7 +169,7 @@ export function buildAccessoryWaveWeek(spec: AccessorySpec, weekIndex: number, w
   const loads = spec.weekLoadsKg[0];
   const repsThisWeek = spec.repsPerWeek?.[0] ?? spec.reps;
   const nSets = spec.reps.length;
-  const incrementHalf = stepHalfFor(spec.stepKind, dumbbellStepHalf, cableStepHalf);
+  const incrementHalf = stepHalfFor(spec.stepKind, dumbbellStepHalf, cableStepHalf, barbellStepHalf);
   return Array.from({ length: nSets }, (_, setIdx) => {
     const isLast = setIdx === nSets - 1;
     const loadKg = loads ? loads[setIdx] : null;
@@ -180,10 +193,10 @@ export function buildAccessoryWaveWeek(spec: AccessorySpec, weekIndex: number, w
 
 // Deload: 2 sets at ~75% of week 1's load, rounded to the exercise's
 // increment, RIR 3 (last-set-AMRAP exercises keep the AMRAP flag).
-export function buildAccessoryDeload(spec: AccessorySpec, dumbbellStepHalf: number, cableStepHalf: number): SetGroup[] {
+export function buildAccessoryDeload(spec: AccessorySpec, dumbbellStepHalf: number, cableStepHalf: number, barbellStepHalf: number): SetGroup[] {
   const week1 = spec.weekLoadsKg[0];
   const week1Reps = spec.repsPerWeek?.[0] ?? spec.reps;
-  const incrementHalf = stepHalfFor(spec.stepKind, dumbbellStepHalf, cableStepHalf);
+  const incrementHalf = stepHalfFor(spec.stepKind, dumbbellStepHalf, cableStepHalf, barbellStepHalf);
   const setCount = Math.min(2, spec.reps.length);
   const isBodyweightMetric = spec.stepKind === "bodyweightReps" || spec.stepKind === "bodyweightSeconds";
   return Array.from({ length: setCount }, (_, setIdx) => {

@@ -148,7 +148,9 @@ export default function PowerSplitWeeksPage() {
       bench: halfToKg(summaries.find((s) => s.lift === "bench")!.newMaxHalf),
       squat: halfToKg(summaries.find((s) => s.lift === "squat")!.newMaxHalf),
       deadlift: halfToKg(summaries.find((s) => s.lift === "deadlift")!.newMaxHalf),
-      ohp: halfToKg(summaries.find((s) => s.lift === "ohp")!.newMaxHalf),
+      // No close-out summary for OHP anymore (see LIFTS) — carries forward
+      // unchanged rather than being bump-suggested.
+      ohp: halfToKg(currentBlock.maxes.ohpHalf),
     };
     // Warm-up prefs carry forward too, same reasoning as accessoryOverrides
     // — a saved habit stays a habit across blocks — but `fromWeek` is reset
@@ -356,11 +358,15 @@ function WeekRow({ week, isDeload, done, onClick }: { week: PsWeek; isDeload: bo
 // bench's own work line keys its real set "top", not "work") and a stale
 // guess here previously caused firstWeekPercentFor/detectedTopSet to pick a
 // warmup group by accident.
+// OHP isn't in this list anymore — it's a normal accessory now (see
+// powerSplitDisplay.ts's NAMED_ACCESSORIES), not a tracked main lift with
+// its own clean/grind/missed close-out decision, so it no longer gets a
+// bump-suggested max here. Its training max carries forward unchanged
+// (see proceedToNextBlock below).
 const LIFTS: { key: PsLiftId; label: string; dayId: PsDayId; lineId: string }[] = [
   { key: "bench", label: "Bench", dayId: 1, lineId: "d1_bench_work" },
   { key: "squat", label: "Squat", dayId: 1, lineId: "d1_squat_work" },
   { key: "deadlift", label: "Deadlift", dayId: 2, lineId: "d2_deadlift_work" },
-  { key: "ohp", label: "OHP", dayId: 3, lineId: "d3_ohp" },
 ];
 
 // The real top-line (test) set for a main lift's line — whichever "work"/
