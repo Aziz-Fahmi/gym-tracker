@@ -90,9 +90,16 @@ export interface BbLastWeekSetSummary {
 // working-set position (0-based, warmups excluded).
 export type BbLastWeekSetsByExercise = Map<string, BbLastWeekSetSummary[]>;
 
+// Keyed the same way as setsByExercise — the note the client themselves left
+// on that exercise entry last week (e.g. "left knee tweak, cut reps short"),
+// so a coach editing next week's plan can see it instead of only the hit/miss
+// coloring on the sets themselves.
+export type BbLastWeekNotesByExercise = Map<string, string>;
+
 export interface BbLastWeekSummary {
   weekNumber: number;
   setsByExercise: BbLastWeekSetsByExercise;
+  notesByExercise: BbLastWeekNotesByExercise;
 }
 
 function bbSetKey(dayNumber: number, exerciseId: string): string {
@@ -114,12 +121,14 @@ export function summarizeLastClosedBbWeek(program: ProgramDetail, sessions: Sess
   if (!last) return null;
 
   const setsByExercise: BbLastWeekSetsByExercise = new Map();
+  const notesByExercise: BbLastWeekNotesByExercise = new Map();
   for (const day of days) {
     const session = last.sessionByDay.get(day.id);
     for (const slot of day.exerciseSlots ?? []) {
       if (!slot.exercise) continue;
       const plannedWorking = slot.sets.filter((s) => !s.isWarmup);
       const entry = session?.entries.find((e) => e.exerciseId === slot.exercise!.id);
+      if (entry?.notes) notesByExercise.set(bbSetKey(day.dayNumber, slot.exercise.id), entry.notes);
       const loggedWorking = entry
         ? entry.sets
             .filter((s) => !s.isWarmup)
@@ -153,9 +162,13 @@ export function summarizeLastClosedBbWeek(program: ProgramDetail, sessions: Sess
     }
   }
 
-  return { weekNumber: last.weekNumber, setsByExercise };
+  return { weekNumber: last.weekNumber, setsByExercise, notesByExercise };
 }
 
 export function getLastWeekSet(summary: BbLastWeekSummary | null, dayNumber: number, exerciseId: string, workingIndex: number): BbLastWeekSetSummary | null {
   return summary?.setsByExercise.get(bbSetKey(dayNumber, exerciseId))?.[workingIndex] ?? null;
+}
+
+export function getLastWeekNote(summary: BbLastWeekSummary | null, dayNumber: number, exerciseId: string): string | null {
+  return summary?.notesByExercise.get(bbSetKey(dayNumber, exerciseId)) ?? null;
 }

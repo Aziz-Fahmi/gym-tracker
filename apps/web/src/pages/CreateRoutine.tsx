@@ -18,7 +18,7 @@ import {
   setUserBodybuildingProgram,
   updateCustomProgram,
 } from "../api";
-import { BbLastWeekSummary, getLastWeekSet, summarizeLastClosedBbWeek } from "../lib/bodybuildingWeeks";
+import { BbLastWeekSummary, getLastWeekNote, getLastWeekSet, summarizeLastClosedBbWeek } from "../lib/bodybuildingWeeks";
 import { BackButton } from "../components/BackButton";
 import { useConfirm } from "../components/ConfirmDialog";
 import { ExercisePicker } from "../components/ExercisePicker";
@@ -1586,6 +1586,23 @@ export default function CreateRoutine() {
                           Week {lastWeekSummary.weekNumber}: green = hit target, red = missed — shown under each set below
                         </div>
                       )}
+                      {forUserId &&
+                        lastWeekSummary &&
+                        (() => {
+                          const clientNote = getLastWeekNote(lastWeekSummary, activeDayIndex + 1, ex.exercise.id);
+                          if (!clientNote) return null;
+                          return (
+                            <div
+                              className="text-[12px] px-2.5 py-2 rounded-lg -mb-0.5"
+                              style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-300)" }}
+                            >
+                              <span className="font-semibold" style={{ color: "var(--color-accent)" }}>
+                                {forUserName ?? "Client"}'s note from last week:
+                              </span>{" "}
+                              {clientNote}
+                            </div>
+                          );
+                        })()}
                       {(setDragOrder?.exIndex === exIndex ? setDragOrder.order : ex.sets.map((_, i) => i)).map((setIndex) => {
                         const s = ex.sets[setIndex];
                         const isDraggingThisSet = draggingSet?.exIndex === exIndex && draggingSet.setIndex === setIndex;
