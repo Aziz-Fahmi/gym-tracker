@@ -5857,9 +5857,10 @@ function WorkoutInfoModal({
         style={{
           background: "var(--color-surface)",
           boxShadow: "var(--shadow-md)",
+          backgroundImage: "radial-gradient(120% 60% at 50% 0%, var(--color-accent-900), transparent 70%)",
         }}
       >
-        <span className="text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
+        <span className="text-[11px] tracking-[0.14em] uppercase" style={{ color: "var(--color-accent)" }}>
           Workout details
         </span>
 

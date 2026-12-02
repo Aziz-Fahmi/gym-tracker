@@ -271,6 +271,7 @@ export function NumberWheelPicker({
                     marginLeft: -1.5,
                     borderRadius: 2,
                     background: "var(--color-accent)",
+                    boxShadow: "0 0 12px var(--color-accent)",
                   }}
                 />
               </div>

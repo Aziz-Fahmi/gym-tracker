@@ -772,7 +772,10 @@ export default function Profile() {
               key={`s-${item.data.id}`}
               onClick={() => navigate(`/session/${item.data.id}`)}
               className="relative overflow-hidden rounded-2xl p-3.5 flex flex-col gap-2 cursor-pointer animate-gt-rise"
-              style={{ background: "var(--color-surface)" }}
+              style={{
+                background: "var(--color-surface)",
+                backgroundImage: "radial-gradient(90% 65% at 0% 0%, var(--color-accent-900), transparent 70%)",
+              }}
             >
               {(() => {
                 const workoutName = getWorkoutName(item.data);
@@ -867,7 +870,10 @@ export default function Profile() {
               key={`a-${item.data.id}`}
               onClick={() => navigate(`/activity/${item.data.id}`)}
               className="relative overflow-hidden rounded-2xl p-3.5 flex flex-col gap-2 cursor-pointer animate-gt-rise"
-              style={{ background: "var(--color-surface)" }}
+              style={{
+                background: "var(--color-surface)",
+                backgroundImage: "radial-gradient(90% 65% at 0% 0%, var(--color-accent-900), transparent 70%)",
+              }}
             >
               <div className="flex items-center gap-2.5">
                 <span
