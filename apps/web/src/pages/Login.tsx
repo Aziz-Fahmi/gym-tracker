@@ -40,7 +40,6 @@ export function ColorField({
         style={{
           border: `1.5px solid ${active ? color : "var(--color-neutral-800)"}`,
           background: "var(--color-neutral-900)",
-          boxShadow: active ? `0 0 0 4px color-mix(in oklab, ${color} 18%, transparent)` : "none",
         }}
       >
         <span
@@ -129,21 +128,6 @@ export default function Login({ onSuccess }: { onSuccess: (user: AuthUser) => vo
       className="min-h-[100dvh] relative flex flex-col gap-5 p-6 pt-10 pb-10 max-w-lg mx-auto overflow-y-auto"
       style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
     >
-      <div className="absolute inset-0 overflow-hidden pointer-events-none" style={{ zIndex: 0 }}>
-        <div
-          className="animate-gt-blob absolute w-72 h-72 rounded-full"
-          style={{ top: "-60px", left: "-60px", background: "#22d3ee", opacity: 0.22, filter: "blur(60px)" }}
-        />
-        <div
-          className="animate-gt-blob absolute w-72 h-72 rounded-full"
-          style={{ bottom: "-80px", right: "-40px", background: "#f472b6", opacity: 0.2, filter: "blur(60px)", animationDelay: "-5s" }}
-        />
-        <div
-          className="animate-gt-blob absolute w-56 h-56 rounded-full"
-          style={{ top: "30%", right: "10%", background: "var(--neon)", opacity: 0.16, filter: "blur(60px)", animationDelay: "-9s" }}
-        />
-      </div>
-
       <div className="relative z-10 flex flex-col gap-5">
         <div className="flex items-center gap-3">
           {mode === "signup" && (
@@ -173,9 +157,7 @@ export default function Login({ onSuccess }: { onSuccess: (user: AuthUser) => vo
             Gym Tracker
           </div>
           <div className="text-[15px]" style={{ color: "var(--color-neutral-400)" }}>
-            {mode === "login"
-              ? "Welcome back! Log in to keep your streak going."
-              : "You've got an invite 🎉 Let's set up your account."}
+            {mode === "login" ? "Log in to keep your streak going." : "You've got an invite. Let's set up your account."}
           </div>
         </div>
 
