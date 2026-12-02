@@ -13,10 +13,10 @@ import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 // OHP isn't a tracked main lift anymore (see powerSplitDisplay.ts's
 // NAMED_ACCESSORIES) — dropped from this mini TM grid, same as the Hub's.
-const LIFT_FIELDS: { key: "squat" | "bench" | "deadlift"; abbr: string; half: keyof PsBlockSummary["maxes"] }[] = [
-  { key: "squat", abbr: "Sq", half: "squatHalf" },
-  { key: "bench", abbr: "Bn", half: "benchHalf" },
-  { key: "deadlift", abbr: "Dl", half: "deadliftHalf" },
+const LIFT_FIELDS: { key: "squat" | "bench" | "deadlift"; label: string; half: keyof PsBlockSummary["maxes"] }[] = [
+  { key: "squat", label: "Squat", half: "squatHalf" },
+  { key: "bench", label: "Bench", half: "benchHalf" },
+  { key: "deadlift", label: "Deadlift", half: "deadliftHalf" },
 ];
 
 // One screen, two track banners — reached from WorkoutHub's "Plan Builder"
@@ -209,11 +209,14 @@ export default function PlanBuilder() {
                     </span>
                   </div>
                 )}
+                <span className="text-[10px] font-medium -mb-1" style={{ color: "var(--color-neutral-500)" }}>
+                  Training max
+                </span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {LIFT_FIELDS.map((l) => (
                     <div key={l.key} className="flex flex-col items-center gap-0.5 rounded-xl py-2" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
                       <span className="text-[10px] font-medium" style={{ color: "var(--color-neutral-500)" }}>
-                        {l.abbr}
+                        {l.label}
                       </span>
                       <span className="text-[12px] font-semibold">{psOpenBlock.maxes[l.half] / 2}kg</span>
                     </div>
