@@ -165,10 +165,9 @@ function NavCard({
   variant?: "surface" | "neon" | "premium";
 }) {
   const isNeon = variant === "neon";
-  // "Premium" gets its own treatment, not just a flat fill — a diagonal
-  // neon->accent gradient, so the one card gating a paid feature is the one
-  // that visually invites a tap instead of blending in with the plain
-  // surface cards around it.
+  // "Premium" gets its own flat accent fill, so the one card gating a paid
+  // feature is the one that visually invites a tap instead of blending in
+  // with the plain surface cards around it.
   const isPremium = variant === "premium";
   const isHighlighted = isNeon || isPremium;
   return (
@@ -179,7 +178,7 @@ function NavCard({
         minHeight: HUB_CARD_HEIGHT,
         gridTemplateColumns: "minmax(0,1fr) minmax(0,110px)",
         border: isHighlighted ? "none" : "1px solid var(--color-neutral-800)",
-        background: isPremium ? "linear-gradient(135deg, var(--neon) 0%, var(--color-accent) 100%)" : isNeon ? "var(--neon)" : "var(--color-surface)",
+        background: isPremium ? "var(--color-accent)" : isNeon ? "var(--neon)" : "var(--color-surface)",
         color: isHighlighted ? "#0a0a0a" : "var(--color-text)",
         animationDelay: delay,
       }}
