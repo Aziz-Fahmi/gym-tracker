@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { isInvalidNumberKey } from "../lib/inputLimits";
+import { ChartInfoButton } from "./ChartInfo";
+import { RestDurationPicker } from "./RestDurationPicker";
+import { NumberWheelPicker } from "./NumberWheelPicker";
 
 const REST_PRESETS = [60, 90, 120, 180, 240];
 // Common barbell plate increments (kg, per side pair) across different gyms
@@ -68,12 +70,9 @@ export function WorkoutSettingsSheet({
 }) {
   const [draft, setDraft] = useState(settings);
   const isCustomRest = !REST_PRESETS.includes(draft.defaultRestSeconds);
-  // Starts open only if the saved rest time is already a custom one — the
-  // minute/second inputs are a secondary path, not something everyone needs
-  // to see every time this sheet opens.
-  const [showCustomRest, setShowCustomRest] = useState(isCustomRest);
-  const [customMinutes, setCustomMinutes] = useState(String(Math.floor(draft.defaultRestSeconds / 60)));
-  const [customSeconds, setCustomSeconds] = useState(String(draft.defaultRestSeconds % 60).padStart(2, "0"));
+  const isCustomWeight = !WEIGHT_INCREMENT_PRESETS.includes(draft.weightIncrementKg);
+  const [showRestPicker, setShowRestPicker] = useState(false);
+  const [showWeightPicker, setShowWeightPicker] = useState(false);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -100,7 +99,10 @@ export function WorkoutSettingsSheet({
         <div className="text-base font-semibold text-center">Workout settings</div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">Default rest timer</span>
+          <span className="text-sm font-medium flex items-center gap-1">
+            Default rest timer
+            <ChartInfoButton title="Default rest timer" description="This is the rest time used for every exercise in this workout that does not have its own rest time set yet." />
+          </span>
           <div className="flex gap-1.5">
             {REST_PRESETS.map((s) => (
               <button
@@ -117,7 +119,7 @@ export function WorkoutSettingsSheet({
               </button>
             ))}
             <button
-              onClick={() => setShowCustomRest((v) => !v)}
+              onClick={() => setShowRestPicker(true)}
               className="flex-1 h-10 rounded-xl text-sm font-semibold transition-colors"
               style={{
                 border: `1.5px solid ${isCustomRest ? "var(--neon)" : "var(--color-neutral-800)"}`,
@@ -128,55 +130,16 @@ export function WorkoutSettingsSheet({
               Custom
             </button>
           </div>
-          {showCustomRest && (
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={customMinutes}
-                onChange={(e) => setCustomMinutes(e.target.value)}
-                onKeyDown={(e) => {
-                  if (isInvalidNumberKey(e)) e.preventDefault();
-                }}
-                className="w-14 h-9 rounded-xl text-sm text-center outline-none"
-                style={{ border: "1.5px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-              />
-              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                min
-              </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={59}
-                value={customSeconds}
-                onChange={(e) => setCustomSeconds(e.target.value)}
-                onKeyDown={(e) => {
-                  if (isInvalidNumberKey(e)) e.preventDefault();
-                }}
-                className="w-14 h-9 rounded-xl text-sm text-center outline-none"
-                style={{ border: "1.5px solid var(--color-neutral-800)", background: "var(--color-neutral-900)", color: "var(--color-text)" }}
-              />
-              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                sec
-              </span>
-              <button
-                onClick={() => {
-                  const total = Math.max(0, Number(customMinutes) || 0) * 60 + Math.max(0, Math.min(59, Number(customSeconds) || 0));
-                  if (total > 0) update({ defaultRestSeconds: total });
-                }}
-                className="flex-1 h-9 rounded-xl text-sm font-semibold"
-                style={{ background: "var(--color-neutral-900)", color: "var(--color-accent)" }}
-              >
-                Use
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">Weight increment</span>
+          <span className="text-sm font-medium flex items-center gap-1">
+            Weight increment
+            <ChartInfoButton
+              title="Weight increment"
+              description="This is how much the weight changes each time you tap plus or minus on a set. Match it to the smallest plate your gym has."
+            />
+          </span>
           <div className="flex gap-1.5">
             {WEIGHT_INCREMENT_PRESETS.map((s) => (
               <button
@@ -192,24 +155,47 @@ export function WorkoutSettingsSheet({
                 {s}
               </button>
             ))}
+            <button
+              onClick={() => setShowWeightPicker(true)}
+              className="flex-1 h-10 rounded-xl text-sm font-semibold transition-colors"
+              style={{
+                border: `1.5px solid ${isCustomWeight ? "var(--neon)" : "var(--color-neutral-800)"}`,
+                background: isCustomWeight ? "color-mix(in oklab, var(--neon) 16%, var(--color-neutral-900))" : "var(--color-neutral-900)",
+                color: isCustomWeight ? "var(--color-accent)" : "var(--color-text)",
+              }}
+            >
+              Custom
+            </button>
           </div>
         </div>
 
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between py-1">
-            <span className="text-sm font-medium">Allow supersets</span>
+            <span className="text-sm font-medium flex items-center gap-1">
+              Allow supersets
+              <ChartInfoButton title="Allow supersets" description="Turn this off to hide the option to group exercises together as a superset." />
+            </span>
             <Switch on={draft.allowSupersets} onClick={() => update({ allowSupersets: !draft.allowSupersets })} label="Toggle supersets" />
           </div>
           <div className="flex items-center justify-between py-1">
-            <span className="text-sm font-medium">Auto-start rest</span>
+            <span className="text-sm font-medium flex items-center gap-1">
+              Auto-start rest
+              <ChartInfoButton title="Auto-start rest" description="Starts the rest timer the moment you check off a set." />
+            </span>
             <Switch on={draft.autoStartRest} onClick={() => update({ autoStartRest: !draft.autoStartRest })} label="Toggle auto-start rest" />
           </div>
           <div className="flex items-center justify-between py-1">
-            <span className="text-sm font-medium">Overload suggestions</span>
+            <span className="text-sm font-medium flex items-center gap-1">
+              Overload suggestions
+              <ChartInfoButton title="Overload suggestions" description="Suggests a heavier weight or an extra rep once you are ready for one." />
+            </span>
             <Switch on={draft.showOverloadHints} onClick={() => update({ showOverloadHints: !draft.showOverloadHints })} label="Toggle overload suggestions" />
           </div>
           <div className="flex items-center justify-between py-1">
-            <span className="text-sm font-medium">Warm-up & cooldown tips</span>
+            <span className="text-sm font-medium flex items-center gap-1">
+              Warm-up & cooldown tips
+              <ChartInfoButton title="Warm-up & cooldown tips" description="Suggests light cardio and a few moves at the start and end of every workout." />
+            </span>
             <Switch on={draft.suggestWarmupCooldown} onClick={() => update({ suggestWarmupCooldown: !draft.suggestWarmupCooldown })} label="Toggle warm-up and cooldown tips" />
           </div>
         </div>
@@ -218,6 +204,35 @@ export function WorkoutSettingsSheet({
           Done
         </button>
       </div>
+
+      {showRestPicker && (
+        <RestDurationPicker
+          title="Default rest timer"
+          initialSeconds={draft.defaultRestSeconds}
+          onDone={(seconds) => {
+            update({ defaultRestSeconds: seconds });
+            setShowRestPicker(false);
+          }}
+          onCancel={() => setShowRestPicker(false)}
+        />
+      )}
+      {showWeightPicker && (
+        <NumberWheelPicker
+          title="Weight increment"
+          unitLabel="kg"
+          min={0.25}
+          max={10}
+          step={0.25}
+          major={1}
+          initialValue={draft.weightIncrementKg}
+          format={(v) => (Math.round(v * 100) / 100).toString()}
+          onDone={(v) => {
+            update({ weightIncrementKg: v });
+            setShowWeightPicker(false);
+          }}
+          onCancel={() => setShowWeightPicker(false)}
+        />
+      )}
     </div>,
     document.body
   );
