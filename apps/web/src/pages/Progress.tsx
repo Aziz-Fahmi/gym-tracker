@@ -1,6 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, HourglassMedium, TrendUp, TrendDown, Trophy, Medal, Scales, ChartLineUp } from "@phosphor-icons/react";
+import {
+  Barbell,
+  HourglassMedium,
+  TrendUp,
+  TrendDown,
+  Trophy,
+  Medal,
+  Scales,
+  ChartLineUp,
+  ChartBar,
+  ChartPieSlice,
+  Check,
+  Eye,
+  EyeSlash,
+  PencilSimple,
+} from "@phosphor-icons/react";
+import type { Icon } from "@phosphor-icons/react";
+import { safeSetItem } from "../lib/safeStorage";
 import {
   ActivityLogDto,
   BodyMetricLogDto,
@@ -25,6 +42,21 @@ import { useUserUnits } from "../lib/units";
 import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
+
+// Graphs the user can hide/unhide via the Edit toggle below, same pattern
+// and persistence as Profile's own Show/hide sections. The summary stats up
+// top (Weekly Goal ring, Workouts/Hours) stay put — these are the actual
+// charts and lists further down the page.
+const HIDEABLE_GRAPHS: { id: string; label: string; icon: Icon }[] = [
+  { id: "bodyweight", label: "Bodyweight", icon: Scales },
+  { id: "overallStrength", label: "Overall strength", icon: ChartLineUp },
+  { id: "topMovers", label: "Top movers", icon: Trophy },
+  { id: "workoutFrequency", label: "Workout frequency", icon: ChartBar },
+  { id: "muscleDistribution", label: "Muscle distribution", icon: ChartPieSlice },
+  { id: "prTimeline", label: "PR timeline", icon: Medal },
+];
+const HIDDEN_GRAPHS_KEY = "progress.hiddenGraphs";
+const EDIT_HINT_SEEN_KEY = "progress.editHintSeen";
 
 // Persisted so that tapping into an exercise's detail page from Top Movers
 // or the PR timeline and hitting back doesn't lose the date-range pick —
@@ -75,6 +107,27 @@ export default function Progress() {
   const [growth, setGrowth] = useState<{ overallGrowthPct: number | null; exercises: StrengthGrowthRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const scrollRestoredRef = useRef(false);
+  const [editingGraphs, setEditingGraphs] = useState(false);
+  // Purely visual first-run nudge for the icon-only edit button, same as
+  // Profile's — dismissed for good the first time it's actually tapped.
+  const [editHintSeen, setEditHintSeen] = useState(() => localStorage.getItem(EDIT_HINT_SEEN_KEY) === "1");
+  const [hiddenGraphs, setHiddenGraphs] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(HIDDEN_GRAPHS_KEY);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch {
+      return new Set();
+    }
+  });
+  function toggleGraphHidden(id: string) {
+    setHiddenGraphs((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      safeSetItem(HIDDEN_GRAPHS_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }
 
   useEffect(() => {
     listSessions().then(setSessions).catch((e) => setError(e.message));
@@ -202,8 +255,71 @@ export default function Progress() {
           <div className="text-[32px] font-semibold" style={{ fontFamily: "var(--font-display)" }}>
             {t("progressPage.title")}
           </div>
-          <SettingsButton />
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => {
+                setEditingGraphs((v) => !v);
+                if (!editHintSeen) {
+                  setEditHintSeen(true);
+                  safeSetItem(EDIT_HINT_SEEN_KEY, "1");
+                }
+              }}
+              aria-label={editingGraphs ? "Done editing" : "Edit progress graphs"}
+              className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${!editHintSeen && !editingGraphs ? "animate-gt-pulse-glow" : ""}`}
+              style={{
+                background: editingGraphs ? "var(--neon)" : "var(--color-surface)",
+                color: editingGraphs ? "#0a0a0a" : "var(--color-text)",
+                boxShadow: !editHintSeen && !editingGraphs ? "0 0 0 1px var(--neon), 0 0 12px var(--neon)" : undefined,
+              }}
+            >
+              {editingGraphs ? <Check size={19} weight="bold" /> : <PencilSimple size={19} weight="bold" />}
+            </button>
+            <SettingsButton />
+          </div>
         </div>
+        {editingGraphs && (
+          <div className="mx-4 flex flex-col gap-2 p-3 rounded-[20px] animate-gt-rise" style={{ background: "var(--color-surface)", boxShadow: "var(--shadow-md)" }}>
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-neutral-500)" }}>
+                Show / hide graphs
+              </span>
+              <button
+                onClick={() => {
+                  const allHidden = HIDEABLE_GRAPHS.every((g) => hiddenGraphs.has(g.id));
+                  const next = allHidden ? new Set<string>() : new Set(HIDEABLE_GRAPHS.map((g) => g.id));
+                  setHiddenGraphs(next);
+                  safeSetItem(HIDDEN_GRAPHS_KEY, JSON.stringify([...next]));
+                }}
+                className="text-[12px] font-semibold"
+                style={{ color: "var(--color-accent)" }}
+              >
+                {HIDEABLE_GRAPHS.every((g) => hiddenGraphs.has(g.id)) ? "Show all" : "Hide all"}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {HIDEABLE_GRAPHS.map((g) => {
+                const hidden = hiddenGraphs.has(g.id);
+                const GraphIcon = g.icon;
+                return (
+                  <button
+                    key={g.id}
+                    onClick={() => toggleGraphHidden(g.id)}
+                    className="h-11 px-3 rounded-2xl flex items-center gap-2 text-[13px] font-semibold"
+                    style={{
+                      background: hidden ? "var(--color-neutral-900)" : "color-mix(in oklab, var(--color-accent) 12%, var(--color-neutral-900))",
+                      color: hidden ? "var(--color-neutral-500)" : "var(--color-accent)",
+                      border: hidden ? "1px solid var(--color-neutral-800)" : "1px solid var(--color-accent)",
+                    }}
+                  >
+                    <GraphIcon size={15} weight="bold" />
+                    <span className="flex-1 min-w-0 text-left truncate">{g.label}</span>
+                    {hidden ? <EyeSlash size={15} weight="bold" /> : <Eye size={15} weight="bold" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {hasExplicitRange && (
           <div className="mx-4">
             <DateRangeFilterCard
@@ -281,15 +397,18 @@ export default function Progress() {
         </div>
       </div>
 
-      <div className="mx-4">
-        <div className="flex items-center gap-1.5 mb-2 px-0.5">
-          <Scales size={16} weight="fill" color="var(--color-accent)" />
-          <span className="text-[15px] font-semibold">{t("progressPage.bodyweight")}</span>
+      {!hiddenGraphs.has("bodyweight") && (
+        <div className="mx-4">
+          <div className="flex items-center gap-1.5 mb-2 px-0.5">
+            <Scales size={16} weight="fill" color="var(--color-accent)" />
+            <span className="text-[15px] font-semibold">{t("progressPage.bodyweight")}</span>
+          </div>
+          <WeightChart logs={periodBodyLogs} unit={weightUnit} onChanged={() => getBodyMetrics().then(setBodyLogs).catch((e) => setError((e as Error).message))} />
         </div>
-        <WeightChart logs={periodBodyLogs} unit={weightUnit} onChanged={() => getBodyMetrics().then(setBodyLogs).catch((e) => setError((e as Error).message))} />
-      </div>
+      )}
 
-      <div className="mx-4 rounded-[20px] p-4 flex flex-col items-center gap-1.5 text-center" style={{ background: "var(--color-surface)" }}>
+      {!hiddenGraphs.has("overallStrength") && (
+        <div className="mx-4 rounded-[20px] p-4 flex flex-col items-center gap-1.5 text-center" style={{ background: "var(--color-surface)" }}>
         <div className="flex items-center gap-1.5">
           <ChartLineUp size={16} weight="fill" color="var(--color-accent)" />
           <span className="text-sm font-semibold" style={{ color: "var(--color-neutral-400)" }}>
@@ -320,9 +439,11 @@ export default function Progress() {
             </span>
           </>
         )}
-      </div>
+        </div>
+      )}
 
-      <div className="mx-4 flex flex-col gap-2">
+      {!hiddenGraphs.has("topMovers") && (
+        <div className="mx-4 flex flex-col gap-2">
         <div className="flex items-center gap-1.5 px-0.5">
           <Trophy size={16} weight="fill" color="var(--color-accent)" />
           <span className="text-[15px] font-semibold">{t("progressPage.topMovers")}</span>
@@ -366,15 +487,19 @@ export default function Progress() {
             )}
           />
         )}
-      </div>
+        </div>
+      )}
 
-      <div className="mx-4">
-        <WorkoutFrequencyChart dates={chartDates} externalRange={hasExplicitRange ? { start: windowStart, end: windowEnd } : null} />
-      </div>
+      {!hiddenGraphs.has("workoutFrequency") && (
+        <div className="mx-4">
+          <WorkoutFrequencyChart dates={chartDates} externalRange={hasExplicitRange ? { start: windowStart, end: windowEnd } : null} />
+        </div>
+      )}
 
-      <MuscleDistribution sessions={periodSessions} />
+      {!hiddenGraphs.has("muscleDistribution") && <MuscleDistribution sessions={periodSessions} />}
 
-      <div className="mx-4 flex flex-col gap-2">
+      {!hiddenGraphs.has("prTimeline") && (
+        <div className="mx-4 flex flex-col gap-2">
         <div className="flex items-center gap-1.5 px-0.5">
           <Medal size={16} weight="fill" color="var(--color-accent)" />
           <span className="text-[15px] font-semibold">{t("progressPage.prTimeline")}</span>
@@ -414,7 +539,8 @@ export default function Progress() {
             )}
           />
         )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
