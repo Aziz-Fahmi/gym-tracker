@@ -205,33 +205,42 @@ export function WorkoutSettingsSheet({
         </button>
       </div>
 
+      {/* Both pickers portal their own DOM straight to document.body, but React
+          still bubbles their click events through the JSX tree they're
+          declared in, not the DOM tree — without stopping it here, tapping
+          anything inside the picker (including Save) would bubble up to this
+          sheet's own backdrop onClick and close the whole sheet behind it. */}
       {showRestPicker && (
-        <RestDurationPicker
-          title="Default rest timer"
-          initialSeconds={draft.defaultRestSeconds}
-          onDone={(seconds) => {
-            update({ defaultRestSeconds: seconds });
-            setShowRestPicker(false);
-          }}
-          onCancel={() => setShowRestPicker(false)}
-        />
+        <div onClick={(e) => e.stopPropagation()}>
+          <RestDurationPicker
+            title="Default rest timer"
+            initialSeconds={draft.defaultRestSeconds}
+            onDone={(seconds) => {
+              update({ defaultRestSeconds: seconds });
+              setShowRestPicker(false);
+            }}
+            onCancel={() => setShowRestPicker(false)}
+          />
+        </div>
       )}
       {showWeightPicker && (
-        <NumberWheelPicker
-          title="Weight increment"
-          unitLabel="kg"
-          min={0.25}
-          max={10}
-          step={0.25}
-          major={1}
-          initialValue={draft.weightIncrementKg}
-          format={(v) => (Math.round(v * 100) / 100).toString()}
-          onDone={(v) => {
-            update({ weightIncrementKg: v });
-            setShowWeightPicker(false);
-          }}
-          onCancel={() => setShowWeightPicker(false)}
-        />
+        <div onClick={(e) => e.stopPropagation()}>
+          <NumberWheelPicker
+            title="Weight increment"
+            unitLabel="kg"
+            min={0.25}
+            max={10}
+            step={0.25}
+            major={1}
+            initialValue={draft.weightIncrementKg}
+            format={(v) => (Math.round(v * 100) / 100).toString()}
+            onDone={(v) => {
+              update({ weightIncrementKg: v });
+              setShowWeightPicker(false);
+            }}
+            onCancel={() => setShowWeightPicker(false)}
+          />
+        </div>
       )}
     </div>,
     document.body
