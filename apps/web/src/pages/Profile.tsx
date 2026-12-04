@@ -719,7 +719,6 @@ export default function Profile() {
             rangeStart={rangeStart ?? (galleryShowAll ? null : mostRecentMediaDate ? dayKey(galleryDefaultWeekStart) : null)}
             rangeEnd={rangeStart != null ? rangeEnd : galleryShowAll ? null : mostRecentMediaDate ? dayKey(galleryDefaultWeekEnd) : null}
             bodyLogs={logs}
-            unit={weightUnit}
           />
           {rangeStart == null && !galleryShowAll && (
             <button
