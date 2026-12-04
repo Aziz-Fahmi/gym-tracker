@@ -30,6 +30,7 @@ import { DateRangeFilterCard } from "../components/DateRangeFilterCard";
 import { MuscleRecovery } from "../components/MuscleRecovery";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { safeSetItem } from "../lib/safeStorage";
+import { collectProgressPhotos } from "../lib/progressPhotos";
 import { GallerySection } from "../components/GallerySection";
 import { EmptyState } from "../components/FeedSection";
 import { Nav } from "../components/Nav";
@@ -412,17 +413,13 @@ export default function Profile() {
   const workoutDateKeys = useMemo(() => new Set(calendarDates.map((d) => dayKey(new Date(d)))), [calendarDates]);
   const weekStreak = useMemo(() => computeWeekStreak([...sessions, ...standaloneActivityLogs]), [sessions, standaloneActivityLogs]);
   const restDays = useMemo(() => computeRestDays([...sessions, ...standaloneActivityLogs]), [sessions, standaloneActivityLogs]);
-  // Workout-finish photos — offered to the Bodyweight card's "Compare
-  // progress photos" alongside dedicated bodyweight-log photos, since that's
-  // realistically where most people's progress photos actually end up.
-  // Videos are excluded (a before/after slider needs two still images).
-  const workoutComparePhotos = useMemo(
-    () =>
-      sessions
-        .filter((s) => s.status === "completed" && s.mediaUrl && s.mediaType !== "video")
-        .map((s) => ({ id: s.id, date: s.date, imageUrl: s.mediaUrl as string })),
-    [sessions]
-  );
+  // Every workout/activity photo (not just a session's cover shot) —
+  // offered to the Bodyweight card's "Compare progress photos" alongside
+  // dedicated bodyweight-log photos, since that's realistically where most
+  // people's progress photos actually end up. Bodyweight-log photos aren't
+  // included here (empty bodyLogs arg) — WeightChart already merges those
+  // in itself with their real logged weight.
+  const workoutComparePhotos = useMemo(() => collectProgressPhotos(sessions, activityLogs, []), [sessions, activityLogs]);
   const visibleLogs = useMemo(() => logs.filter((l) => inRange(l.date)), [logs, rangeStart, rangeEnd]);
   const latestWeightKg = useMemo(() => {
     const withWeight = logs.filter((l) => l.weight != null).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -722,6 +719,7 @@ export default function Profile() {
             rangeStart={rangeStart ?? (galleryShowAll ? null : mostRecentMediaDate ? dayKey(galleryDefaultWeekStart) : null)}
             rangeEnd={rangeStart != null ? rangeEnd : galleryShowAll ? null : mostRecentMediaDate ? dayKey(galleryDefaultWeekEnd) : null}
             bodyLogs={logs}
+            unit={weightUnit}
           />
           {rangeStart == null && !galleryShowAll && (
             <button

@@ -65,11 +65,29 @@ function defaultPair(sorted: PhotoPoint[]): { a: PhotoPoint; b: PhotoPoint } {
 // a drag-to-reveal slider or a side-by-side view, picked per photo by
 // tapping its own date badge (opens a thumbnail picker) rather than
 // scrolling through a separate chip list underneath.
-export function ProgressPhotoCompare({ photos, unit, onClose }: { photos: PhotoPoint[]; unit: string; onClose: () => void }) {
+export function ProgressPhotoCompare({
+  photos,
+  unit,
+  onClose,
+  initialPair,
+}: {
+  photos: PhotoPoint[];
+  unit: string;
+  onClose: () => void;
+  // Opening from a specific pair already picked elsewhere (e.g. two tiles
+  // tapped in Gallery's own compare mode) instead of the usual "most recent
+  // vs. ~30 days before" default.
+  initialPair?: { aId: string; bId: string };
+}) {
   const sorted = [...photos].sort((x, y) => new Date(x.date).getTime() - new Date(y.date).getTime());
-  const initial = useRef(defaultPair(sorted)).current;
-  const [aId, setAId] = useState(initial.a.id);
-  const [bId, setBId] = useState(initial.b.id);
+  const initial = useRef(
+    initialPair ?? (() => {
+      const d = defaultPair(sorted);
+      return { aId: d.a.id, bId: d.b.id };
+    })()
+  ).current;
+  const [aId, setAId] = useState(initial.aId);
+  const [bId, setBId] = useState(initial.bId);
   const [pos, setPos] = useState(50);
   const [mode, setMode] = useState<"slider" | "sideBySide">("slider");
   // Each photo gets its own pan/zoom pose, keyed by photo id — "zoom or free
