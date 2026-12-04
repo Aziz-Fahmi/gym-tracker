@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PlayCircle, Image as ImageIcon } from "@phosphor-icons/react";
-import { ActivityLogDto, listActivityLogs, SessionDto } from "../api";
+import { ActivityLogDto, BodyMetricLogDto, listActivityLogs, SessionDto } from "../api";
 import { getWorkoutName } from "../lib/workoutActions";
 import { dayKey } from "./RangeCalendar";
 import { EmptyState } from "./FeedSection";
@@ -27,12 +27,16 @@ export const GallerySection = memo(function GallerySection({
   muscles,
   rangeStart = null,
   rangeEnd = null,
+  bodyLogs = [],
 }: {
   sessions: SessionDto[];
   query: string;
   muscles: string[];
   rangeStart?: number | null;
   rangeEnd?: number | null;
+  // Progress photos attached to a bodyweight entry — shown in the gallery
+  // under the day they were logged, same as a workout/activity photo.
+  bodyLogs?: BodyMetricLogDto[];
 }) {
   const navigate = useNavigate();
   const [activityLogs, setActivityLogs] = useState<ActivityLogDto[]>([]);
@@ -100,6 +104,22 @@ export const GallerySection = memo(function GallerySection({
           });
         }
       }
+      // Bodyweight progress photos — not tied to a muscle group or a
+      // searchable name, so these only show up with both filters empty.
+      if (!q) {
+        for (const l of bodyLogs) {
+          if (!l.imageUrl || !inRange(l.date)) continue;
+          const date = new Date(l.date);
+          entries.push({
+            url: l.imageUrl,
+            type: "image",
+            date,
+            monthKey: `${date.getFullYear()}-${date.getMonth()}`,
+            monthLabel: date.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+            href: "/progress",
+          });
+        }
+      }
     }
 
     entries.sort((a, b) => b.date.getTime() - a.date.getTime());
@@ -114,7 +134,7 @@ export const GallerySection = memo(function GallerySection({
     // viewer walk through every loaded photo/video in on-screen order,
     // instead of being stuck on the single tile that was tapped.
     return { groups: result, flat: entries };
-  }, [sessions, query, muscles, rangeStart, rangeEnd, activityLogs]);
+  }, [sessions, query, muscles, rangeStart, rangeEnd, activityLogs, bodyLogs]);
 
   if (groups.length === 0) {
     const hasFilters = Boolean(query.trim() || muscles.length || rangeStart != null);
@@ -182,7 +202,9 @@ export const GallerySection = memo(function GallerySection({
           onIndexChange={setViewerIndex}
           onClose={() => setViewerIndex(null)}
           onOpenSource={() => navigate(flat[viewerIndex].href)}
-          sourceLabel={flat[viewerIndex].href.startsWith("/activity/") ? "View activity" : "View workout"}
+          sourceLabel={
+            flat[viewerIndex].href.startsWith("/activity/") ? "View activity" : flat[viewerIndex].href === "/progress" ? "View progress" : "View workout"
+          }
         />
       )}
     </div>

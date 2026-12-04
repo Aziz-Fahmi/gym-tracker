@@ -4527,6 +4527,14 @@ export default function ActiveSession() {
                   <span className="shrink-0" style={{ transform: `scale(${LOCKED_CARD_LAYOUT.buttonScale})` }}>
                   <DropdownMenu
                     items={[
+                      {
+                        label: "View in library",
+                        icon: <MagnifyingGlass size={16} />,
+                        onSelect: () => {
+                          saveReturnScroll();
+                          navigate(`/exercise/${entry.exercise.id}`);
+                        },
+                      },
                       ...(!readOnly
                         ? [
                             {
@@ -4536,14 +4544,6 @@ export default function ActiveSession() {
                             },
                           ]
                         : []),
-                      {
-                        label: "View in library",
-                        icon: <MagnifyingGlass size={16} />,
-                        onSelect: () => {
-                          saveReturnScroll();
-                          navigate(`/exercise/${entry.exercise.id}`);
-                        },
-                      },
                       ...(!readOnly
                         ? [
                             {

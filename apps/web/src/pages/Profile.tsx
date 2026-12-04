@@ -450,8 +450,14 @@ export default function Profile() {
         if (!latest || d > latest) latest = d;
       }
     }
+    for (const l of logs) {
+      if (l.imageUrl) {
+        const d = new Date(l.date);
+        if (!latest || d > latest) latest = d;
+      }
+    }
     return latest;
-  }, [sessions, activityLogs]);
+  }, [sessions, activityLogs, logs]);
   const galleryDefaultWeekStart = mostRecentMediaDate && mostRecentMediaDate < weekStart ? startOfWeek(mostRecentMediaDate) : weekStart;
   const galleryDefaultWeekEnd =
     mostRecentMediaDate && mostRecentMediaDate < weekStart
@@ -692,7 +698,7 @@ export default function Profile() {
         <Collapsible
           title={t("profile.gallery")}
           icon={<Images size={16} weight="fill" color="var(--color-accent)" />}
-          peek={<GalleryPeekStrip sessions={sessions} rangeStart={rangeStart} rangeEnd={rangeEnd} />}
+          peek={<GalleryPeekStrip sessions={sessions} bodyLogs={logs} rangeStart={rangeStart} rangeEnd={rangeEnd} />}
           lazyMount
           instant
           unmountOnClose
@@ -715,6 +721,7 @@ export default function Profile() {
             muscles={[]}
             rangeStart={rangeStart ?? (galleryShowAll ? null : mostRecentMediaDate ? dayKey(galleryDefaultWeekStart) : null)}
             rangeEnd={rangeStart != null ? rangeEnd : galleryShowAll ? null : mostRecentMediaDate ? dayKey(galleryDefaultWeekEnd) : null}
+            bodyLogs={logs}
           />
           {rangeStart == null && !galleryShowAll && (
             <button
@@ -970,18 +977,28 @@ export default function Profile() {
 // workout photo thumbnails in a row, not the full grid. Tapping any part of
 // the row (same as Bodyweight/Calendar's peeks) opens the real section below,
 // so there's never a moment where Profile dumps the whole gallery open.
-function GalleryPeekStrip({ sessions, rangeStart, rangeEnd }: { sessions: SessionDto[]; rangeStart: number | null; rangeEnd: number | null }) {
+function GalleryPeekStrip({
+  sessions,
+  bodyLogs,
+  rangeStart,
+  rangeEnd,
+}: {
+  sessions: SessionDto[];
+  bodyLogs: BodyMetricLogDto[];
+  rangeStart: number | null;
+  rangeEnd: number | null;
+}) {
   const { t } = useT();
-  const thumbs = sessions
-    .filter((s) => {
-      if (s.status !== "completed" || !s.mediaUrl) return false;
-      if (rangeStart == null) return true;
-      const k = dayKey(new Date(s.date));
-      return rangeEnd != null ? k >= rangeStart && k <= rangeEnd : k === rangeStart;
-    })
-    .slice()
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .slice(0, 5);
+  function inRange(iso: string): boolean {
+    if (rangeStart == null) return true;
+    const k = dayKey(new Date(iso));
+    return rangeEnd != null ? k >= rangeStart && k <= rangeEnd : k === rangeStart;
+  }
+  const sessionThumbs = sessions
+    .filter((s) => s.status === "completed" && s.mediaUrl && inRange(s.date))
+    .map((s) => ({ key: s.id, date: s.date, url: s.mediaUrl!, type: s.mediaType ?? "image" }));
+  const bodyThumbs = bodyLogs.filter((l) => l.imageUrl && inRange(l.date)).map((l) => ({ key: l.id, date: l.date, url: l.imageUrl!, type: "image" as const }));
+  const thumbs = [...sessionThumbs, ...bodyThumbs].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 5);
 
   if (thumbs.length === 0) {
     return (
@@ -994,11 +1011,11 @@ function GalleryPeekStrip({ sessions, rangeStart, rangeEnd }: { sessions: Sessio
   return (
     <div className="flex gap-1.5">
       {thumbs.map((s) => (
-        <div key={s.id} className="w-11 h-11 rounded-xl overflow-hidden shrink-0" style={{ background: "#000" }}>
-          {s.mediaType === "video" ? (
-            <video src={s.mediaUrl!} className="w-full h-full object-cover" muted preload="metadata" />
+        <div key={s.key} className="w-11 h-11 rounded-xl overflow-hidden shrink-0" style={{ background: "#000" }}>
+          {s.type === "video" ? (
+            <video src={s.url} className="w-full h-full object-cover" muted preload="metadata" />
           ) : (
-            <img src={s.mediaUrl!} alt="" className="w-full h-full object-cover" loading="lazy" decoding="async" />
+            <img src={s.url} alt="" className="w-full h-full object-cover" loading="lazy" decoding="async" />
           )}
         </div>
       ))}
