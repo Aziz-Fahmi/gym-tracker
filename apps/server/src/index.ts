@@ -3,6 +3,7 @@ import path from "node:path";
 import dotenv from "dotenv";
 import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
+import rateLimit from "express-rate-limit";
 
 // APP_ENV=development (set by launcher/dev-instance.js) loads
 // .env.development instead of .env — same code, separate port/database/
@@ -50,12 +51,34 @@ app.use(cors());
 // every other endpoint too. Base64 photo data barely compresses further
 // (already-compressed JPEG bytes re-encoded as text), but it's free to try.
 app.use(compression());
-app.use(express.json({ limit: "50mb" })); // photos/profile pictures and short workout videos are sent as base64 data URLs
+// Only the routes that actually accept a photo/video/profile-picture as a
+// base64 data URL get the 50mb allowance — mounted first so they claim the
+// body before the blanket 2mb parser below ever sees it (body-parser skips
+// re-reading a request whose body was already parsed). Everything else
+// (including the unauthenticated /api/auth routes) only ever needs to carry
+// plain text/numbers, so a stray 50MB JSON blob there is pure attack surface
+// with no legitimate use, not a real capability anyone needs.
+const LARGE_JSON_LIMIT = "50mb";
+for (const prefix of ["/api/sessions", "/api/body-metrics", "/api/activities", "/api/activity-logs", "/api/exercises", "/api/user"]) {
+  app.use(prefix, express.json({ limit: LARGE_JSON_LIMIT }));
+}
+app.use(express.json({ limit: "2mb" }));
 
 // Unprotected: a health check needs to work before login, and login/logout
-// obviously can't require already being logged in.
+// obviously can't require already being logged in. That also makes them the
+// only routes an attacker can hit with no account at all — rate-limited per
+// IP so a burst of fake logins (each one running a real scrypt hash check,
+// see lib/auth.ts) can't be used to stall the server for everyone else, the
+// way an unthrottled flood of them measurably did in testing.
+const authLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many attempts. Wait a minute and try again." },
+});
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
-app.use("/api/auth", authRouter);
+app.use("/api/auth", authLimiter, authRouter);
 
 // Everything below requires a valid session — mounted after the two routes above.
 app.use(requireAuth);

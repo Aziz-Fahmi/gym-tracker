@@ -62,6 +62,15 @@ interface CustomDayInput {
   activities?: Array<{ activityId: string; targetDurationSec?: number | null }>;
 }
 
+// No real custom routine day has anywhere near this many exercises/sets/
+// activities — sanity ceiling against a malformed or malicious payload
+// trying to insert an enormous number of rows in one request.
+function customDayWithinLimits(day: Pick<CustomDayInput, "exercises" | "activities">): boolean {
+  if (day.exercises.length > 100 || day.exercises.some((e) => e.sets.length > 100)) return false;
+  if (day.activities && day.activities.length > 100) return false;
+  return true;
+}
+
 // Inserts a day's exercise slots/sets/activities under an already-existing
 // (empty) ProgramDay row — shared by creating a brand-new day and by
 // re-populating an existing one after its old content was cleared (see
@@ -231,6 +240,9 @@ programsRouter.post(
     if (days.some((d) => d.exercises.some((ex) => !Array.isArray(ex.sets) || ex.sets.length === 0))) {
       return res.status(400).json({ error: "every exercise needs at least one set" });
     }
+    if (days.length > 50 || days.some((d) => !customDayWithinLimits(d))) {
+      return res.status(400).json({ error: "Too many days, exercises, or sets in one request" });
+    }
     if (blockWeeks != null && (!Number.isInteger(blockWeeks) || blockWeeks < 1 || blockWeeks > 52)) {
       return res.status(400).json({ error: "blockWeeks must be an integer between 1 and 52" });
     }
@@ -289,6 +301,12 @@ programsRouter.post(
     if (!name || !Array.isArray(weeks) || weeks.length === 0) {
       return res.status(400).json({ error: "name and at least one week are required" });
     }
+    if (
+      weeks.length > 52 ||
+      weeks.some((w) => !Array.isArray(w.days) || w.days.length > 50 || w.days.some((d) => !customDayWithinLimits(d)))
+    ) {
+      return res.status(400).json({ error: "Too many weeks, days, exercises, or sets in one request" });
+    }
 
     const user = req.user!;
     if (await findDuplicateProgramName(user.id, name)) {
@@ -343,6 +361,9 @@ programsRouter.put(
     }
     if (days.some((d) => d.exercises.some((ex) => !Array.isArray(ex.sets) || ex.sets.length === 0))) {
       return res.status(400).json({ error: "every exercise needs at least one set" });
+    }
+    if (days.length > 50 || days.some((d) => !customDayWithinLimits(d))) {
+      return res.status(400).json({ error: "Too many days, exercises, or sets in one request" });
     }
     if (blockWeeks != null && (!Number.isInteger(blockWeeks) || blockWeeks < 1 || blockWeeks > 52)) {
       return res.status(400).json({ error: "blockWeeks must be an integer between 1 and 52" });
@@ -454,6 +475,9 @@ programsRouter.post(
     if (!label || !Array.isArray(exercises) || exercises.length === 0) {
       return res.status(400).json({ error: "label and at least one exercise are required" });
     }
+    if (!customDayWithinLimits({ exercises })) {
+      return res.status(400).json({ error: "Too many exercises or sets in one request" });
+    }
 
     const user = req.user!;
     const ownedProgram = await Owned.program(req.params.id, user.id);
@@ -510,6 +534,9 @@ programsRouter.put(
     };
     if (!Array.isArray(exercises) || exercises.length === 0) {
       return res.status(400).json({ error: "at least one exercise is required" });
+    }
+    if (!customDayWithinLimits({ exercises, activities })) {
+      return res.status(400).json({ error: "Too many exercises or sets in one request" });
     }
 
     const user = req.user!;

@@ -130,6 +130,13 @@ activityLogsRouter.patch(
       activityId?: string;
     };
 
+    // Sanity ceiling against a payload trying to force a huge number of
+    // concurrent disk writes (each item gets persisted to disk below) — same
+    // reasoning as sessions.ts's PATCH /:id.
+    if (media && media.length > 20) {
+      return res.status(400).json({ error: "Too many media items in one request" });
+    }
+
     const user = req.user!;
     const owned = await Owned.activityLog(req.params.id, user.id);
     if (!owned) return res.status(404).json({ error: "Activity log not found" });

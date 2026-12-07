@@ -400,6 +400,13 @@ sessionsRouter.patch(
       date?: string;
     };
 
+    // No real finish-workout gallery has anywhere near this many items —
+    // sanity ceiling against a payload trying to force a huge number of
+    // concurrent disk writes (each item gets persisted to disk below).
+    if (media && media.length > 20) {
+      return res.status(400).json({ error: "Too many media items in one request" });
+    }
+
     const user = req.user!;
     const owned = await Owned.session(req.params.id, user.id);
     if (!owned) return res.status(404).json({ error: "Session not found" });
@@ -589,6 +596,13 @@ sessionsRouter.post(
     };
     if (!Array.isArray(entries) || entries.length === 0) {
       return res.status(400).json({ error: "entries must be a non-empty array" });
+    }
+    // No real workout day has anywhere near this many exercises/sets — this
+    // is a sanity ceiling against a malformed or malicious payload trying to
+    // insert an enormous number of rows in one request, not a real limit
+    // anyone would ever hit.
+    if (entries.length > 100 || entries.some((e) => !Array.isArray(e.sets) || e.sets.length > 100)) {
+      return res.status(400).json({ error: "Too many entries or sets in one request" });
     }
 
     const user = req.user!;
