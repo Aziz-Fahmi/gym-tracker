@@ -28,6 +28,7 @@ const path = require("path");
 const devInstance = require("./dev-instance");
 
 const PORT = 4999;
+const ROOT = path.join(__dirname, ".."); // this file lives in launcher/, project root is one level up
 // This machine's own Tailscale MagicDNS name — read from apps/server/.env
 // (TAILSCALE_APP_HOST) rather than hardcoded, so a clone of this repo isn't
 // shipped pointing at this specific machine's private network address.
@@ -46,7 +47,6 @@ const DEV_APP_URL = `https://${TAILSCALE_APP_HOST}:5174/`; // same host, dev's o
 // (CLOUDFLARE_APP_URL) for the same reason as TAILSCALE_APP_HOST above.
 const CLOUDFLARE_APP_URL = readEnvVar(path.join(ROOT, "apps", "server", ".env"), "CLOUDFLARE_APP_URL") || "";
 const CLOUDFLARE_VBS = path.join(__dirname, "start-cloudflared-hidden.vbs");
-const ROOT = path.join(__dirname, ".."); // this file lives in launcher/, project root is one level up
 const DEPLOY_STATE_PATH = path.join(__dirname, ".deploy-state.json");
 const DEV_BUILD_STATE_PATH = path.join(__dirname, ".dev-build-state.json");
 const MAX_BUILD_OUTPUT = 20000; // chars kept per instance — a tail, not a full log
