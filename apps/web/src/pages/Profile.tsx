@@ -826,7 +826,7 @@ export default function Profile() {
                         color: item.data.status === "completed" ? "var(--color-accent-200)" : "var(--color-neutral-300)",
                       }}
                     >
-                      {item.data.status}
+                      {item.data.status === "completed" ? "completed" : t("profile.inProgress")}
                     </span>
                     <div onClick={(e) => e.stopPropagation()} className="mt-0.5">
                       <DropdownMenu
@@ -894,7 +894,7 @@ export default function Profile() {
                     color: item.data.status === "completed" ? "var(--color-accent-200)" : "var(--color-neutral-300)",
                   }}
                 >
-                  {item.data.status}
+                  {item.data.status === "completed" ? "completed" : t("profile.inProgress")}
                 </span>
                 <div onClick={(e) => e.stopPropagation()}>
                   <DropdownMenu
