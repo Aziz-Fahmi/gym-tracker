@@ -46,7 +46,7 @@ try {
 }
 
 Write-Host ""
-Write-Host "Dev instance: https://bratan.taila30b39.ts.net:5174/  (or https://localhost:5174/ on this laptop)"
+Write-Host "Dev instance: https://<your-tailscale-host>:5174/  (or https://localhost:5174/ on this laptop)"
 Write-Host "Check status any time with: npm run devinstance:status"
 Write-Host "This window can be closed now; the dev instance keeps running in the background."
 Start-Sleep -Seconds 5

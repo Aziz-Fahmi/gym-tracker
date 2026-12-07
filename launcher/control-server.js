@@ -28,8 +28,12 @@ const path = require("path");
 const devInstance = require("./dev-instance");
 
 const PORT = 4999;
-const PROD_APP_URL = "https://bratan.taila30b39.ts.net:5173/";
-const DEV_APP_URL = "https://bratan.taila30b39.ts.net:5174/"; // same host, dev's own port — vite preview binds 0.0.0.0 same as prod (vite.config.ts), reachable the same way over Tailscale
+// This machine's own Tailscale MagicDNS name — read from apps/server/.env
+// (TAILSCALE_APP_HOST) rather than hardcoded, so a clone of this repo isn't
+// shipped pointing at this specific machine's private network address.
+const TAILSCALE_APP_HOST = readEnvVar(path.join(ROOT, "apps", "server", ".env"), "TAILSCALE_APP_HOST") || "localhost";
+const PROD_APP_URL = `https://${TAILSCALE_APP_HOST}:5173/`;
+const DEV_APP_URL = `https://${TAILSCALE_APP_HOST}:5174/`; // same host, dev's own port — vite preview binds 0.0.0.0 same as prod (vite.config.ts), reachable the same way over Tailscale
 // Second public entrance to the SAME prod instance (port 5173) — not a third
 // environment. Added after Tailscale Funnel's relay had a multi-hour fault on
 // 2 of its 3 edge nodes, leaving the app unreachable for non-Tailscale
@@ -38,7 +42,9 @@ const DEV_APP_URL = "https://bratan.taila30b39.ts.net:5174/"; // same host, dev'
 // this control server itself — explicitly NOT the cloudflared Windows
 // service, which kept silently resetting its own config.yml to an empty stub
 // on every service start and is unsafe to rely on here.
-const CLOUDFLARE_APP_URL = "https://app.af-gymtracker.fyi/";
+// This machine's own Cloudflare Tunnel domain — read from apps/server/.env
+// (CLOUDFLARE_APP_URL) for the same reason as TAILSCALE_APP_HOST above.
+const CLOUDFLARE_APP_URL = readEnvVar(path.join(ROOT, "apps", "server", ".env"), "CLOUDFLARE_APP_URL") || "";
 const CLOUDFLARE_VBS = path.join(__dirname, "start-cloudflared-hidden.vbs");
 const ROOT = path.join(__dirname, ".."); // this file lives in launcher/, project root is one level up
 const DEPLOY_STATE_PATH = path.join(__dirname, ".deploy-state.json");
@@ -335,6 +341,7 @@ function spawnDetached(command, args) {
 // as a real outside visitor would, with a short timeout since this is
 // polled every ~4s by the dashboard.
 function checkCloudflareTunnel() {
+  if (!CLOUDFLARE_APP_URL) return Promise.resolve({ up: false, latencyMs: null });
   return new Promise((resolve) => {
     const start = Date.now();
     const req = https.get(CLOUDFLARE_APP_URL + "api/health", { timeout: 4000 }, (res) => {

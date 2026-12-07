@@ -89,12 +89,15 @@ both, and on the phone browse to the laptop's Tailscale MagicDNS address instead
 Tailscale account can reach it.
 
 **Use the HTTPS address, not plain IP**, to install it as a home-screen app (Chrome only offers
-install on a secure origin): `https://bratan.taila30b39.ts.net:5173/`. This needs a Tailscale HTTPS
-cert issued once:
+install on a secure origin): `https://<your-machine>.<your-tailnet>.ts.net:5173/` — your own
+MagicDNS name, shown by `tailscale status` on the laptop. This needs a Tailscale HTTPS cert issued
+once:
 ```bash
-tailscale cert --cert-file launcher/tls-cert.pem --key-file launcher/tls-key.pem bratan.taila30b39.ts.net
+tailscale cert --cert-file launcher/tls-cert.pem --key-file launcher/tls-key.pem <your-machine>.<your-tailnet>.ts.net
 ```
 (gitignored; regenerate if the project ever moves machines — the cert is tied to that MagicDNS name).
+Set `TAILSCALE_APP_HOST` in `apps/server/.env` to that same hostname — `launcher/control-server.js`
+reads it from there so the dashboard links to the right address.
 `vite.config.ts` picks the cert up automatically if present, falling back to plain HTTP otherwise.
 Certs auto-renew on Tailscale's side but aren't re-issued by anything running locally — redo the
 command above if the phone ever shows a cert warning.

@@ -1,5 +1,6 @@
-' Launches the Cloudflare Tunnel (app.af-gymtracker.fyi) with no visible
-' console window, pointed explicitly at the known-good config via --config
+' Launches this machine's Cloudflare Tunnel (see CLOUDFLARE_APP_URL in
+' apps/server/.env) with no visible console window, pointed explicitly at
+' the known-good config via --config
 ' so it can't silently fall back to the broken config.yml the Windows
 ' service wrapper kept resetting (see launcher/README or project history —
 ' `cloudflared service install` regenerated an empty stub config.yml next

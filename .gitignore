@@ -17,6 +17,10 @@ apps/server/data-export/
 apps/server/backups/
 .DS_Store
 
+# Personal desktop-shortcut launchers for this machine — not something a
+# clone of this repo needs, and one embeds this machine's Tailscale hostname.
+/*.exe
+
 # Claude Code local/machine-specific state — not meant to be shared.
 .claude/settings.local.json
 .claude/scheduled_tasks.lock

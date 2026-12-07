@@ -3,6 +3,11 @@ import { useT } from "../i18n/I18nContext";
 
 export default function ReadMeSettings() {
   const { t } = useT();
+  // Reads whatever address this page itself was actually loaded from, rather
+  // than a hardcoded address — true for the laptop's Tailscale hostname, the
+  // Cloudflare tunnel domain, or localhost alike, and never goes stale if
+  // either changes.
+  const appOrigin = window.location.origin;
   return (
     <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <div className="flex items-center gap-3 pt-3">
@@ -49,7 +54,7 @@ export default function ReadMeSettings() {
             </li>
             <li>
               On your phone's browser, go to{" "}
-              <code style={{ color: "var(--color-text)" }}>https://bratan.taila30b39.ts.net:5173/</code>, use this exact HTTPS address, not a
+              <code style={{ color: "var(--color-text)" }}>{appOrigin}/</code>, use this exact HTTPS address, not a
               plain <code style={{ color: "var(--color-text)" }}>http://100.x.x.x</code> one, or the "install app" option below won't be offered.
             </li>
             <li>

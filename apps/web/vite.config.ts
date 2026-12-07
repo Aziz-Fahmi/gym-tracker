@@ -3,9 +3,10 @@ import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Tailscale-issued cert for the laptop's MagicDNS name (bratan.taila30b39.ts.net) —
-// PWA install only works over a secure origin (HTTPS or localhost), so plain HTTP
-// over the Tailscale IP was never going to show an install prompt on the phone.
+// Tailscale-issued cert for this machine's own MagicDNS name (see
+// TAILSCALE_APP_HOST in apps/server/.env) — PWA install only works over a
+// secure origin (HTTPS or localhost), so plain HTTP over the Tailscale IP was
+// never going to show an install prompt on the phone.
 // Generated via `tailscale cert`; falls back to plain HTTP if the files aren't
 // there yet (e.g. on a machine where the cert hasn't been issued).
 const certPath = path.resolve(__dirname, "../../launcher/tls-cert.pem");
