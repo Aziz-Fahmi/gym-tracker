@@ -1391,17 +1391,20 @@ export default function ActiveSession() {
   // a backgrounded tab. A plain timer could miss the 10-minute mark entirely
   // (or fire wildly late) while the tab is hidden; checking elapsed wall-clock
   // time on each (possibly delayed) tick still gets it right whenever the tab
-  // next runs. `firedRef` makes it a one-shot per inactivity window — it only
-  // resets when `markActivity` sees a real update, not when the banner itself
-  // is dismissed.
+  // next runs. `fireCountRef` counts how many 10-minute reminders have
+  // already fired since the last real update — dismissing the banner doesn't
+  // reset it, so staying idle keeps getting reminded every 10 minutes (20,
+  // 30, ...) instead of going silent after the first one. Only
+  // `markActivity` resets it, since that's what actually means "no longer
+  // idle."
   const lastActivityAtRef = useRef(Date.now());
-  const inactivityFiredRef = useRef(false);
+  const inactivityFireCountRef = useRef(0);
   const [showInactivityReminder, setShowInactivityReminder] = useState(false);
   const INACTIVITY_THRESHOLD_MS = 10 * 60 * 1000;
 
   function markActivity() {
     lastActivityAtRef.current = Date.now();
-    inactivityFiredRef.current = false;
+    inactivityFireCountRef.current = 0;
     setShowInactivityReminder(false);
   }
   const [showInfoModal, setShowInfoModal] = useState(false);
@@ -2922,12 +2925,12 @@ export default function ActiveSession() {
   useEffect(() => {
     if (!session || session.status !== "in_progress") return;
     lastActivityAtRef.current = Date.now();
-    inactivityFiredRef.current = false;
+    inactivityFireCountRef.current = 0;
     setShowInactivityReminder(false);
     const checkInactivity = () => {
-      if (inactivityFiredRef.current) return;
-      if (Date.now() - lastActivityAtRef.current < INACTIVITY_THRESHOLD_MS) return;
-      inactivityFiredRef.current = true;
+      const nextThreshold = INACTIVITY_THRESHOLD_MS * (inactivityFireCountRef.current + 1);
+      if (Date.now() - lastActivityAtRef.current < nextThreshold) return;
+      inactivityFireCountRef.current += 1;
       setShowInactivityReminder(true);
       showInactivityReminderNotification().catch(() => {});
     };
