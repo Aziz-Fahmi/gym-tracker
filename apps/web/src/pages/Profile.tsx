@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowElbowDownRight, CaretRight, Barbell, Bed, Bookmark, Check, Crown, Eye, EyeSlash, Flame, ListPlus, PencilSimple, PersonSimpleRun, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
+import { ArrowElbowDownRight, CaretRight, Barbell, Bed, Bookmark, Check, Crown, Eye, EyeSlash, Flame, ListPlus, PencilSimple, PersonSimpleRun, Repeat, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import {
   ActivityLogDto,
@@ -17,6 +17,7 @@ import {
   SessionDto,
   SessionMediaDto,
   BodyMetricLogDto,
+  startActivityLog,
   updateUser,
   UserDto,
 } from "../api";
@@ -323,6 +324,24 @@ export default function Profile() {
       }
     }
     refreshActivityLogs();
+  }
+
+  // Starts a brand-new activity log pre-filled from a past one instead of
+  // picking the activity from scratch and retyping its usual target — for a
+  // recurring activity (a weekly Judo class, say) that's the whole point of
+  // repeating it. Uses the past log's actual logged duration as the new
+  // target, since that's a better guess at "how long this usually takes"
+  // than whatever target (if any) was originally set.
+  async function handleRepeatActivityLog(log: ActivityLogDto) {
+    try {
+      const started = await startActivityLog(log.activityId, undefined, {
+        targetDurationSec: log.durationSec ?? log.targetDurationSec,
+        notes: log.notes,
+      });
+      navigate(`/activity/${started.id}`);
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }
 
   async function handleSaveAsRoutine(session: SessionDto) {
@@ -900,6 +919,9 @@ export default function Profile() {
                   <DropdownMenu
                     items={[
                       { label: t("common.edit"), icon: <PencilSimple size={16} />, onSelect: () => navigate(`/activity/${item.data.id}`) },
+                      ...(item.data.status === "completed"
+                        ? [{ label: "Repeat", icon: <Repeat size={16} />, onSelect: () => handleRepeatActivityLog(item.data) }]
+                        : []),
                       { label: t("common.delete"), icon: <Trash size={16} />, onSelect: () => handleDeleteActivityLog(item.data), danger: true },
                     ]}
                   />
