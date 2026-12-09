@@ -43,6 +43,7 @@ import { useConfirm } from "../components/ConfirmDialog";
 import { usePromptPair } from "../components/PromptDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { AddToRoutineModal } from "../components/AddToRoutineModal";
+import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
 import { Toast } from "../components/Toast";
 import { addSessionAsDayToRoutines, getWorkoutName, parseDayBlockWeek, parseSplitAndDay, saveSessionAsRoutine } from "../lib/workoutActions";
 import { toDisplayDistance, toDisplayWeight, useUserUnits, WeightUnit } from "../lib/units";
@@ -170,6 +171,7 @@ export default function Profile() {
   const bodyweightScroll = useExpandScroll();
   const prTableScroll = useExpandScroll();
   const [addingToRoutineSession, setAddingToRoutineSession] = useState<SessionDto | null>(null);
+  const [repeatingActivityLog, setRepeatingActivityLog] = useState<ActivityLogDto | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [galleryShowAll, setGalleryShowAll] = useState(false);
@@ -339,6 +341,27 @@ export default function Profile() {
         notes: log.notes,
       });
       navigate(`/activity/${started.id}`);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  // The other half of "repeat" — for a day that's already happened (or just
+  // skipping the live timer entirely, e.g. logging this week's Judo after
+  // the fact with the same duration as always), this writes a completed
+  // entry straight into history on the chosen day instead of opening a live
+  // session for it.
+  async function handleRepeatActivityLogOnDay(log: ActivityLogDto, date: Date) {
+    try {
+      const iso = date.toISOString();
+      await startActivityLog(log.activityId, undefined, {
+        date: iso,
+        status: "completed",
+        finishedAt: iso,
+        durationSec: log.durationSec ?? log.targetDurationSec,
+        notes: log.notes,
+      });
+      refreshActivityLogs();
     } catch (err) {
       setError((err as Error).message);
     }
@@ -920,7 +943,10 @@ export default function Profile() {
                     items={[
                       { label: t("common.edit"), icon: <PencilSimple size={16} />, onSelect: () => navigate(`/activity/${item.data.id}`) },
                       ...(item.data.status === "completed"
-                        ? [{ label: "Repeat", icon: <Repeat size={16} />, onSelect: () => handleRepeatActivityLog(item.data) }]
+                        ? [
+                            { label: "Repeat now", icon: <Repeat size={16} />, onSelect: () => handleRepeatActivityLog(item.data) },
+                            { label: "Repeat on a day…", icon: <CalendarBlank size={16} />, onSelect: () => setRepeatingActivityLog(item.data) },
+                          ]
                         : []),
                       { label: t("common.delete"), icon: <Trash size={16} />, onSelect: () => handleDeleteActivityLog(item.data), danger: true },
                     ]}
@@ -988,6 +1014,16 @@ export default function Profile() {
         />
       )}
       {toast && <Toast message={toast} onDone={() => setToast(null)} />}
+      {repeatingActivityLog && (
+        <SingleDatePickerModal
+          initialDate={new Date()}
+          onCancel={() => setRepeatingActivityLog(null)}
+          onConfirm={(date) => {
+            handleRepeatActivityLogOnDay(repeatingActivityLog, date);
+            setRepeatingActivityLog(null);
+          }}
+        />
+      )}
     </div>
   );
 }
