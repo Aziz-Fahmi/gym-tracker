@@ -1672,6 +1672,10 @@ export interface PsWarmupPref {
   id: string;
   exerciseName: string;
   sets: number;
+  // A fixed warm-up weight that stays the same every week instead of
+  // scaling off that week's working weight — accessories only, see
+  // WarmupPref in packages/shared for why a main lift ignores this.
+  fixedWeightHalf?: number | null;
   fromWeek: number;
   createdAt: string;
 }
@@ -1770,7 +1774,7 @@ export const editPowerSplitSet = (
 ) => request<PsBlock>(`/power-split/blocks/${id}/edit`, { method: "POST", body: JSON.stringify(body) });
 export const setPowerSplitWarmupPref = (
   id: string,
-  body: { exerciseName: string; sets: number; fromWeek: number },
+  body: { exerciseName: string; sets: number; fromWeek: number; fixedWeightHalf?: number | null },
   forUserId?: string
 ) => request<PsBlock>(`/power-split/blocks/${id}/warmup-prefs${forUserId ? `?forUserId=${forUserId}` : ""}`, { method: "POST", body: JSON.stringify(body) });
 export const setPowerSplitExerciseOrder = (

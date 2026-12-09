@@ -35,6 +35,7 @@ import {
   PsBlock,
   PsDayId,
   PsLineId,
+  PsWarmupPref,
   reorderSets,
   setPowerSplitExerciseOrder,
   setPowerSplitWarmupPref,
@@ -1154,6 +1155,14 @@ interface PsWarmupCountDiff {
   plannedCount: number;
   loggedCount: number;
   carryForward: boolean;
+  // A fixed warm-up weight, detected only on an accessory (never a main
+  // lift — its warm-up is meant to scale with the training max, not freeze)
+  // and only when every logged warm-up set on it used the same weight —
+  // otherwise there's no single number to offer saving. Independent toggle
+  // from `carryForward` above: the lifter might want to keep next week's
+  // count the same but still freeze the weight, or vice versa.
+  weightDiffKg: { plannedKg: number | null; loggedKg: number } | null;
+  carryForwardWeight: boolean;
 }
 
 function computePsWarmupCountDiffs(session: SessionDto, block: PsBlock, dayId: number, weekNumber: number): PsWarmupCountDiff[] {
@@ -1164,10 +1173,26 @@ function computePsWarmupCountDiffs(session: SessionDto, block: PsBlock, dayId: n
   for (const ex of dayBlocks) {
     const entry = session.entries.find((e) => e.exercise.name === ex.exerciseName);
     if (!entry) continue;
-    const plannedCount = ex.groups.filter((g) => g.isWarmup).reduce((n, g) => n + g.sets, 0);
-    const loggedCount = entry.sets.filter((s) => s.isWarmup).length;
-    if (plannedCount !== loggedCount) {
-      diffs.push({ exerciseName: ex.exerciseName, plannedCount, loggedCount, carryForward: true });
+    const plannedWarmups = ex.groups.filter((g) => g.isWarmup);
+    const plannedCount = plannedWarmups.reduce((n, g) => n + g.sets, 0);
+    const loggedWarmupSets = entry.sets.filter((s) => s.isWarmup);
+    const loggedCount = loggedWarmupSets.length;
+    const countChanged = plannedCount !== loggedCount;
+
+    let weightDiffKg: PsWarmupCountDiff["weightDiffKg"] = null;
+    if (!ex.isMainLift && loggedWarmupSets.length > 0) {
+      const distinctLoggedWeights = new Set(loggedWarmupSets.map((s) => s.weight));
+      if (distinctLoggedWeights.size === 1) {
+        const loggedKg = loggedWarmupSets[0].weight;
+        const plannedKg = plannedWarmups[0] ? halfToKg(plannedWarmups[0].weightHalf) : null;
+        if (plannedKg == null || Math.abs(plannedKg - loggedKg) >= 0.5) {
+          weightDiffKg = { plannedKg, loggedKg };
+        }
+      }
+    }
+
+    if (countChanged || weightDiffKg) {
+      diffs.push({ exerciseName: ex.exerciseName, plannedCount, loggedCount, carryForward: countChanged, weightDiffKg, carryForwardWeight: weightDiffKg != null });
     }
   }
   return diffs;
@@ -3820,17 +3845,32 @@ export default function ActiveSession() {
           }
         }
       }
-      // Power Split: carry forward any warm-up-count change the lifter
-      // opted into — covers accessories too, not just main lifts (see
-      // computePsWarmupCountDiffs).
+      // Power Split: carry forward any warm-up-count and/or warm-up-weight
+      // change the lifter opted into — covers accessories too, not just
+      // main lifts (see computePsWarmupCountDiffs). The two toggle
+      // independently, so a single write has to combine whichever one(s)
+      // are on. When only the weight changed, `sets` still has to be sent
+      // (every pref needs one) — the unchanged logged count is correct
+      // there since count-unchanged is exactly what "only weight changed"
+      // means. When only the count changed, an existing fixed weight (if
+      // this exercise already had one saved from an earlier week) has to be
+      // re-sent too, since saving a new pref replaces the old one outright —
+      // without this, changing just the count would silently drop a
+      // previously-saved fixed weight back to the ramped default.
       if (psWarmupDiffs && psLiveBlock && psLiveWeekNumber != null) {
         for (const diff of psWarmupDiffs) {
-          if (!diff.carryForward) continue;
+          if (!diff.carryForward && !diff.carryForwardWeight) continue;
+          const existingPref = psLiveBlock.warmupPrefs
+            .filter((p) => p.exerciseName === diff.exerciseName && p.fromWeek <= psLiveWeekNumber)
+            .reduce((a, b) => (!a || b.fromWeek > a.fromWeek ? b : a), null as PsWarmupPref | null);
           try {
             await setPowerSplitWarmupPref(psLiveBlock.id, {
               exerciseName: diff.exerciseName,
               sets: diff.loggedCount,
               fromWeek: psLiveWeekNumber + 1,
+              fixedWeightHalf: diff.carryForwardWeight
+                ? kgToHalf(diff.weightDiffKg!.loggedKg)
+                : existingPref?.fixedWeightHalf ?? null,
             });
           } catch (e) {
             setError((e as Error).message);
@@ -5249,19 +5289,17 @@ export default function ActiveSession() {
                 <div className="flex flex-col gap-0.5">
                   <span className="text-sm font-medium">Warm-ups changed</span>
                   <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                    Carry it forward so next week's same day starts with this many warm-up sets.
+                    Carry the count and/or weight forward so next week's same day starts the same way.
                   </span>
                 </div>
                 <div className="flex flex-col gap-2">
                   {psWarmupDiffs.map((diff, i) => {
                     const matchedExercise = session?.entries.find((e) => e.exercise.name === diff.exerciseName)?.exercise;
+                    const countChanged = diff.plannedCount !== diff.loggedCount;
                     return (
-                      <button
+                      <div
                         key={diff.exerciseName}
-                        onClick={() =>
-                          setPsWarmupDiffs((prev) => prev!.map((d, j) => (j === i ? { ...d, carryForward: !d.carryForward } : d)))
-                        }
-                        className="flex items-center gap-2.5 rounded-xl p-2.5 text-left"
+                        className="flex items-center gap-2.5 rounded-xl p-2.5"
                         style={{ background: "var(--color-neutral-850, var(--color-bg))" }}
                       >
                         <div className="w-9 h-9 rounded-full overflow-hidden shrink-0">
@@ -5274,21 +5312,51 @@ export default function ActiveSession() {
                         </div>
                         <div className="flex flex-col gap-0.5 flex-1 min-w-0">
                           <span className="text-xs font-semibold truncate">{diff.exerciseName}</span>
-                          <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
-                            {diff.plannedCount} planned → {diff.loggedCount} logged
-                          </span>
+                          {countChanged && (
+                            <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                              {diff.plannedCount} planned → {diff.loggedCount} logged
+                            </span>
+                          )}
+                          {diff.weightDiffKg && (
+                            <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                              {diff.weightDiffKg.plannedKg != null ? `${diff.weightDiffKg.plannedKg}kg planned → ` : ""}
+                              {diff.weightDiffKg.loggedKg}kg logged
+                            </span>
+                          )}
                         </div>
-                        <span
-                          className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center transition-shadow duration-150"
-                          style={{
-                            background: diff.carryForward ? "var(--neon)" : "var(--color-neutral-800)",
-                            color: "#0a0a0a",
-                            boxShadow: diff.carryForward ? "0 0 0 3px color-mix(in srgb, var(--neon) 35%, transparent), 0 0 10px var(--neon)" : "none",
-                          }}
-                        >
-                          {diff.carryForward && <Check size={13} weight="bold" />}
-                        </span>
-                      </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {countChanged && (
+                            <button
+                              onClick={() => setPsWarmupDiffs((prev) => prev!.map((d, j) => (j === i ? { ...d, carryForward: !d.carryForward } : d)))}
+                              aria-label="Carry forward warm-up count"
+                              className="px-2 h-7 rounded-full text-[11px] font-semibold flex items-center gap-1"
+                              style={{
+                                background: diff.carryForward ? "var(--neon)" : "var(--color-neutral-800)",
+                                color: diff.carryForward ? "#0a0a0a" : "var(--color-neutral-400)",
+                              }}
+                            >
+                              {diff.carryForward && <Check size={11} weight="bold" />}
+                              Count
+                            </button>
+                          )}
+                          {diff.weightDiffKg && (
+                            <button
+                              onClick={() =>
+                                setPsWarmupDiffs((prev) => prev!.map((d, j) => (j === i ? { ...d, carryForwardWeight: !d.carryForwardWeight } : d)))
+                              }
+                              aria-label="Carry forward fixed warm-up weight"
+                              className="px-2 h-7 rounded-full text-[11px] font-semibold flex items-center gap-1"
+                              style={{
+                                background: diff.carryForwardWeight ? "var(--neon)" : "var(--color-neutral-800)",
+                                color: diff.carryForwardWeight ? "#0a0a0a" : "var(--color-neutral-400)",
+                              }}
+                            >
+                              {diff.carryForwardWeight && <Check size={11} weight="bold" />}
+                              Weight
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>

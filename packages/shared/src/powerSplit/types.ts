@@ -140,13 +140,20 @@ export interface Override {
 // `fromWeek` onward; weights stay auto-calculated by the usual 45%-70% ramp
 // (see warmupPercents) for a main lift, or half the working weight for an
 // accessory (same convention the engine already uses for its single
-// default warm-up). Scoped to one block (new blocks seed their own from the
-// previous block's, same as Override) rather than the user, so it never
-// changes how a past block derived.
+// default warm-up) — unless `fixedWeightHalf` is set, which pins every
+// warm-up set on that exercise to one literal weight every week instead of
+// scaling off that week's working weight. Only honored for accessories
+// (applyWarmupPrefs ignores it on a main lift) — a main lift's warm-up is
+// meant to scale with its training-max-driven working weight, so a frozen
+// weight there would silently stop making sense the moment the max changes.
+// Scoped to one block (new blocks seed their own from the previous block's,
+// same as Override) rather than the user, so it never changes how a past
+// block derived.
 export interface WarmupPref {
   id: string;
   exerciseName: string;
   sets: number; // 0..6
+  fixedWeightHalf?: number | null;
   fromWeek: number;
   createdAt: string;
 }

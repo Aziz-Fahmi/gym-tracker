@@ -328,11 +328,23 @@ powerSplitRouter.post(
     const row = await loadBlockOr404(resolveUserId(req), req.params.id);
     if (!row) return res.status(404).json({ error: "Block not found" });
 
-    const { exerciseName, sets, fromWeek } = req.body as { exerciseName?: string; sets?: number; fromWeek?: number };
+    const { exerciseName, sets, fromWeek, fixedWeightHalf } = req.body as {
+      exerciseName?: string;
+      sets?: number;
+      fromWeek?: number;
+      // A lifter's own fixed warm-up weight for an accessory, in "half units"
+      // (see units.ts) — only ever honored for an accessory, never a main
+      // lift (applyWarmupPrefs enforces that at materialization time, so a
+      // malformed request here can't silently freeze a main lift's warm-up).
+      fixedWeightHalf?: number | null;
+    };
     if (!exerciseName || typeof sets !== "number" || typeof fromWeek !== "number") {
       return res.status(400).json({ error: "exerciseName, sets and fromWeek are required" });
     }
     if (sets < 0 || sets > 6) return res.status(400).json({ error: "sets must be between 0 and 6" });
+    if (fixedWeightHalf != null && (typeof fixedWeightHalf !== "number" || !Number.isFinite(fixedWeightHalf) || fixedWeightHalf <= 0)) {
+      return res.status(400).json({ error: "fixedWeightHalf must be a positive number or null" });
+    }
 
     const lockedWeekNumbers = parseLockedWeeks(row);
     if (lockedWeekNumbers.includes(fromWeek)) {
@@ -340,7 +352,14 @@ powerSplitRouter.post(
     }
 
     const prefs = parseWarmupPrefs(row).filter((p) => !(p.exerciseName === exerciseName && p.fromWeek === fromWeek));
-    const pref: WarmupPref = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, exerciseName, sets, fromWeek, createdAt: new Date().toISOString() };
+    const pref: WarmupPref = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      exerciseName,
+      sets,
+      fromWeek,
+      fixedWeightHalf: fixedWeightHalf ?? null,
+      createdAt: new Date().toISOString(),
+    };
     prefs.push(pref);
 
     const updated = await prisma.powerSplitBlock.update({
