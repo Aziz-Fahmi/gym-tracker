@@ -329,7 +329,12 @@ function startTailscale() {
 // for a server whose entire job is to stay reachable. Always attach a
 // no-op-but-present handler.
 function spawnDetached(command, args) {
-  const child = spawn(command, args, { cwd: ROOT, detached: true, stdio: "ignore", shell: true });
+  // shell: true on Windows just joins argv into one command-line string with
+  // no quoting of its own, so any arg containing a space (every path in this
+  // project, since it lives under "Desktop\App Test Cloud") gets split into
+  // multiple tokens by cmd.exe. Quote anything with whitespace ourselves.
+  const quote = (s) => (/\s/.test(s) ? `"${s}"` : s);
+  const child = spawn(quote(command), args.map(quote), { cwd: ROOT, detached: true, stdio: "ignore", shell: true });
   child.on("error", (err) => console.error(`Failed to start "${command} ${args.join(" ")}":`, err.message));
   child.unref();
 }
