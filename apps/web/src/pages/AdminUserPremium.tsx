@@ -29,7 +29,17 @@ export default function AdminUserPremium() {
   return (
     <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <div className="flex items-center gap-3 pt-3">
-        <BackButton variant="plain" to={id ? `/settings/admin/users/${id}` : undefined} />
+        {/* Plain history-back, not a fixed `to` — this page is only ever
+            reached by a real push from AdminUserDetail's "Manage premium
+            features" link, so AdminUserDetail is always the entry right
+            behind it in history. A fixed `to` here used navigate() (a push,
+            not a pop) every time, which — combined with the Powerlifting
+            Hub/Day views popping straight back to this page — turned into an
+            infinite Premium<->Detail ping-pong: each push truncated forward
+            history and planted a fresh Detail entry, so "back" from Detail
+            always landed on this exact Premium page again instead of ever
+            reaching the user list behind it. */}
+        <BackButton variant="plain" />
         <div className="flex-1 flex flex-col min-w-0">
           <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
             Premium
