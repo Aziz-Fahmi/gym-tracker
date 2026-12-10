@@ -15,6 +15,7 @@ import {
   updateAdminUser,
 } from "../api";
 import { BackButton } from "../components/BackButton";
+import { Nav } from "../components/Nav";
 import { calculateAge } from "../lib/age";
 import { formatDateEU } from "../lib/dateFormat";
 import { useT } from "../i18n/I18nContext";
@@ -211,7 +212,8 @@ export default function AdminUserDetail() {
   }
 
   return (
-    <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+      <Nav />
       <div className="flex items-center gap-3 pt-3">
         <BackButton variant="plain" />
         <div className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>

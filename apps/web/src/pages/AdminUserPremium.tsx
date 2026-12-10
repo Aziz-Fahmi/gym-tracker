@@ -4,6 +4,7 @@ import { AdminUserDetailDto, getAdminUser } from "../api";
 import { AdminPowerSplitSection } from "../components/AdminPowerSplitSection";
 import { AdminSplitsSection } from "../components/AdminSplitsSection";
 import { BackButton } from "../components/BackButton";
+import { Nav } from "../components/Nav";
 
 // The dedicated home for everything about a premium account's actual plan —
 // split off from AdminUserDetail.tsx (which stays "basic controls": edit
@@ -27,7 +28,8 @@ export default function AdminUserPremium() {
   const showPowerlifting = user?.premiumTrack === "powerlifting" || user?.premiumTrack === "both";
 
   return (
-    <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+      <Nav />
       <div className="flex items-center gap-3 pt-3">
         {/* Plain history-back, not a fixed `to` — this page is only ever
             reached by a real push from AdminUserDetail's "Manage premium

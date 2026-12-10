@@ -4,6 +4,7 @@ import { Barbell, CaretRight, Crown, Eye, Globe, Lock, Star } from "@phosphor-ic
 import { AdminUserDto, getAdminUsers, getUser, impersonateUser, setUserAdmin, UserDto } from "../api";
 import { BackButton } from "../components/BackButton";
 import { DropdownMenu } from "../components/DropdownMenu";
+import { Nav } from "../components/Nav";
 import { formatDateEU } from "../lib/dateFormat";
 import { useConfirm } from "../components/ConfirmDialog";
 import { TranslationKey, useT } from "../i18n/I18nContext";
@@ -71,7 +72,8 @@ export default function AdminUsers() {
   }
 
   return (
-    <div className="min-h-screen px-4 pb-10 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className="min-h-screen px-4 pb-28 max-w-lg mx-auto flex flex-col gap-4" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+      <Nav />
       <div className="flex items-center gap-3 pt-3">
         <BackButton variant="plain" />
         <div className="text-2xl font-semibold" style={{ fontFamily: "var(--font-display)" }}>

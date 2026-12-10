@@ -39,7 +39,16 @@ export default function BodybuildingWeeksPage() {
     >
       <Nav />
       <div className="flex items-center gap-2 pt-3">
-        <BackButton variant="plain" to={forUserId ? `/settings/admin/users/${forUserId}` : "/workout"} />
+        {/* Plain history-back, not a fixed `to` — this page is always
+            reached by a real push (self-service from BodybuildingHub, coach
+            mode from AdminSplitsSection's "View progress"), so whatever's
+            actually behind it in history is always right. A fixed `to` here
+            used to push a fresh entry every time instead of popping, which
+            — same bug as PowerSplitHub's coach-mode entry point — turned
+            into an infinite ping-pong between this page and whatever the
+            fixed destination was. See AdminUserPremium.tsx's back button for
+            the fuller writeup of the failure mode. */}
+        <BackButton variant="plain" />
         <div className="flex-1 flex flex-col min-w-0">
           <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--color-accent)" }}>
             Bodybuilding
