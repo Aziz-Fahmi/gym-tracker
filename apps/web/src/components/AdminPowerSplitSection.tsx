@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CaretRight, Lightning, Plus, Power, Trash } from "@phosphor-icons/react";
+import { CalendarCheck, CaretDown, CaretRight, CaretUp, CheckCircle, Lightning, Lock, Moon, Plus, Power, Trash } from "@phosphor-icons/react";
 import { halfToKg } from "@gym-tracker/shared";
 import {
   AdminPowerSplitBlockDto,
@@ -9,7 +9,12 @@ import {
   deactivatePowerSplitBlock,
   deletePowerSplitBlock,
   getAdminUserPowerSplitBlock,
+  getAdminUserSessions,
   getPowerSplitBlock,
+  PsBlock,
+  PsDayId,
+  PsWeek,
+  SessionDto,
   undoPowerSplit,
 } from "../api";
 import { DropdownMenu } from "./DropdownMenu";
@@ -28,6 +33,9 @@ export function AdminPowerSplitSection({ user }: { user: AdminUserDetailDto }) {
   const [block, setBlock] = useState<AdminPowerSplitBlockDto | null | undefined>(undefined);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [fullBlock, setFullBlock] = useState<PsBlock | null>(null);
+  const [sessions, setSessions] = useState<SessionDto[]>([]);
 
   function loadBlock() {
     getAdminUserPowerSplitBlock(user.id)
@@ -39,6 +47,58 @@ export function AdminPowerSplitSection({ user }: { user: AdminUserDetailDto }) {
     loadBlock();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.id]);
+
+  // Read-only "which week/day is this person actually on, and how many days
+  // are left this week" view, for a coach checking in without opening the
+  // Hub (which only shows this for the admin's OWN account — see
+  // PowerSplitHub.tsx's forUserId-aware summary). Fetched once the block is
+  // known, not gated behind weeklyOpen, so the "Day X of 4" glance line can
+  // show even before the full breakdown is expanded.
+  useEffect(() => {
+    if (!block) {
+      setFullBlock(null);
+      setSessions([]);
+      return;
+    }
+    getPowerSplitBlock(block.id, user.id)
+      .then(setFullBlock)
+      .catch(() => setFullBlock(null));
+    getAdminUserSessions(user.id)
+      .then(setSessions)
+      .catch(() => setSessions([]));
+  }, [block?.id, user.id]);
+
+  // Same name-matching + "first week with an undone day" scan as
+  // PowerSplitHub.tsx/PowerSplitWeeks.tsx use for the lifter's own account —
+  // kept local here rather than shared, since each of the three call sites
+  // already duplicated it independently before this one existed.
+  const weeklyProgress = useMemo(() => {
+    if (!fullBlock) return null;
+    const doneByWeek: Record<number, number[]> = {};
+    let currentWeekNumber = fullBlock.weeks[0]?.weekNumber ?? 1;
+    let currentDone: number[] = [];
+    for (const w of fullBlock.weeks) {
+      const done: number[] = [];
+      for (const d of [1, 2, 3, 4] as PsDayId[]) {
+        const name = `Day ${d} — Block ${fullBlock.blockNumber}, Week ${w.weekNumber}`;
+        if (sessions.some((s) => s.status === "completed" && s.name === name)) done.push(d);
+      }
+      doneByWeek[w.weekNumber] = done;
+      currentWeekNumber = w.weekNumber;
+      currentDone = done;
+      if (done.length < 4) break;
+    }
+    const currentWeekIdx = fullBlock.weeks.findIndex((w) => w.weekNumber === currentWeekNumber);
+    const currentDay = [1, 2, 3, 4].find((d) => !currentDone.includes(d)) ?? 1;
+    return {
+      weeks: fullBlock.weeks,
+      doneByWeek,
+      currentWeekPos: currentWeekIdx + 1,
+      totalWeeks: fullBlock.weeks.length,
+      currentDay,
+      daysLeftThisWeek: 4 - currentDone.length,
+    };
+  }, [fullBlock, sessions]);
 
   async function handleDeactivate(b: AdminPowerSplitBlockDto) {
     try {
@@ -160,6 +220,36 @@ export function AdminPowerSplitSection({ user }: { user: AdminUserDetailDto }) {
         </p>
       )}
 
+      {block && weeklyProgress && (
+        <div className="rounded-2xl overflow-hidden" style={{ background: "var(--color-neutral-900)" }}>
+          <button onClick={() => setWeeklyOpen((v) => !v)} className="w-full flex items-center gap-3 p-3 text-left">
+            <span
+              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+              style={{ background: "color-mix(in oklab, var(--neon) 20%, transparent)", color: "var(--neon)" }}
+            >
+              <CalendarCheck size={15} weight="bold" />
+            </span>
+            <span className="flex-1 flex flex-col gap-0.5 min-w-0">
+              <span className="text-xs font-semibold">
+                Week {weeklyProgress.currentWeekPos} of {weeklyProgress.totalWeeks} · Day {weeklyProgress.currentDay} of 4
+              </span>
+              <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+                {weeklyProgress.daysLeftThisWeek === 0 ? "This week's days are done" : `${weeklyProgress.daysLeftThisWeek} day${weeklyProgress.daysLeftThisWeek === 1 ? "" : "s"} left this week`}
+              </span>
+            </span>
+            {weeklyOpen ? <CaretUp size={14} color="var(--color-neutral-500)" /> : <CaretDown size={14} color="var(--color-neutral-500)" />}
+          </button>
+
+          {weeklyOpen && (
+            <div className="flex flex-col gap-1.5 px-3 pb-3">
+              {weeklyProgress.weeks.map((w) => (
+                <AdminWeekRow key={w.weekNumber} week={w} done={weeklyProgress.doneByWeek[w.weekNumber]?.length ?? 0} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {toast && (
         <Toast
           message={toast.message}
@@ -167,6 +257,30 @@ export function AdminPowerSplitSection({ user }: { user: AdminUserDetailDto }) {
           action={toast.undo ? { label: "Undo", onClick: () => void toast.undo!() } : undefined}
         />
       )}
+    </div>
+  );
+}
+
+// Read-only mirror of PowerSplitWeeks.tsx's WeekRow — no onClick, since a
+// coach only checks in here, they don't log or edit from the admin side
+// (that always happens from the lifter's own account).
+function AdminWeekRow({ week, done }: { week: PsWeek; done: number }) {
+  const complete = done === 4;
+  const isDeload = week.type === "deload";
+  const tint = isDeload ? "#5b9bf7" : "var(--neon)";
+  return (
+    <div className="flex items-center gap-2.5 p-2.5 rounded-xl" style={{ background: "var(--color-neutral-850, var(--color-bg))" }}>
+      <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: `color-mix(in oklab, ${tint} 20%, transparent)`, color: tint }}>
+        {isDeload ? <Moon size={13} weight="fill" /> : <CalendarCheck size={13} weight="bold" />}
+      </span>
+      <span className="flex-1 flex items-center gap-1.5 text-xs font-semibold">
+        {isDeload ? "Deload week" : `Week ${week.weekNumber}`}
+        {week.locked && <Lock size={10} weight="bold" color="var(--color-neutral-500)" />}
+      </span>
+      <span className="text-[11px]" style={{ color: "var(--color-neutral-500)" }}>
+        {complete ? "All 4 days done" : `${done}/4 days`}
+      </span>
+      {complete && <CheckCircle size={14} weight="fill" color="var(--neon)" />}
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { Nav } from "../components/Nav";
 import { SegmentBar } from "../components/SegmentBar";
 import type { Exercise, Maxes as EngineMaxes, PlateSettings as EnginePlateSettings } from "@gym-tracker/shared";
 import { EXERCISE_NAMES, generateBlock, halfToKg, kgToHalf } from "@gym-tracker/shared";
-import { createPowerSplitBlock, getAdminUser, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, listSessions, PsBlock, PsBlockSummary, PsExerciseBlock, PsExerciseOrderPref, PsHistoryEntry, PsLiftId, PsOverride, PsWarmupPref, updateUser } from "../api";
+import { createPowerSplitBlock, getAdminUser, getAdminUserSessions, getExercises, getPowerSplitBlock, getPowerSplitHistory, getRepMaxes, getUser, listPowerSplitBlocks, listSessions, PsBlock, PsBlockSummary, PsExerciseBlock, PsExerciseOrderPref, PsHistoryEntry, PsLiftId, PsOverride, PsWarmupPref, updateUser } from "../api";
 import { DAY_FOCUS, roleForExercise } from "../lib/powerSplitDisplay";
 import { usePremiumStatus } from "../lib/premium";
 import { safeSetItem } from "../lib/safeStorage";
@@ -159,7 +159,7 @@ export default function PowerSplitHub() {
       return;
     }
     const block = openBlockDetail;
-    listSessions()
+    (forUserId ? getAdminUserSessions(forUserId) : listSessions())
       .then((sessions) => {
         let weekNumber = block.weeks[0].weekNumber;
         let done = new Set<number>();
@@ -178,7 +178,7 @@ export default function PowerSplitHub() {
         setCurrentDay([1, 2, 3, 4].find((d) => !done.has(d)) ?? 1);
       })
       .catch(() => {});
-  }, [openBlockDetail]);
+  }, [openBlockDetail, forUserId]);
 
   // Mirrors Bodybuilding's model: a self-service lifter can only self-create
   // once premium-gated onto this track; an admin (their own account, or
