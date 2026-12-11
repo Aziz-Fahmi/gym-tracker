@@ -1048,8 +1048,6 @@ export default function CreateRoutine() {
   // tabs sit on one line or wrap onto a second, since it reads real
   // positions off the DOM instead of assuming a fixed row height/direction.
   function handleDayDragPointerDown(dayIndex: number, e: React.PointerEvent) {
-    e.stopPropagation();
-    e.preventDefault();
     if (dayDragStateRef.current) return;
     const pointerId = e.pointerId;
     const order = days.map((_, i) => i);
@@ -1061,25 +1059,37 @@ export default function CreateRoutine() {
     const posOrder = order.map((_, i) => i); // indices into `order`, in current visual order
     let currentSlot = index;
 
-    dayDragStateRef.current = { dayIndex };
-    setDraggingDayIndex(dayIndex);
     const startX = e.clientX;
     const startY = e.clientY;
     let latestX = e.clientX;
     let latestY = e.clientY;
     let rafId: number | null = null;
+    let prevOverflow = "";
+    // This fires from a pointerdown on the WHOLE tab (not a dedicated grip —
+    // see the render below for why), which also carries the tap-to-select
+    // button. A plain tap must still reach that button's onClick normally,
+    // so nothing here commits to "this is a drag" — no preventDefault, no
+    // drag state, no visual change — until real movement proves it isn't a
+    // tap. Same ~8px deadzone the exercise/set drags use, just checked in
+    // 2D instead of one axis.
+    const DRAG_ARM_PX = 8;
+    let armed = false;
 
-    el.style.transition = "none";
-    el.style.zIndex = "10";
-    el.style.position = "relative";
-    el.style.boxShadow = "var(--shadow-md)";
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    function arm() {
+      armed = true;
+      dayDragStateRef.current = { dayIndex };
+      setDraggingDayIndex(dayIndex);
+      el.style.transition = "none";
+      el.style.zIndex = "10";
+      el.style.position = "relative";
+      el.style.boxShadow = "var(--shadow-md)";
+      prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
 
     function processFrame() {
       rafId = null;
-      if (!dayDragStateRef.current) return;
+      if (!armed) return;
       el.style.transform = `translate(${latestX - startX}px, ${latestY - startY}px) scale(1.04)`;
 
       let closestSlot = currentSlot;
@@ -1106,15 +1116,24 @@ export default function CreateRoutine() {
     }
 
     function onMove(ev: PointerEvent) {
-      if (ev.pointerId !== pointerId || !dayDragStateRef.current) return;
-      ev.preventDefault();
+      if (ev.pointerId !== pointerId) return;
       latestX = ev.clientX;
       latestY = ev.clientY;
+      if (!armed) {
+        if (Math.hypot(latestX - startX, latestY - startY) < DRAG_ARM_PX) return;
+        arm();
+      }
+      ev.preventDefault();
       if (rafId == null) rafId = requestAnimationFrame(processFrame);
     }
 
     function onUp(ev: PointerEvent) {
       if (ev.pointerId !== pointerId) return;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (!armed) return; // a plain tap — let the button's own click fire normally
+      ev.preventDefault();
       dayDragStateRef.current = null;
       if (rafId != null) {
         cancelAnimationFrame(rafId);
@@ -1127,9 +1146,6 @@ export default function CreateRoutine() {
       el.style.boxShadow = "";
       el.style.position = "";
       el.style.zIndex = "";
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
 
       const finalOrder = posOrder.map((i) => order[i]);
       setDayDragOrder(null);
@@ -1517,6 +1533,14 @@ export default function CreateRoutine() {
                 if (el) dayTabRefs.current.set(i, el);
                 else dayTabRefs.current.delete(i);
               }}
+              // Dragging starts from a pointerdown ANYWHERE on this tab (see
+              // onPointerDown below), not a dedicated grip — a grip sized to
+              // match its own icon (originally 16x20px, then widened to
+              // 32x32px) was still unreliable to land a touch on in real
+              // testing. A tap-vs-drag deadzone (handleDayDragPointerDown's
+              // `armed` check) is what keeps a plain tap on the label button
+              // working normally instead of every tap starting a "drag".
+              onPointerDown={(e) => days.length > 1 && handleDayDragPointerDown(i, e)}
               className={`flex items-center ${days.length > 1 ? "pl-1.5 pr-3.5" : "px-3.5"} py-1.5 rounded-full text-sm font-semibold`}
               style={{
                 background: isActive ? "var(--neon)" : "var(--color-surface)",
@@ -1525,21 +1549,14 @@ export default function CreateRoutine() {
                 zIndex: isDraggingDay ? 10 : undefined,
                 boxShadow: isDraggingDay ? "var(--shadow-md)" : undefined,
                 transition: isDraggingDay ? "none" : "transform 0.15s ease",
+                touchAction: days.length > 1 ? "none" : undefined,
               }}
             >
               {days.length > 1 && (
                 <span
-                  onPointerDown={(e) => handleDayDragPointerDown(i, e)}
-                  aria-label="Drag to reorder day"
-                  // A pill-sized tab leaves little room for a grip without
-                  // crowding the label — but shrinking the hit area to match
-                  // the icon's own visual size (originally 16x20px here, vs
-                  // the exercise row's 24x56px grip) made it too small to
-                  // reliably land a touch on, which read as "dragging does
-                  // nothing" even though the handler itself was fine. The
-                  // icon stays small; the tappable box around it doesn't.
-                  className="shrink-0 -ml-1.5 -mr-0.5 flex items-center justify-center w-8 h-8"
-                  style={{ color: isActive ? "rgba(10,10,10,.5)" : "var(--color-neutral-600)", touchAction: "none" }}
+                  aria-hidden
+                  className="shrink-0 -ml-0.5 mr-0.5 flex items-center justify-center w-4 h-5"
+                  style={{ color: isActive ? "rgba(10,10,10,.5)" : "var(--color-neutral-600)" }}
                 >
                   <DotsSixVertical size={13} weight="bold" />
                 </span>
