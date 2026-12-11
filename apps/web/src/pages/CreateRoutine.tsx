@@ -36,6 +36,7 @@ import { ClearButton } from "../components/ClearButton";
 import { toDisplayWeight, toStoredWeight, useUserUnits, WeightUnit } from "../lib/units";
 import { estimateRPE, formatSeconds, sortWarmupFirst } from "../lib/sets";
 import { NumberWheelPicker } from "../components/NumberWheelPicker";
+import { RestDurationPicker } from "../components/RestDurationPicker";
 import { isAtCharLimit, NAME_MAX_LENGTH, NOTES_MAX_LENGTH, useCharLimitWarning } from "../lib/inputLimits";
 import { InlineFieldWarning } from "../components/Toast";
 
@@ -2066,18 +2067,16 @@ export default function CreateRoutine() {
           const exercise = days[editingRestFor.dayIndex]?.exercises[editingRestFor.exIndex]?.exercise;
           if (!exercise) return null;
           return (
-            <NumberWheelPicker
+            // Same mm:ss roulette the live workout's rest timer and Workout
+            // Settings already use — this was the one place in the app still
+            // showing a raw seconds count ("95 sec") instead of "1:35" once
+            // past a minute.
+            <RestDurationPicker
               title={`Rest time — ${exercise.name}`}
-              unitLabel="sec"
-              min={0}
-              max={600}
-              step={5}
-              major={60}
               // Was hardcoded to 90 regardless of what's already set — opening
               // the picker to edit an existing rest time silently reset it
               // back to 90 unless you remembered to re-enter the real value.
-              initialValue={restDefaults[exercise.id] ?? 90}
-              thresholdId="rest-time"
+              initialSeconds={restDefaults[exercise.id] ?? 90}
               onDone={(v) => handleSaveRest(exercise.id, v)}
               onCancel={() => setEditingRestFor(null)}
             />
@@ -2085,15 +2084,9 @@ export default function CreateRoutine() {
         })()}
 
       {editingRestForAllInDay && (
-        <NumberWheelPicker
+        <RestDurationPicker
           title={`Rest time — all of ${activeDay.label || "this day"}`}
-          unitLabel="sec"
-          min={0}
-          max={600}
-          step={5}
-          major={60}
-          initialValue={90}
-          thresholdId="rest-time"
+          initialSeconds={90}
           onDone={handleSaveRestForAllInDay}
           onCancel={() => setEditingRestForAllInDay(false)}
         />
