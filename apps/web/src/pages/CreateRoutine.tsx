@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Minus, Plus, ArrowsClockwise, CalendarBlank, Clock, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info, X } from "@phosphor-icons/react";
+import { Minus, Plus, ArrowsClockwise, CalendarBlank, MagnifyingGlass, Trash, DotsSixVertical, CaretDown, Info, X } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import {
   ActivityDto,
@@ -538,6 +538,7 @@ export default function CreateRoutine() {
   const [replacingExercise, setReplacingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
   const [movingExercise, setMovingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
   const [editingRestFor, setEditingRestFor] = useState<{ dayIndex: number; exIndex: number } | null>(null);
+  const [editingRestForAllInDay, setEditingRestForAllInDay] = useState(false);
   // { [exerciseId]: seconds } — fetched once so the current rest time can
   // show directly on each exercise row instead of only being readable by
   // opening "Set rest time" from its menu. forUserId-aware like everything
@@ -1092,9 +1093,23 @@ export default function CreateRoutine() {
       armed = true;
       dayDragStateRef.current = { dayIndex };
       setDraggingDayIndex(dayIndex);
+      // `position: relative` (what the exercise/set drags above use) keeps
+      // the element IN normal flex flow — so the moment a reorder swap
+      // commits mid-drag, its own flow slot jumps to the new position,
+      // while the translate offset is still measured from the original
+      // pointerdown point. The two didn't agree, so the tab visibly
+      // snapped every time a swap landed. Pulling it fully out of flow
+      // with `fixed`, pinned to its CURRENT on-screen rect, means its base
+      // position never moves on its own — only the translate (driven
+      // purely by raw pointer delta) does, so it tracks the finger with no
+      // jump while the other tabs instantly close the gap around it.
+      const r = el.getBoundingClientRect();
       el.style.transition = "none";
       el.style.zIndex = "10";
-      el.style.position = "relative";
+      el.style.position = "fixed";
+      el.style.left = `${r.left}px`;
+      el.style.top = `${r.top}px`;
+      el.style.width = `${r.width}px`;
       el.style.boxShadow = "var(--shadow-md)";
       prevOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
@@ -1159,6 +1174,9 @@ export default function CreateRoutine() {
       el.style.boxShadow = "";
       el.style.position = "";
       el.style.zIndex = "";
+      el.style.left = "";
+      el.style.top = "";
+      el.style.width = "";
 
       const finalOrder = posOrder.map((i) => order[i]);
       setDayDragOrder(null);
@@ -1321,6 +1339,27 @@ export default function CreateRoutine() {
       setError((e as Error).message);
     } finally {
       setEditingRestFor(null);
+    }
+  }
+
+  // Bulk counterpart, same "to all" idea as addWarmupToAllInDay — one pick
+  // instead of opening "Set rest time" per exercise. Scoped to the active
+  // day's exercises only (like warmup), not every day in the split (unlike
+  // the activity bulk-add, which is genuinely a cross-day habit — a rest
+  // time is specific to what's actually being done that day).
+  async function handleSaveRestForAllInDay(seconds: number) {
+    const exerciseIds = Array.from(new Set(activeDay.exercises.map((ex) => ex.exercise.id)));
+    try {
+      await Promise.all(exerciseIds.map((id) => (forUserId ? setAdminUserExerciseRestDefault(forUserId, id, seconds) : setExerciseRestDefault(id, seconds))));
+      setRestDefaults((prev) => {
+        const next = { ...prev };
+        for (const id of exerciseIds) next[id] = seconds;
+        return next;
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setEditingRestForAllInDay(false);
     }
   }
 
@@ -1559,7 +1598,18 @@ export default function CreateRoutine() {
               style={{
                 background: isActive ? "var(--neon)" : "var(--color-surface)",
                 color: isActive ? "#0a0a0a" : "var(--color-text)",
-                position: isDraggingDay ? "relative" : undefined,
+                // Must say "fixed" here, matching what handleDayDragPointerDown's
+                // arm() sets imperatively — every setDayDragOrder update
+                // during the drag re-renders this, and React re-applies
+                // whatever this style OBJECT says for any property it
+                // declares (unlike `transform`/`left`/`top`/`width` below,
+                // which are only ever set imperatively and never appear
+                // here, so React leaves them alone). Saying "relative" here
+                // while the drag handler set "fixed" meant every mid-drag
+                // re-render silently reverted it back to "relative",
+                // reintroducing the flow-jump this fixed-position approach
+                // exists to avoid.
+                position: isDraggingDay ? "fixed" : undefined,
                 zIndex: isDraggingDay ? 10 : undefined,
                 boxShadow: isDraggingDay ? "var(--shadow-md)" : undefined,
                 transition: isDraggingDay ? "none" : "transform 0.15s ease",
@@ -1619,6 +1669,18 @@ export default function CreateRoutine() {
             style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
           >
             + Add activity to all days
+          </button>
+        )}
+
+        {/* Same "to all" idea as the warmup button above, for rest time —
+            one pick instead of opening "Set rest time" per exercise. */}
+        {activeDay && activeDay.exercises.length > 1 && (
+          <button
+            onClick={() => setEditingRestForAllInDay(true)}
+            className="self-start text-xs font-semibold px-3.5 py-1.5 rounded-full"
+            style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+          >
+            + Set rest time for all (this day)
           </button>
         )}
       </div>
@@ -1688,8 +1750,15 @@ export default function CreateRoutine() {
                         <DotsSixVertical size={16} weight="bold" />
                       </span>
                     )}
-                    <button
+                    {/* A plain div, not a button — it still toggles collapse
+                        on click same as before, but the rest-time chip
+                        below needs to be its OWN tappable button (click to
+                        edit, instead of only through the ⋯ menu), and a
+                        button can't nest inside another button. */}
+                    <div
                       onClick={() => toggleExCollapsed(activeDayIndex, exIndex)}
+                      role="button"
+                      tabIndex={0}
                       className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                     >
                       <span className="w-14 h-14 rounded-lg shrink-0 overflow-hidden" style={{ background: "var(--color-surface)" }}>
@@ -1697,24 +1766,30 @@ export default function CreateRoutine() {
                       </span>
                       <span className="flex flex-col min-w-0">
                         <span className="text-sm font-medium truncate">{ex.exercise.name}</span>
-                        {/* Rest time shown right here, not just reachable
-                            through "Set rest time" in the ⋯ menu — a coach
-                            building someone's split wants to see it at a
-                            glance, not open a menu per exercise to check. */}
-                        {(isCollapsed || restDefaults[ex.exercise.id] != null) && (
-                          <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                            {isCollapsed && `${ex.sets.length} set${ex.sets.length === 1 ? "" : "s"}`}
-                            {isCollapsed && restDefaults[ex.exercise.id] != null && " · "}
-                            {restDefaults[ex.exercise.id] != null && `Rest ${restDefaults[ex.exercise.id]}s`}
-                          </span>
-                        )}
+                        <span className="flex items-center gap-1 text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                          {isCollapsed && (
+                            <span>
+                              {ex.sets.length} set{ex.sets.length === 1 ? "" : "s"} ·{" "}
+                            </span>
+                          )}
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingRestFor({ dayIndex: activeDayIndex, exIndex });
+                            }}
+                            className="underline-offset-2"
+                            style={{ textDecoration: "underline", textDecorationColor: "var(--color-neutral-700)" }}
+                          >
+                            {restDefaults[ex.exercise.id] != null ? `Rest ${restDefaults[ex.exercise.id]}s` : "Set rest time"}
+                          </button>
+                        </span>
                       </span>
                       <CaretDown
                         size={13}
                         className="shrink-0"
                         style={{ color: "var(--color-neutral-600)", transform: isCollapsed ? "rotate(-90deg)" : undefined, transition: "transform .2s" }}
                       />
-                    </button>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <DropdownMenu
@@ -1752,11 +1827,6 @@ export default function CreateRoutine() {
                               },
                             ]
                           : []),
-                        {
-                          label: "Set rest time",
-                          icon: <Clock size={16} />,
-                          onSelect: () => setEditingRestFor({ dayIndex: activeDayIndex, exIndex }),
-                        },
                         {
                           label: "Remove exercise",
                           icon: <Trash size={16} />,
@@ -2003,13 +2073,31 @@ export default function CreateRoutine() {
               max={600}
               step={5}
               major={60}
-              initialValue={90}
+              // Was hardcoded to 90 regardless of what's already set — opening
+              // the picker to edit an existing rest time silently reset it
+              // back to 90 unless you remembered to re-enter the real value.
+              initialValue={restDefaults[exercise.id] ?? 90}
               thresholdId="rest-time"
               onDone={(v) => handleSaveRest(exercise.id, v)}
               onCancel={() => setEditingRestFor(null)}
             />
           );
         })()}
+
+      {editingRestForAllInDay && (
+        <NumberWheelPicker
+          title={`Rest time — all of ${activeDay.label || "this day"}`}
+          unitLabel="sec"
+          min={0}
+          max={600}
+          step={5}
+          major={60}
+          initialValue={90}
+          thresholdId="rest-time"
+          onDone={handleSaveRestForAllInDay}
+          onCancel={() => setEditingRestForAllInDay(false)}
+        />
+      )}
 
       {editingActivityTimeFor &&
         (() => {
