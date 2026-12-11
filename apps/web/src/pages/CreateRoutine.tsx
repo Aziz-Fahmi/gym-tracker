@@ -1531,7 +1531,14 @@ export default function CreateRoutine() {
                 <span
                   onPointerDown={(e) => handleDayDragPointerDown(i, e)}
                   aria-label="Drag to reorder day"
-                  className="shrink-0 -ml-0.5 mr-0.5 flex items-center justify-center w-4 h-5"
+                  // A pill-sized tab leaves little room for a grip without
+                  // crowding the label — but shrinking the hit area to match
+                  // the icon's own visual size (originally 16x20px here, vs
+                  // the exercise row's 24x56px grip) made it too small to
+                  // reliably land a touch on, which read as "dragging does
+                  // nothing" even though the handler itself was fine. The
+                  // icon stays small; the tappable box around it doesn't.
+                  className="shrink-0 -ml-1.5 -mr-0.5 flex items-center justify-center w-8 h-8"
                   style={{ color: isActive ? "rgba(10,10,10,.5)" : "var(--color-neutral-600)", touchAction: "none" }}
                 >
                   <DotsSixVertical size={13} weight="bold" />
