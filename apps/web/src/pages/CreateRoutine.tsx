@@ -542,6 +542,7 @@ export default function CreateRoutine() {
   // once across the routine.
   const [notesWarningKey, setNotesWarningKey] = useState<string | null>(null);
   const [addingActivity, setAddingActivity] = useState(false);
+  const [addingActivityForAllDays, setAddingActivityForAllDays] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -561,6 +562,17 @@ export default function CreateRoutine() {
   const [exDragOrder, setExDragOrder] = useState<number[] | null>(null);
   const exDragStateRef = useRef<{ exIndex: number } | null>(null);
   const exRowRefs = useRef(new Map<number, HTMLElement>());
+
+  // Same drag-to-reorder idea, applied to the day tabs themselves. Unlike
+  // the exercise/set lists above (a single vertical stack, so "target slot"
+  // is just delta-Y / row height), the day tabs are a wrapping flex row —
+  // a long split wraps onto a second line, where axis math breaks down. See
+  // handleDayDragPointerDown for the "closest tab center" approach used
+  // instead.
+  const [draggingDayIndex, setDraggingDayIndex] = useState<number | null>(null);
+  const [dayDragOrder, setDayDragOrder] = useState<number[] | null>(null);
+  const dayDragStateRef = useRef<{ dayIndex: number } | null>(null);
+  const dayTabRefs = useRef(new Map<number, HTMLElement>());
 
   // Same drag-to-reorder pattern, one level down: sets within a single
   // exercise. Scoped per-exercise (keyed by exIndex) rather than one shared
@@ -781,6 +793,18 @@ export default function CreateRoutine() {
       })
     );
     setAddingActivity(false);
+  }
+
+  // Bulk counterpart to addActivityToDay — same "to all" idea as
+  // addWarmupToAllInDay below, just across days instead of across an
+  // existing day's exercises. Skips any day that already has this activity
+  // rather than erroring, same dedup rule addActivityToDay already applies
+  // per day.
+  function addActivityToAllDays(activity: ActivityDto, targetDurationSec: number | null) {
+    setDays((prev) =>
+      prev.map((d) => (d.activities.some((a) => a.activity.id === activity.id) ? d : { ...d, activities: [...d.activities, { activity, targetDurationSec }] }))
+    );
+    setAddingActivityForAllDays(false);
   }
 
   function updateActivityTargetTime(dayIndex: number, activityIndex: number, targetDurationSec: number | null) {
@@ -1010,6 +1034,110 @@ export default function CreateRoutine() {
       setDays((prev) =>
         prev.map((d, i) => (i === activeDayIndex ? { ...d, exercises: finalOrder.map((idx) => d.exercises[idx]) } : d))
       );
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  // Reorders the day tabs. Pointer moves in 2D here (translate by raw dx/dy,
+  // no axis-locked slot math like the exercise/set drags above) — on every
+  // frame, finds whichever OTHER tab's rendered center the pointer is
+  // currently closest to and swaps there. That works the same whether the
+  // tabs sit on one line or wrap onto a second, since it reads real
+  // positions off the DOM instead of assuming a fixed row height/direction.
+  function handleDayDragPointerDown(dayIndex: number, e: React.PointerEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    if (dayDragStateRef.current) return;
+    const pointerId = e.pointerId;
+    const order = days.map((_, i) => i);
+    const index = order.indexOf(dayIndex);
+    const elOrNull = dayTabRefs.current.get(dayIndex);
+    if (!elOrNull || index < 0) return;
+    const el: HTMLElement = elOrNull;
+
+    const posOrder = order.map((_, i) => i); // indices into `order`, in current visual order
+    let currentSlot = index;
+
+    dayDragStateRef.current = { dayIndex };
+    setDraggingDayIndex(dayIndex);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let latestX = e.clientX;
+    let latestY = e.clientY;
+    let rafId: number | null = null;
+
+    el.style.transition = "none";
+    el.style.zIndex = "10";
+    el.style.position = "relative";
+    el.style.boxShadow = "var(--shadow-md)";
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function processFrame() {
+      rafId = null;
+      if (!dayDragStateRef.current) return;
+      el.style.transform = `translate(${latestX - startX}px, ${latestY - startY}px) scale(1.04)`;
+
+      let closestSlot = currentSlot;
+      let closestDist = Infinity;
+      for (let slot = 0; slot < order.length; slot++) {
+        const originalIdx = posOrder[slot];
+        if (originalIdx === dayIndex) continue;
+        const otherEl = dayTabRefs.current.get(originalIdx);
+        if (!otherEl) continue;
+        const r = otherEl.getBoundingClientRect();
+        const dist = Math.hypot(latestX - (r.left + r.width / 2), latestY - (r.top + r.height / 2));
+        if (dist < closestDist) {
+          closestDist = dist;
+          closestSlot = slot;
+        }
+      }
+      if (closestSlot !== currentSlot) {
+        const originalIdx = posOrder[currentSlot];
+        posOrder.splice(currentSlot, 1);
+        posOrder.splice(closestSlot, 0, originalIdx);
+        currentSlot = closestSlot;
+        setDayDragOrder(posOrder.map((i) => order[i]));
+      }
+    }
+
+    function onMove(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId || !dayDragStateRef.current) return;
+      ev.preventDefault();
+      latestX = ev.clientX;
+      latestY = ev.clientY;
+      if (rafId == null) rafId = requestAnimationFrame(processFrame);
+    }
+
+    function onUp(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId) return;
+      dayDragStateRef.current = null;
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      setDraggingDayIndex(null);
+      document.body.style.overflow = prevOverflow;
+      el.style.transition = "none";
+      el.style.transform = "";
+      el.style.boxShadow = "";
+      el.style.position = "";
+      el.style.zIndex = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+
+      const finalOrder = posOrder.map((i) => order[i]);
+      setDayDragOrder(null);
+      setDays((prev) => finalOrder.map((idx) => prev[idx]));
+      // activeDayIndex tracks a POSITION, not a stable day id (days have
+      // none) — follow the same day through the reorder instead of leaving
+      // the user looking at whatever now sits at their old index.
+      setActiveDayIndex((prevActive) => finalOrder.indexOf(prevActive));
     }
 
     window.addEventListener("pointermove", onMove, { passive: false });
@@ -1378,41 +1506,86 @@ export default function CreateRoutine() {
       )}
 
       <div className="flex gap-1.5 flex-wrap">
-        {days.map((d, i) => (
-          <button
-            key={i}
-            onClick={() => setActiveDayIndex(i)}
-            className="px-3.5 py-1.5 rounded-full text-sm font-semibold"
-            style={{ background: i === activeDayIndex ? "var(--neon)" : "var(--color-surface)", color: i === activeDayIndex ? "#0a0a0a" : "var(--color-text)" }}
-          >
-            {d.label}
-          </button>
-        ))}
+        {(dayDragOrder ?? days.map((_, i) => i)).map((i) => {
+          const d = days[i];
+          const isActive = i === activeDayIndex;
+          const isDraggingDay = i === draggingDayIndex;
+          return (
+            <div
+              key={i}
+              ref={(el) => {
+                if (el) dayTabRefs.current.set(i, el);
+                else dayTabRefs.current.delete(i);
+              }}
+              className={`flex items-center ${days.length > 1 ? "pl-1.5 pr-3.5" : "px-3.5"} py-1.5 rounded-full text-sm font-semibold`}
+              style={{
+                background: isActive ? "var(--neon)" : "var(--color-surface)",
+                color: isActive ? "#0a0a0a" : "var(--color-text)",
+                position: isDraggingDay ? "relative" : undefined,
+                zIndex: isDraggingDay ? 10 : undefined,
+                boxShadow: isDraggingDay ? "var(--shadow-md)" : undefined,
+                transition: isDraggingDay ? "none" : "transform 0.15s ease",
+              }}
+            >
+              {days.length > 1 && (
+                <span
+                  onPointerDown={(e) => handleDayDragPointerDown(i, e)}
+                  aria-label="Drag to reorder day"
+                  className="shrink-0 -ml-0.5 mr-0.5 flex items-center justify-center w-4 h-5"
+                  style={{ color: isActive ? "rgba(10,10,10,.5)" : "var(--color-neutral-600)", touchAction: "none" }}
+                >
+                  <DotsSixVertical size={13} weight="bold" />
+                </span>
+              )}
+              <button onClick={() => setActiveDayIndex(i)} className="whitespace-nowrap">
+                {d.label}
+              </button>
+            </div>
+          );
+        })}
         <button onClick={addDay} className="px-3.5 py-1.5 rounded-full text-sm" style={{ border: "1px dashed var(--color-neutral-700)", color: "var(--color-neutral-400)" }}>
           + Add day
         </button>
       </div>
 
-      {activeDay && activeDay.exercises.length > 0 && (() => {
-        // `.some()`, not `.every()` — this button reflects "is there any
-        // warmup to clear", so manually removing one exercise's single
-        // warmup set doesn't flip the whole control back to "+ Add" while
-        // other exercises in the day still have theirs.
-        const anyHaveWarmup = activeDay.exercises.some((ex) => ex.sets[0]?.isWarmup);
-        return (
+      <div className="flex flex-wrap gap-1.5">
+        {activeDay && activeDay.exercises.length > 0 && (() => {
+          // `.some()`, not `.every()` — this button reflects "is there any
+          // warmup to clear", so manually removing one exercise's single
+          // warmup set doesn't flip the whole control back to "+ Add" while
+          // other exercises in the day still have theirs.
+          const anyHaveWarmup = activeDay.exercises.some((ex) => ex.sets[0]?.isWarmup);
+          return (
+            <button
+              onClick={() => (anyHaveWarmup ? removeWarmupFromAllInDay(activeDayIndex) : addWarmupToAllInDay(activeDayIndex))}
+              className="self-start text-xs font-semibold px-3.5 py-1.5 rounded-full"
+              style={
+                anyHaveWarmup
+                  ? { background: "var(--neon)", color: "#0a0a0a" }
+                  : { background: "var(--color-surface)", color: "var(--color-text)" }
+              }
+            >
+              {anyHaveWarmup ? "Remove warmup sets" : "+ Add warmup to all (this day)"}
+            </button>
+          );
+        })()}
+
+        {/* "to all" counterpart to the per-day "+ Add activity" button below
+            — picks one activity (e.g. a cardio finisher) and adds it to
+            every day at once, instead of re-adding it day by day. Only
+            useful with more than one day. */}
+        {days.length > 1 && (
           <button
-            onClick={() => (anyHaveWarmup ? removeWarmupFromAllInDay(activeDayIndex) : addWarmupToAllInDay(activeDayIndex))}
+            onClick={() => setAddingActivityForAllDays((v) => !v)}
             className="self-start text-xs font-semibold px-3.5 py-1.5 rounded-full"
-            style={
-              anyHaveWarmup
-                ? { background: "var(--neon)", color: "#0a0a0a" }
-                : { background: "var(--color-surface)", color: "var(--color-text)" }
-            }
+            style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
           >
-            {anyHaveWarmup ? "Remove warmup sets" : "+ Add warmup to all (this day)"}
+            + Add activity to all days
           </button>
-        );
-      })()}
+        )}
+      </div>
+
+      {addingActivityForAllDays && <ActivityPickerForDay onAdd={addActivityToAllDays} onCancel={() => setAddingActivityForAllDays(false)} />}
 
       {activeDay && (
         <div className="rounded-[20px] p-3.5 flex flex-col gap-3" style={{ background: "var(--color-surface)" }}>
