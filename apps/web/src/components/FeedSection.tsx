@@ -638,7 +638,7 @@ export function WorkoutFeedRow({
   // this null, same as any other feed fetch failure). Both are ordinary
   // cached GETs (see api.ts's request()), so the same program/author
   // showing up in several visible rows only really fetches once.
-  const [bbInfo, setBbInfo] = useState<{ programName: string; weekNumber: number; totalWeeks: number; dayPos: number; totalDays: number } | null>(null);
+  const [bbInfo, setBbInfo] = useState<{ programName: string; weekNumber: number | null; totalWeeks: number | null; dayPos: number; totalDays: number } | null>(null);
   useEffect(() => {
     setBbInfo(null);
     if (psParsed || !session.programId || !session.programDayId) return;
@@ -647,14 +647,19 @@ export function WorkoutFeedRow({
     const programDayId = session.programDayId;
     (async () => {
       const program = await getProgram(programId);
-      if (program.blockWeeks == null) return; // flat/indefinite split — no week concept to show
       const days = program.weeks[0]?.days ?? [];
       const dayIds = days.map((d) => d.id);
+      const dayIndex = days.findIndex((d) => d.id === programDayId);
+      if (dayIndex < 0 || cancelled) return;
+      if (program.blockWeeks == null) {
+        // Indefinite split — no week concept, but the day-of-N bar still applies.
+        setBbInfo({ programName: program.name, weekNumber: null, totalWeeks: null, dayPos: dayIndex + 1, totalDays: days.length });
+        return;
+      }
       const authorSessions = isSelf ? await listSessions({ programId }) : session.author?.handle ? await getPublicUserSessions(session.author.handle) : [];
       const assignment = assignBodybuildingWeeks(authorSessions, programId, dayIds);
       const weekEntry = assignment.find((w) => w.sessionByDay.get(programDayId)?.id === session.id);
-      const dayIndex = days.findIndex((d) => d.id === programDayId);
-      if (!weekEntry || dayIndex < 0 || cancelled) return;
+      if (!weekEntry || cancelled) return;
       setBbInfo({ programName: program.name, weekNumber: weekEntry.weekNumber, totalWeeks: program.blockWeeks, dayPos: dayIndex + 1, totalDays: days.length });
     })().catch(() => {}); // leaves bbInfo null — falls back to the plain title, same as any other feed fetch failure
     return () => {
@@ -667,9 +672,17 @@ export function WorkoutFeedRow({
     psParsed && psWeeksTotal
       ? ([`Block ${psParsed.blockNumber} · Week ${psParsed.weekNumber} of ${psWeeksTotal}`, `Day ${psParsed.dayId} of 4`] as [string, string])
       : bbInfo
-        ? ([`${bbInfo.programName} · Week ${bbInfo.weekNumber} of ${bbInfo.totalWeeks}`, `Day ${bbInfo.dayPos} of ${bbInfo.totalDays}`] as [string, string])
+        ? ([
+            bbInfo.totalWeeks != null ? `${bbInfo.programName} · Week ${bbInfo.weekNumber} of ${bbInfo.totalWeeks}` : bbInfo.programName,
+            `Day ${bbInfo.dayPos} of ${bbInfo.totalDays}`,
+          ] as [string, string])
         : workoutHierarchyLines(session);
-  const weekSegments = psParsed && psWeeksTotal ? { total: psWeeksTotal, filled: psParsed.weekNumber } : bbInfo ? { total: bbInfo.totalWeeks, filled: bbInfo.weekNumber } : null;
+  const weekSegments =
+    psParsed && psWeeksTotal
+      ? { total: psWeeksTotal, filled: psParsed.weekNumber }
+      : bbInfo && bbInfo.totalWeeks != null && bbInfo.weekNumber != null
+        ? { total: bbInfo.totalWeeks, filled: bbInfo.weekNumber }
+        : null;
   const daySegments = psParsed && psWeeksTotal ? { total: 4, filled: psParsed.dayId } : bbInfo ? { total: bbInfo.totalDays, filled: bbInfo.dayPos } : null;
   const [likeCount, setLikeCount] = useState(session.likeCount ?? 0);
   const [commentCount, setCommentCount] = useState(session.commentCount ?? 0);
