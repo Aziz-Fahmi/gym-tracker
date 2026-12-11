@@ -182,6 +182,8 @@ export const setAdminUserExerciseRestDefault = (userId: string, exerciseId: stri
     method: "PUT",
     body: JSON.stringify({ seconds }),
   });
+// Coaching flow — the CLIENT's current rest times, not the admin's own.
+export const getAdminUserExerciseRestDefaults = (userId: string) => request<Record<string, number>>(`/admin/users/${userId}/exercises/rest-defaults`);
 
 // Admin-only "tag for cleanup review" toggle, set via the Exercise Library
 // page's multi-select mode — see schema.prisma's Exercise.markedForRemoval.

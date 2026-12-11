@@ -421,6 +421,21 @@ adminRouter.get(
   })
 );
 
+// GET /api/admin/users/:id/exercises/rest-defaults — the admin side of
+// GET /exercises/rest-defaults, so the split builder can show a client's
+// current rest time on each exercise (not just let the coach blindly set
+// one) while in coach mode.
+adminRouter.get(
+  "/users/:id/exercises/rest-defaults",
+  asyncHandler(async (req, res) => {
+    const rows = await prisma.exerciseRestDefault.findMany({
+      where: { userId: req.params.id },
+      select: { exerciseId: true, seconds: true },
+    });
+    res.json(Object.fromEntries(rows.map((r) => [r.exerciseId, r.seconds])));
+  })
+);
+
 // PUT /api/admin/users/:id/exercises/:exerciseId/rest-default — the admin
 // side of PUT /exercises/:id/rest-default: lets a coach set a client's
 // remembered rest time for an exercise while building their split, since the

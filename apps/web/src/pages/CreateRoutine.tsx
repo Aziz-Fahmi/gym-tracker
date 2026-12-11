@@ -7,9 +7,11 @@ import {
   ActivityDto,
   createCustomProgram,
   getActivities,
+  getAdminUserExerciseRestDefaults,
   getAdminUserPrograms,
   getAdminUserRepMaxes,
   getAdminUserSessions,
+  getExerciseRestDefaults,
   getProgram,
   getPrograms,
   ProgramDetail,
@@ -536,6 +538,11 @@ export default function CreateRoutine() {
   const [replacingExercise, setReplacingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
   const [movingExercise, setMovingExercise] = useState<{ dayIndex: number; exIndex: number } | null>(null);
   const [editingRestFor, setEditingRestFor] = useState<{ dayIndex: number; exIndex: number } | null>(null);
+  // { [exerciseId]: seconds } — fetched once so the current rest time can
+  // show directly on each exercise row instead of only being readable by
+  // opening "Set rest time" from its menu. forUserId-aware like everything
+  // else here: a coach sees the CLIENT's rest times, not their own.
+  const [restDefaults, setRestDefaults] = useState<Record<string, number>>({});
   const [editingActivityTimeFor, setEditingActivityTimeFor] = useState<{ dayIndex: number; aIndex: number } | null>(null);
   // Which exercise's notes box is showing the "character limit reached"
   // nudge, keyed by "dayIndex-exIndex" since several of these boxes exist at
@@ -694,6 +701,12 @@ export default function CreateRoutine() {
       .then((rows) => setClientRepMaxes(new Map(rows.filter((r) => r.oneRM != null).map((r) => [r.exerciseId, r.oneRM as number]))))
       .catch(() => {});
   }, [forUserId, exerciseIdsKey]);
+
+  useEffect(() => {
+    (forUserId ? getAdminUserExerciseRestDefaults(forUserId) : getExerciseRestDefaults())
+      .then(setRestDefaults)
+      .catch(() => {});
+  }, [forUserId]);
 
   useEffect(() => {
     if (!forUserId || !editId) {
@@ -1303,6 +1316,7 @@ export default function CreateRoutine() {
     try {
       if (forUserId) await setAdminUserExerciseRestDefault(forUserId, exerciseId, seconds);
       else await setExerciseRestDefault(exerciseId, seconds);
+      setRestDefaults((prev) => ({ ...prev, [exerciseId]: seconds }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1683,9 +1697,15 @@ export default function CreateRoutine() {
                       </span>
                       <span className="flex flex-col min-w-0">
                         <span className="text-sm font-medium truncate">{ex.exercise.name}</span>
-                        {isCollapsed && (
+                        {/* Rest time shown right here, not just reachable
+                            through "Set rest time" in the ⋯ menu — a coach
+                            building someone's split wants to see it at a
+                            glance, not open a menu per exercise to check. */}
+                        {(isCollapsed || restDefaults[ex.exercise.id] != null) && (
                           <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                            {ex.sets.length} set{ex.sets.length === 1 ? "" : "s"}
+                            {isCollapsed && `${ex.sets.length} set${ex.sets.length === 1 ? "" : "s"}`}
+                            {isCollapsed && restDefaults[ex.exercise.id] != null && " · "}
+                            {restDefaults[ex.exercise.id] != null && `Rest ${restDefaults[ex.exercise.id]}s`}
                           </span>
                         )}
                       </span>
