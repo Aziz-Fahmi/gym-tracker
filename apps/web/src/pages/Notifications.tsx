@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, CaretRight, ChatCircle, Lightning, ThumbsUp, UserCircleCheck, UserCircleMinus, UserPlus } from "@phosphor-icons/react";
+import { Bell, CaretDown, CaretRight, ChatCircle, Check, Lightning, ThumbsUp, UserCircle, UserCircleCheck, UserCircleMinus, UsersThree, UserPlus } from "@phosphor-icons/react";
+import { DropdownMenu } from "../components/DropdownMenu";
 import {
   acceptFollowRequest,
   CommentAuthor,
@@ -446,19 +447,36 @@ export default function Notifications() {
           {activeTab === "coaching" && user?.isAdmin && (
             <div className="flex flex-col gap-2">
               {coachingActors.length > 0 && (
-                <select
-                  value={coachingActorFilter ?? ""}
-                  onChange={(e) => setCoachingActorFilter(e.target.value || null)}
-                  className="h-10 px-3.5 rounded-full text-sm font-semibold outline-none"
-                  style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
-                >
-                  <option value="">All lifters</option>
-                  {coachingActors.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name || `@${a.handle}`}
-                    </option>
-                  ))}
-                </select>
+                <DropdownMenu
+                  trigger={
+                    <span className="flex items-center gap-1.5">
+                      {coachingActorFilter
+                        ? coachingActors.find((a) => a.id === coachingActorFilter)?.name ||
+                          `@${coachingActors.find((a) => a.id === coachingActorFilter)?.handle}`
+                        : "All lifters"}
+                      <CaretDown size={12} weight="bold" />
+                    </span>
+                  }
+                  triggerClassName="self-start h-10 px-3.5 rounded-full text-sm font-semibold flex items-center gap-1.5"
+                  triggerStyle={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+                  items={[
+                    {
+                      label: "All lifters",
+                      icon: coachingActorFilter == null ? <Check size={16} weight="bold" color="var(--color-accent)" /> : <UsersThree size={16} />,
+                      onSelect: () => setCoachingActorFilter(null),
+                    },
+                    ...coachingActors.map((a) => ({
+                      label: a.name || `@${a.handle}`,
+                      icon:
+                        coachingActorFilter === a.id ? (
+                          <Check size={16} weight="bold" color="var(--color-accent)" />
+                        ) : (
+                          <UserCircle size={16} />
+                        ),
+                      onSelect: () => setCoachingActorFilter(a.id),
+                    })),
+                  ]}
+                />
               )}
               {!coaching.loading && coaching.items.length === 0 && (
                 <EmptyState icon={Bell} title="No coaching updates" message="Finished weeks from your lifters will show up here." />

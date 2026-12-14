@@ -12,6 +12,26 @@ export const notificationsRouter = Router();
 // types) see a "Coaching" tab at all.
 const COACHING_TYPES = ["powerSplitWeekCompleted", "bodybuildingWeekCompleted"];
 
+// sessions.ts now dedupes at creation time, but notifications created
+// before that fix can still have more than one open row per (lifter, type)
+// sitting in an admin's Coaching list — self-heal by collapsing down to
+// just the newest on every read, rather than needing a one-off migration.
+async function dedupeCoachingNotifications(recipientId: string) {
+  const rows = await prisma.notification.findMany({
+    where: { recipientId, type: { in: COACHING_TYPES } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, actorId: true, type: true },
+  });
+  const seen = new Set<string>();
+  const staleIds: string[] = [];
+  for (const row of rows) {
+    const key = `${row.actorId}:${row.type}`;
+    if (seen.has(key)) staleIds.push(row.id);
+    else seen.add(key);
+  }
+  if (staleIds.length > 0) await prisma.notification.deleteMany({ where: { id: { in: staleIds } } });
+}
+
 // GET /api/notifications?section=activity|coaching&offset=0&limit=10&actorId= —
 // paginated 10-at-a-time with a "Load more" for older ones, same shape as
 // GET /api/follows/requests|followers. `section` defaults to "activity" for
@@ -26,6 +46,7 @@ notificationsRouter.get(
     const offset = Math.max(0, Number(req.query.offset) || 0);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
     const actorId = typeof req.query.actorId === "string" ? req.query.actorId : undefined;
+    if (section === "coaching") await dedupeCoachingNotifications(user.id);
 
     const where = {
       recipientId: user.id,
@@ -52,6 +73,7 @@ notificationsRouter.get(
   "/coaching-actors",
   asyncHandler(async (req, res) => {
     const user = req.user!;
+    await dedupeCoachingNotifications(user.id);
     const rows = await prisma.notification.findMany({
       where: { recipientId: user.id, type: { in: COACHING_TYPES } },
       distinct: ["actorId"],
