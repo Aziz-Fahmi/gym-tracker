@@ -8,6 +8,7 @@ import { MediaViewer } from "../components/MediaViewer";
 import { CommentsSheet, SocialBar } from "../components/SocialActions";
 import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
 import { toDisplayDistance, toStoredDistance, useUserUnits } from "../lib/units";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { getActivityIcon } from "../lib/activityIcons";
 import { getActivityName } from "../lib/workoutActions";
 import { SessionActivityCard } from "./ActiveSession";
@@ -32,6 +33,9 @@ export default function ActiveActivity() {
   const readOnly = searchParams.get("readonly") === "1";
   const { confirm, dialog } = useConfirm();
   const { distanceUnit } = useUserUnits();
+  // A different workout/activity active elsewhere still floats its bar on
+  // top of this page — reserve space so it doesn't cover "Add photo" etc.
+  const hasFloatingBar = useActiveWorkoutBar();
   const [log, setLog] = useState<ActivityLogDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   // "type=number" silently swallows a typed letter with no feedback — this
@@ -372,7 +376,7 @@ export default function ActiveActivity() {
   const pageSaveDirty = isInProgress ? detailsDirty : mediaDirty || dateDirty || activityDirty;
 
   return (
-    <div className="min-h-screen px-4 pb-7 max-w-lg mx-auto flex flex-col gap-3.5" style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
+    <div className={`min-h-screen px-4 ${hasFloatingBar ? "pb-[100px]" : "pb-7"} max-w-lg mx-auto flex flex-col gap-3.5`} style={{ background: "var(--color-bg)", color: "var(--color-text)" }}>
       <div className="flex items-center gap-2.5 pt-3">
         <button
           onClick={() => navigate(-1)}

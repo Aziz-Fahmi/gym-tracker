@@ -78,6 +78,7 @@ import { DISTANCE_MAX_LENGTH, isAtCharLimit, isInvalidNumberKey, NAME_MAX_LENGTH
 import { InlineFieldWarning, Toast } from "../components/Toast";
 import { SingleDatePickerModal } from "../components/SingleDatePickerModal";
 import { getWorkoutName } from "../lib/workoutActions";
+import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { saveReturnScroll, consumeReturnScroll } from "../lib/returnScroll";
 import { hapticSetComplete, hapticFinishWorkout, hapticPR } from "../lib/haptics";
 import { playSetCompleteSound, playRestEndSound } from "../lib/sound";
@@ -1357,6 +1358,12 @@ export default function ActiveSession() {
   const highlightSetAppliedRef = useRef(false);
   const { confirm, dialog } = useConfirm();
   const { weightUnit, distanceUnit } = useUserUnits();
+  // Viewing/editing a session that isn't the globally active one (e.g. a
+  // past workout, or this one in read-only mode) still has the OTHER
+  // workout's FloatingWorkoutBar floating on top — reserve the same extra
+  // bottom space every other page does, so it doesn't cover "Add activity"/
+  // "Add photo" near the bottom.
+  const hasFloatingBar = useActiveWorkoutBar();
   const [session, setSession] = useState<SessionDto | null>(null);
   const [resolvedDay, setResolvedDay] = useState<ResolvedDay | null>(null);
   const [programType, setProgramType] = useState<ProgramType | null>(null);
@@ -1375,6 +1382,29 @@ export default function ActiveSession() {
     getUser()
       .then((u) => setSelfId(u.id))
       .catch(() => {});
+  }, []);
+
+  // Every notes field on this page (exercise-entry notes, activity-card
+  // notes) only saves on blur — fine for switching focus to another field,
+  // but a phone lock or app-switch mid-sentence doesn't reliably fire blur
+  // before the page gets frozen, silently losing whatever was typed. Force
+  // a blur (which runs that field's own existing save) the moment the page
+  // is about to go out of view, instead of waiting for one that might never
+  // come.
+  useEffect(() => {
+    function flushFocusedNotes() {
+      const active = document.activeElement;
+      if (active instanceof HTMLTextAreaElement) active.blur();
+    }
+    function onVisibilityChange() {
+      if (document.hidden) flushFocusedNotes();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", flushFocusedNotes);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", flushFocusedNotes);
+    };
   }, []);
   useEffect(() => {
     if (!session) return;
@@ -4078,7 +4108,17 @@ export default function ActiveSession() {
   return (
     <div
       className={`min-h-screen max-w-lg mx-auto flex flex-col gap-3.5 ${
-        isInProgress && (barIsActive || barJustEnded) ? "pb-32" : !readOnly && !isInProgress ? "pb-28" : "pb-10"
+        isInProgress && (barIsActive || barJustEnded)
+          ? hasFloatingBar
+            ? "pb-[200px]"
+            : "pb-32"
+          : !readOnly && !isInProgress
+            ? hasFloatingBar
+              ? "pb-[184px]"
+              : "pb-28"
+            : hasFloatingBar
+              ? "pb-[112px]"
+              : "pb-10"
       }`}
       style={{ background: "var(--color-bg)", color: "var(--color-text)" }}
     >
