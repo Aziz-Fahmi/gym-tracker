@@ -103,6 +103,7 @@ export default function Notifications() {
   const [user, setUser] = useState<UserDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"activity" | "followers" | "coaching">("activity");
   const scrollRestoredRef = useRef(false);
 
   const requests = usePaginatedSection<FollowRequest>(getFollowRequests);
@@ -375,34 +376,66 @@ export default function Notifications() {
         </p>
       )}
 
-      {nothingAtAll && <EmptyState icon={Bell} title={t("notifications.emptyTitle")} message={t("notifications.emptyDesc")} />}
-
-      {user?.isAdmin && !coaching.loading && coaching.items.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <div className="text-[13px] font-semibold px-1" style={{ color: "var(--color-neutral-400)" }}>
-            Coaching
+      {nothingAtAll ? (
+        <EmptyState icon={Bell} title={t("notifications.emptyTitle")} message={t("notifications.emptyDesc")} />
+      ) : (
+        <>
+          <div className="flex gap-1.5 p-1 rounded-full" style={{ background: "rgba(0,0,0,.18)" }}>
+            {(
+              [
+                ["activity", "Activity", 0] as const,
+                ["followers", t("notifications.followers"), requests.items.length] as const,
+                ...(user?.isAdmin ? [["coaching", "Coaching", coaching.items.length] as const] : []),
+              ]
+            ).map(([key, label, badge]) => (
+              <button
+                key={key}
+                onClick={() => setActiveTab(key)}
+                className="flex-1 min-w-0 h-9 px-1.5 rounded-full text-[13px] font-semibold truncate flex items-center justify-center gap-1.5"
+                style={{
+                  background: activeTab === key ? "var(--color-bg)" : "transparent",
+                  color: activeTab === key ? "var(--color-text)" : "var(--color-neutral-400)",
+                }}
+              >
+                {label}
+                {badge > 0 && (
+                  <span
+                    className="min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold flex items-center justify-center"
+                    style={{ background: "var(--neon)", color: "#0a0a0a" }}
+                  >
+                    {badge > 9 ? "9+" : badge}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
-          {coaching.items.map((n) => renderNotification(n, "coaching"))}
-          {coaching.hasMore && <LoadMoreButton onClick={coaching.loadMore} loading={coaching.loadingMore} />}
-        </div>
-      )}
 
-      {!activity.loading && activity.items.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <div className="text-[13px] font-semibold px-1" style={{ color: "var(--color-neutral-400)" }}>
-            Activity
-          </div>
-          {activity.items.map((n) => renderNotification(n, "activity"))}
-          {activity.hasMore && <LoadMoreButton onClick={activity.loadMore} loading={activity.loadingMore} />}
-        </div>
-      )}
+          {activeTab === "coaching" && user?.isAdmin && (
+            <div className="flex flex-col gap-2">
+              {!coaching.loading && coaching.items.length === 0 && (
+                <EmptyState icon={Bell} title="No coaching updates" message="Finished weeks from your lifters will show up here." />
+              )}
+              {coaching.items.map((n) => renderNotification(n, "coaching"))}
+              {coaching.hasMore && <LoadMoreButton onClick={coaching.loadMore} loading={coaching.loadingMore} />}
+            </div>
+          )}
 
-      {!loading && (requests.items.length > 0 || followers.items.length > 0) && (
-        <div className="flex flex-col gap-2">
-          <div className="text-[13px] font-semibold px-1" style={{ color: "var(--color-neutral-400)" }}>
-            {t("notifications.followers")}
-          </div>
-          {requests.items.map((r) => (
+          {activeTab === "activity" && (
+            <div className="flex flex-col gap-2">
+              {!activity.loading && activity.items.length === 0 && (
+                <EmptyState icon={Bell} title={t("notifications.emptyTitle")} message={t("notifications.emptyDesc")} />
+              )}
+              {activity.items.map((n) => renderNotification(n, "activity"))}
+              {activity.hasMore && <LoadMoreButton onClick={activity.loadMore} loading={activity.loadingMore} />}
+            </div>
+          )}
+
+          {activeTab === "followers" && (
+            <div className="flex flex-col gap-2">
+              {!loading && requests.items.length === 0 && followers.items.length === 0 && (
+                <EmptyState icon={Bell} title="No followers yet" message="Follow requests and new followers will show up here." />
+              )}
+              {requests.items.map((r) => (
             <div key={r.id} className="flex items-center gap-3 px-3.5 py-2.5 rounded-[18px]" style={{ background: "var(--color-surface)" }}>
               <NotifAvatar pictureUrl={r.follower.pictureUrl} name={r.follower.name} />
               <button
@@ -486,7 +519,9 @@ export default function Notifications() {
             </SwipeToDelete>
           ))}
           {followers.hasMore && <LoadMoreButton onClick={followers.loadMore} loading={followers.loadingMore} />}
-        </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
