@@ -51,8 +51,16 @@ export function SwipeToDelete({
   const startXRef = useRef(0);
   const startOffsetRef = useRef(0);
   const movedRef = useRef(false);
+  // A tap landing on a nested interactive element (e.g. a row's own action
+  // button) fires pointerup on this wrapper same as any other tap — that
+  // button's own onClick running `stopPropagation()` is too late to stop it,
+  // since pointer events already finished bubbling by the time the
+  // synthetic click fires. Recognize it on pointerdown instead and skip this
+  // row's onClick so only the button's own handler runs.
+  const pointerOnInteractiveRef = useRef(false);
 
   function handlePointerDown(e: React.PointerEvent) {
+    pointerOnInteractiveRef.current = !!(e.target as HTMLElement).closest("button, a, select, input, textarea");
     startXRef.current = e.clientX;
     startOffsetRef.current = offset;
     movedRef.current = false;
@@ -77,7 +85,7 @@ export function SwipeToDelete({
     // instead of treating the tap as "edit this row".
     if (offset < 0) {
       setOffset(0);
-    } else {
+    } else if (!pointerOnInteractiveRef.current) {
       onClick?.();
     }
   }

@@ -1891,14 +1891,20 @@ export default function CreateRoutine() {
                             </div>
                           );
                         })()}
-                      {(setDragOrder?.exIndex === exIndex ? setDragOrder.order : ex.sets.map((_, i) => i)).map((setIndex) => {
+                      {(() => {
+                        const renderOrder = setDragOrder?.exIndex === exIndex ? setDragOrder.order : ex.sets.map((_, i) => i);
+                        return renderOrder.map((setIndex, visualPosition) => {
                         const s = ex.sets[setIndex];
                         const isDraggingThisSet = draggingSet?.exIndex === exIndex && draggingSet.setIndex === setIndex;
                         const e1rm = clientRepMaxes.get(ex.exercise.id);
                         const rpe = e1rm != null && s.fixedWeight ? estimateRPE(Number(s.fixedWeight), s.targetReps, e1rm) : null;
                         // 1-based position among non-warmup sets only — warmups never
-                        // occupy "set 1" regardless of how many precede this one.
-                        const workingNumber = ex.sets.slice(0, setIndex + 1).filter((x) => !x.isWarmup).length;
+                        // occupy "set 1" regardless of how many precede this one. Based
+                        // on this set's CURRENT VISUAL position (renderOrder), not its
+                        // raw array index, so the Target/Logged comparison below always
+                        // follows the set as it's dragged to a new spot instead of
+                        // staying pinned to whichever set now sits at the old index.
+                        const workingNumber = renderOrder.slice(0, visualPosition + 1).filter((idx) => !ex.sets[idx].isWarmup).length;
                         // Lines up this set's row against the SAME working-set position
                         // from the client's last closed week for this exercise, so a
                         // coach can see what actually happened directly under the field
@@ -1958,7 +1964,8 @@ export default function CreateRoutine() {
                             )}
                           </div>
                         );
-                      })}
+                        });
+                      })()}
                     </div>
                     <button
                       onClick={() => addSetToExercise(activeDayIndex, exIndex)}
