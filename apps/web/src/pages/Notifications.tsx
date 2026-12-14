@@ -3,10 +3,12 @@ import { useNavigate } from "react-router-dom";
 import { Bell, CaretRight, ChatCircle, Lightning, ThumbsUp, UserCircleCheck, UserCircleMinus, UserPlus } from "@phosphor-icons/react";
 import {
   acceptFollowRequest,
+  CommentAuthor,
   deleteNotification,
   followUser,
   FollowerEntry,
   FollowRequest,
+  getCoachingActors,
   getFollowers,
   getFollowRequests,
   getNotifications,
@@ -104,12 +106,16 @@ export default function Notifications() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"activity" | "followers" | "coaching">("activity");
+  const [coachingActors, setCoachingActors] = useState<CommentAuthor[]>([]);
+  const [coachingActorFilter, setCoachingActorFilter] = useState<string | null>(null);
   const scrollRestoredRef = useRef(false);
 
   const requests = usePaginatedSection<FollowRequest>(getFollowRequests);
   const followers = usePaginatedSection<FollowerEntry>(getFollowers);
   const activity = usePaginatedSection<NotificationDto>((offset, limit) => getNotifications("activity", offset, limit));
-  const coaching = usePaginatedSection<NotificationDto>((offset, limit) => getNotifications("coaching", offset, limit));
+  const coaching = usePaginatedSection<NotificationDto>((offset, limit) =>
+    getNotifications("coaching", offset, limit, coachingActorFilter ?? undefined)
+  );
 
   const loading = requests.loading || followers.loading || activity.loading;
 
@@ -134,9 +140,25 @@ export default function Notifications() {
   // Coaching is admin-only, and `user` loads a tick after everything else —
   // fire it off as soon as we know.
   useEffect(() => {
-    if (user?.isAdmin) coaching.load().catch((e) => setError(e.message));
+    if (!user?.isAdmin) return;
+    coaching.load().catch((e) => setError(e.message));
+    getCoachingActors()
+      .then(setCoachingActors)
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.isAdmin]);
+
+  // Re-fetch (from the top) whenever the user filter changes — skipped on
+  // first mount since the effect above already loads the unfiltered list.
+  const isFirstCoachingLoad = useRef(true);
+  useEffect(() => {
+    if (isFirstCoachingLoad.current) {
+      isFirstCoachingLoad.current = false;
+      return;
+    }
+    coaching.load().catch((e) => setError(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coachingActorFilter]);
 
   // Restores scroll position after returning from a follower/requester's
   // profile — a real route change, so this page unmounts.
@@ -206,7 +228,15 @@ export default function Notifications() {
     setBusyId(id);
     try {
       await resolveWeekNotification(id);
+      const resolved = coaching.items.find((n) => n.id === id);
       coaching.setItems((list) => list.filter((n) => n.id !== id));
+      // Create-time dedup guarantees at most one open notification per
+      // lifter, so resolving it also means they drop out of the filter
+      // dropdown — clear the filter if it was pinned to them.
+      if (resolved) {
+        setCoachingActors((list) => list.filter((a) => a.id !== resolved.actor.id));
+        setCoachingActorFilter((f) => (f === resolved.actor.id ? null : f));
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -393,15 +423,18 @@ export default function Notifications() {
                 onClick={() => setActiveTab(key)}
                 className="flex-1 min-w-0 h-9 px-1.5 rounded-full text-[13px] font-semibold truncate flex items-center justify-center gap-1.5"
                 style={{
-                  background: activeTab === key ? "var(--color-bg)" : "transparent",
-                  color: activeTab === key ? "var(--color-text)" : "var(--color-neutral-400)",
+                  background: activeTab === key ? "var(--neon)" : "transparent",
+                  color: activeTab === key ? "#0a0a0a" : "var(--color-neutral-400)",
                 }}
               >
                 {label}
                 {badge > 0 && (
                   <span
                     className="min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold flex items-center justify-center"
-                    style={{ background: "var(--neon)", color: "#0a0a0a" }}
+                    style={{
+                      background: activeTab === key ? "#0a0a0a" : "var(--neon)",
+                      color: activeTab === key ? "var(--neon)" : "#0a0a0a",
+                    }}
                   >
                     {badge > 9 ? "9+" : badge}
                   </span>
@@ -412,6 +445,21 @@ export default function Notifications() {
 
           {activeTab === "coaching" && user?.isAdmin && (
             <div className="flex flex-col gap-2">
+              {coachingActors.length > 0 && (
+                <select
+                  value={coachingActorFilter ?? ""}
+                  onChange={(e) => setCoachingActorFilter(e.target.value || null)}
+                  className="h-10 px-3.5 rounded-full text-sm font-semibold outline-none"
+                  style={{ background: "var(--color-surface)", color: "var(--color-text)" }}
+                >
+                  <option value="">All lifters</option>
+                  {coachingActors.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name || `@${a.handle}`}
+                    </option>
+                  ))}
+                </select>
+              )}
               {!coaching.loading && coaching.items.length === 0 && (
                 <EmptyState icon={Bell} title="No coaching updates" message="Finished weeks from your lifters will show up here." />
               )}

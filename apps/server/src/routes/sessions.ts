@@ -35,6 +35,13 @@ async function notifyAdminsOfWeekCompletion(userId: string, session: { id: strin
   ]);
   if (!block || admins.length === 0) return;
 
+  // Only the most recently finished week matters to the admin — if they
+  // haven't gotten to last week's notification yet and the lifter finishes
+  // this week too, replace it rather than stacking both (the "mark updated"
+  // action for the newer one already covers the older, now-stale week).
+  await prisma.notification.deleteMany({
+    where: { recipientId: { in: admins.map((a) => a.id) }, actorId: userId, type: "powerSplitWeekCompleted" },
+  });
   await prisma.notification.createMany({
     data: admins.map((admin) => ({
       recipientId: admin.id,
@@ -88,6 +95,11 @@ async function notifyAdminsOfBodybuildingWeekCompletion(
   const admins = await prisma.user.findMany({ where: { isAdmin: true, id: { not: userId } }, select: { id: true } });
   if (admins.length === 0) return;
 
+  // Same reasoning as the Power Split side above — only the latest
+  // unresolved week per lifter should ever be sitting in Coaching.
+  await prisma.notification.deleteMany({
+    where: { recipientId: { in: admins.map((a) => a.id) }, actorId: userId, type: "bodybuildingWeekCompleted" },
+  });
   await prisma.notification.createMany({
     data: admins.map((admin) => ({
       recipientId: admin.id,

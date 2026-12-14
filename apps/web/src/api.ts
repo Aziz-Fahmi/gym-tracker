@@ -1319,11 +1319,14 @@ export interface NotificationDto {
   read: boolean;
   createdAt: string;
 }
-export const getNotifications = (section: "activity" | "coaching", offset = 0, limit = 10) =>
+export const getNotifications = (section: "activity" | "coaching", offset = 0, limit = 10, actorId?: string) =>
   request<{ items: NotificationDto[]; hasMore: boolean }>(
-    `/notifications?section=${section}&offset=${offset}&limit=${limit}`,
+    `/notifications?section=${section}&offset=${offset}&limit=${limit}${actorId ? `&actorId=${actorId}` : ""}`,
     { skipCache: true }
   );
+// Distinct lifters with an open Coaching notification — drives the
+// Coaching tab's user filter dropdown.
+export const getCoachingActors = () => request<CommentAuthor[]>("/notifications/coaching-actors", { skipCache: true });
 export const getUnreadNotificationCount = () => request<{ count: number }>("/notifications/unread-count");
 export const markNotificationsRead = () => request<void>("/notifications/read", { method: "POST" });
 export const deleteNotification = (id: string) => request<void>(`/notifications/${id}`, { method: "DELETE" });

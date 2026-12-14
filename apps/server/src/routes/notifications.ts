@@ -12,10 +12,12 @@ export const notificationsRouter = Router();
 // types) see a "Coaching" tab at all.
 const COACHING_TYPES = ["powerSplitWeekCompleted", "bodybuildingWeekCompleted"];
 
-// GET /api/notifications?section=activity|coaching&offset=0&limit=10 —
+// GET /api/notifications?section=activity|coaching&offset=0&limit=10&actorId= —
 // paginated 10-at-a-time with a "Load more" for older ones, same shape as
 // GET /api/follows/requests|followers. `section` defaults to "activity" for
-// any caller that hasn't been updated to pass it explicitly.
+// any caller that hasn't been updated to pass it explicitly. `actorId` (only
+// meaningful for "coaching") narrows the list down to one coached lifter —
+// see GET /coaching-actors below for the dropdown that drives it.
 notificationsRouter.get(
   "/",
   asyncHandler(async (req, res) => {
@@ -23,10 +25,12 @@ notificationsRouter.get(
     const section = req.query.section === "coaching" ? "coaching" : "activity";
     const offset = Math.max(0, Number(req.query.offset) || 0);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    const actorId = typeof req.query.actorId === "string" ? req.query.actorId : undefined;
 
     const where = {
       recipientId: user.id,
       type: section === "coaching" ? { in: COACHING_TYPES } : { notIn: COACHING_TYPES },
+      ...(section === "coaching" && actorId ? { actorId } : {}),
     };
     const rows = await prisma.notification.findMany({
       where,
@@ -36,6 +40,25 @@ notificationsRouter.get(
       include: { actor: { select: authorSelect } },
     });
     res.json({ items: rows.slice(0, limit), hasMore: rows.length > limit });
+  })
+);
+
+// GET /api/notifications/coaching-actors — distinct lifters who currently
+// have an open Coaching notification, for the Coaching tab's user filter
+// dropdown. Not paginated — this is a short list by construction, since
+// GET /resolve-week + the create-time dedup in sessions.ts guarantee at most
+// one open notification per lifter at a time.
+notificationsRouter.get(
+  "/coaching-actors",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const rows = await prisma.notification.findMany({
+      where: { recipientId: user.id, type: { in: COACHING_TYPES } },
+      distinct: ["actorId"],
+      orderBy: { createdAt: "desc" },
+      select: { actor: { select: authorSelect } },
+    });
+    res.json(rows.map((r) => r.actor));
   })
 );
 
