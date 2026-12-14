@@ -53,6 +53,28 @@ async function getFavoriteIds(userId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.exerciseId));
 }
 
+// A custom exercise is normally only visible to whoever created it — but a coach
+// typically builds a client's custom exercise under the coach's OWN account and
+// then assigns it into the client's program (there's no coach-mode variant of
+// POST /exercises). So the client's own lookup of that exercise (e.g. tapping
+// "view in library" mid-workout) must still succeed: treat it as visible if it's
+// actually used in one of the user's own programs or workout history, even
+// though they didn't create it.
+async function isExerciseVisibleToUser(userId: string, exercise: { isCustom: boolean; createdById: string | null; id: string }) {
+  if (!exercise.isCustom || exercise.createdById === userId) return true;
+  const [inProgram, inSession] = await Promise.all([
+    prisma.programExerciseSlot.findFirst({
+      where: { exerciseId: exercise.id, day: { week: { program: { userId } } } },
+      select: { id: true },
+    }),
+    prisma.workoutExerciseEntry.findFirst({
+      where: { exerciseId: exercise.id, session: { userId } },
+      select: { id: true },
+    }),
+  ]);
+  return !!inProgram || !!inSession;
+}
+
 // Only compares against the shared library plus this user's own custom rows —
 // scanning every user's custom exercises would let one person's chosen name
 // block everyone else's (names only need to be unique within what a user can
@@ -137,10 +159,10 @@ exercisesRouter.get(
   "/:id",
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    const exercise = await prisma.exercise.findFirst({
-      where: { id: req.params.id, OR: [{ isCustom: false }, { createdById: user.id }] },
-    });
-    if (!exercise) return res.status(404).json({ error: "Exercise not found" });
+    const exercise = await prisma.exercise.findUnique({ where: { id: req.params.id } });
+    if (!exercise || !(await isExerciseVisibleToUser(user.id, exercise))) {
+      return res.status(404).json({ error: "Exercise not found" });
+    }
     res.json(toDto(exercise, await getFavoriteIds(user.id)));
   })
 );
