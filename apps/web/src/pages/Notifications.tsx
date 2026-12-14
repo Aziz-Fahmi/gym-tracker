@@ -4,6 +4,7 @@ import { Bell, CaretRight, ChatCircle, Lightning, ThumbsUp, UserCircleCheck, Use
 import {
   acceptFollowRequest,
   deleteNotification,
+  followUser,
   FollowerEntry,
   FollowRequest,
   getFollowers,
@@ -92,7 +93,11 @@ export default function Notifications() {
       await acceptFollowRequest(id);
       const accepted = requests.find((r) => r.id === id);
       setRequests((list) => list.filter((r) => r.id !== id));
-      if (accepted) setFollowers((list) => [{ id, createdAt: new Date().toISOString(), follower: accepted.follower }, ...list]);
+      if (accepted)
+        setFollowers((list) => [
+          { id, createdAt: new Date().toISOString(), follower: accepted.follower, isFollowingBack: accepted.isFollowingBack },
+          ...list,
+        ]);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -105,6 +110,19 @@ export default function Notifications() {
     try {
       await rejectFollowRequest(id);
       setRequests((list) => list.filter((r) => r.id !== id));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleFollowBack(id: string, handle: string, scope: "requests" | "followers") {
+    setBusyId(id);
+    try {
+      await followUser(handle);
+      if (scope === "requests") setRequests((list) => list.map((r) => (r.id === id ? { ...r, isFollowingBack: true } : r)));
+      else setFollowers((list) => list.map((f) => (f.id === id ? { ...f, isFollowingBack: true } : f)));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -148,6 +166,17 @@ export default function Notifications() {
                   {t("notifications.wantsToFollow")}
                 </div>
               </button>
+              {!r.isFollowingBack && r.follower.handle && (
+                <button
+                  disabled={busyId === r.id}
+                  onClick={() => handleFollowBack(r.id, r.follower.handle!, "requests")}
+                  aria-label={t("notifications.followBack")}
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "var(--color-neutral-900)" }}
+                >
+                  <UserPlus size={18} weight="bold" color="var(--color-neutral-400)" />
+                </button>
+              )}
               <button
                 disabled={busyId === r.id}
                 onClick={() => handleAccept(r.id)}
@@ -304,6 +333,19 @@ export default function Notifications() {
                   <UserPlus size={11} weight="bold" /> {t("notifications.startedFollowing")} · {formatDateEU(f.createdAt)}
                 </div>
               </div>
+              {!f.isFollowingBack && f.follower.handle && (
+                <button
+                  disabled={busyId === f.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleFollowBack(f.id, f.follower.handle!, "followers");
+                  }}
+                  className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold"
+                  style={{ background: "var(--neon)", color: "#0a0a0a" }}
+                >
+                  {t("notifications.followBack")}
+                </button>
+              )}
             </div>
           </SwipeToDelete>
         ))}

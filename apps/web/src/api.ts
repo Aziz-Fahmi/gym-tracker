@@ -1199,6 +1199,7 @@ export interface FollowRequest {
   id: string;
   createdAt: string;
   follower: { id: string; handle: string | null; name: string | null; pictureUrl: string | null };
+  isFollowingBack: boolean;
 }
 export const getFollowRequests = () => request<FollowRequest[]>("/follows/requests");
 export const acceptFollowRequest = (id: string) => request<void>(`/follows/requests/${id}/accept`, { method: "POST" });
@@ -1209,6 +1210,7 @@ export interface FollowerEntry {
   id: string;
   createdAt: string;
   follower: { id: string; handle: string | null; name: string | null; pictureUrl: string | null };
+  isFollowingBack: boolean;
 }
 export const getFollowers = () => request<FollowerEntry[]>("/follows/followers");
 

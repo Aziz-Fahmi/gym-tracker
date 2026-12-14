@@ -343,6 +343,7 @@ const fr: Partial<TranslationDict> = {
     wantsToFollow: "Souhaite vous suivre",
     accept: "Accepter",
     reject: "Refuser",
+    followBack: "Suivre en retour",
     startedFollowing: "A commencé à vous suivre",
     emptyTitle: "Aucune notification pour le moment",
     emptyDesc: "Les demandes d'abonnement et nouveaux abonnés apparaîtront ici.",

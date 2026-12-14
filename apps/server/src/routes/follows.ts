@@ -4,6 +4,19 @@ import { asyncHandler } from "../lib/asyncHandler";
 
 export const followsRouter = Router();
 
+// Which of these users am I (userId) already following (pending or
+// accepted — either means "no need to show a Follow back button")? Used by
+// both routes below so the notifications screen can offer a one-tap follow
+// back without the viewer having to open each person's profile first.
+async function followingBackIds(userId: string, otherIds: string[]): Promise<Set<string>> {
+  if (otherIds.length === 0) return new Set();
+  const rows = await prisma.follow.findMany({
+    where: { followerId: userId, followingId: { in: otherIds } },
+    select: { followingId: true },
+  });
+  return new Set(rows.map((r) => r.followingId));
+}
+
 // GET /api/follows/requests — pending incoming follow requests (private
 // account owner reviewing who wants in).
 followsRouter.get(
@@ -15,7 +28,8 @@ followsRouter.get(
       orderBy: { createdAt: "desc" },
       include: { follower: { select: { id: true, handle: true, name: true, pictureUrl: true } } },
     });
-    res.json(requests);
+    const followingBack = await followingBackIds(user.id, requests.map((r) => r.followerId));
+    res.json(requests.map((r) => ({ ...r, isFollowingBack: followingBack.has(r.followerId) })));
   })
 );
 
@@ -32,7 +46,8 @@ followsRouter.get(
       orderBy: { createdAt: "desc" },
       include: { follower: { select: { id: true, handle: true, name: true, pictureUrl: true } } },
     });
-    res.json(followers);
+    const followingBack = await followingBackIds(user.id, followers.map((f) => f.followerId));
+    res.json(followers.map((f) => ({ ...f, isFollowingBack: followingBack.has(f.followerId) })));
   })
 );
 

@@ -343,6 +343,7 @@ const en = {
     wantsToFollow: "Wants to follow you",
     accept: "Accept",
     reject: "Reject",
+    followBack: "Follow back",
     startedFollowing: "Started following you",
     emptyTitle: "No notifications yet",
     emptyDesc: "Follow requests and new followers will show up here.",
