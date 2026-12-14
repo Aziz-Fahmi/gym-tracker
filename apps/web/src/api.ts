@@ -1201,7 +1201,8 @@ export interface FollowRequest {
   follower: { id: string; handle: string | null; name: string | null; pictureUrl: string | null };
   isFollowingBack: boolean;
 }
-export const getFollowRequests = () => request<FollowRequest[]>("/follows/requests");
+export const getFollowRequests = (offset = 0, limit = 10) =>
+  request<{ items: FollowRequest[]; hasMore: boolean }>(`/follows/requests?offset=${offset}&limit=${limit}`, { skipCache: true });
 export const acceptFollowRequest = (id: string) => request<void>(`/follows/requests/${id}/accept`, { method: "POST" });
 export const rejectFollowRequest = (id: string) => request<void>(`/follows/requests/${id}/reject`, { method: "POST" });
 export const removeFollower = (followerId: string) => request<void>(`/follows/followers/${followerId}`, { method: "DELETE" });
@@ -1212,7 +1213,8 @@ export interface FollowerEntry {
   follower: { id: string; handle: string | null; name: string | null; pictureUrl: string | null };
   isFollowingBack: boolean;
 }
-export const getFollowers = () => request<FollowerEntry[]>("/follows/followers");
+export const getFollowers = (offset = 0, limit = 10) =>
+  request<{ items: FollowerEntry[]; hasMore: boolean }>(`/follows/followers?offset=${offset}&limit=${limit}`, { skipCache: true });
 
 // ---- Trash ----
 // Deleting a routine/workout/activity log soft-deletes it server-side instead
@@ -1302,25 +1304,33 @@ export const deleteComment = (commentId: string) => request<void>(`/social/comme
 // follow-request/followers lists in follows.ts, which stay locally-seen) ----
 export interface NotificationDto {
   id: string;
-  type: "like" | "comment" | "powerSplitWeekCompleted" | "bodybuildingWeekCompleted" | "bodybuildingSplitUpdated";
+  type: "like" | "comment" | "powerSplitWeekCompleted" | "bodybuildingWeekCompleted" | "bodybuildingSplitUpdated" | "weekUpdated";
   actor: CommentAuthor;
   sessionId: string | null;
   activityLogId: string | null;
   commentText: string | null;
-  // "powerSplitWeekCompleted"/"bodybuildingWeekCompleted" only — which week
-  // the actor just finished, so the "Update their next week" button can
-  // deep-link into coach mode. powerSplitWeekNumber doubles as the week
-  // number for both notification types.
+  // "powerSplitWeekCompleted"/"bodybuildingWeekCompleted"/"weekUpdated" —
+  // which week, so the "Update their next week" button (coach side) and the
+  // "your new week is ready" card (client side) can deep-link straight in.
+  // powerSplitWeekNumber doubles as the week number for all three types.
   powerSplitBlockId: string | null;
   powerSplitWeekNumber: number | null;
   bodybuildingProgramId: string | null;
   read: boolean;
   createdAt: string;
 }
-export const getNotifications = () => request<NotificationDto[]>("/notifications");
+export const getNotifications = (section: "activity" | "coaching", offset = 0, limit = 10) =>
+  request<{ items: NotificationDto[]; hasMore: boolean }>(
+    `/notifications?section=${section}&offset=${offset}&limit=${limit}`,
+    { skipCache: true }
+  );
 export const getUnreadNotificationCount = () => request<{ count: number }>("/notifications/unread-count");
 export const markNotificationsRead = () => request<void>("/notifications/read", { method: "POST" });
 export const deleteNotification = (id: string) => request<void>(`/notifications/${id}`, { method: "DELETE" });
+// The admin's "I've prepped their next week" action on a Coaching
+// notification — notifies the lifter their new week is ready and clears
+// this one out of the admin's own Coaching list.
+export const resolveWeekNotification = (id: string) => request<void>(`/notifications/${id}/resolve-week`, { method: "POST" });
 
 // ---- Find friends ----
 export interface UserSearchResult {

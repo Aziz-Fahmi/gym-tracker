@@ -5,21 +5,37 @@ import { authorSelect } from "../lib/social";
 
 export const notificationsRouter = Router();
 
-// GET /api/notifications — likes/comments aimed at this user's posts, newest
-// first. Separate from GET /api/follows/requests|followers (those stay
-// derived + locally-seen the way they already worked) — this is the
-// server-persisted half of the same Notifications page.
+// Coaching-track notifications (a lifter just finished a week, waiting on the
+// admin to prep the next one) are split into their own section — see
+// GET / below — so they don't get lost in the like/comment activity feed,
+// and so only admins (who are the only possible recipients of these two
+// types) see a "Coaching" tab at all.
+const COACHING_TYPES = ["powerSplitWeekCompleted", "bodybuildingWeekCompleted"];
+
+// GET /api/notifications?section=activity|coaching&offset=0&limit=10 —
+// paginated 10-at-a-time with a "Load more" for older ones, same shape as
+// GET /api/follows/requests|followers. `section` defaults to "activity" for
+// any caller that hasn't been updated to pass it explicitly.
 notificationsRouter.get(
   "/",
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    const notifications = await prisma.notification.findMany({
-      where: { recipientId: user.id },
+    const section = req.query.section === "coaching" ? "coaching" : "activity";
+    const offset = Math.max(0, Number(req.query.offset) || 0);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+
+    const where = {
+      recipientId: user.id,
+      type: section === "coaching" ? { in: COACHING_TYPES } : { notIn: COACHING_TYPES },
+    };
+    const rows = await prisma.notification.findMany({
+      where,
       orderBy: { createdAt: "desc" },
-      take: 50,
+      skip: offset,
+      take: limit + 1,
       include: { actor: { select: authorSelect } },
     });
-    res.json(notifications);
+    res.json({ items: rows.slice(0, limit), hasMore: rows.length > limit });
   })
 );
 
@@ -42,6 +58,36 @@ notificationsRouter.post(
   asyncHandler(async (req, res) => {
     const user = req.user!;
     await prisma.notification.updateMany({ where: { recipientId: user.id, read: false }, data: { read: true } });
+    res.status(204).send();
+  })
+);
+
+// POST /api/notifications/:id/resolve-week — the admin's "I've prepped their
+// next week" action on a coaching notification: tells the lifter their new
+// week is ready (a fresh "weekUpdated" notification, landing in THEIR
+// regular activity section) and clears this one out of the admin's Coaching
+// list. Week number advances by one from the week that just closed — that's
+// the week the admin was just updating.
+notificationsRouter.post(
+  "/:id/resolve-week",
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const n = await prisma.notification.findFirst({
+      where: { id: req.params.id, recipientId: user.id, type: { in: COACHING_TYPES } },
+    });
+    if (!n) return res.status(404).json({ error: "Notification not found" });
+
+    await prisma.notification.create({
+      data: {
+        recipientId: n.actorId,
+        actorId: user.id,
+        type: "weekUpdated",
+        powerSplitBlockId: n.powerSplitBlockId,
+        bodybuildingProgramId: n.bodybuildingProgramId,
+        powerSplitWeekNumber: n.powerSplitWeekNumber != null ? n.powerSplitWeekNumber + 1 : null,
+      },
+    });
+    await prisma.notification.delete({ where: { id: n.id } });
     res.status(204).send();
   })
 );

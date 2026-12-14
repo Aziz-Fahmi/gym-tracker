@@ -17,12 +17,14 @@ export function NotificationsBell() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getFollowRequests(), getFollowers(), getUnreadNotificationCount()])
+    // 200 is just "big enough to not undercount the badge" — the actual
+    // Notifications page paginates these lists 10 at a time.
+    Promise.all([getFollowRequests(0, 200), getFollowers(0, 200), getUnreadNotificationCount()])
       .then(([requests, followers, unread]) => {
         if (cancelled) return;
         const lastSeen = getFollowersLastSeen();
-        const newFollowers = followers.filter((f) => new Date(f.createdAt) > lastSeen).length;
-        setCount(requests.length + newFollowers + unread.count);
+        const newFollowers = followers.items.filter((f) => new Date(f.createdAt) > lastSeen).length;
+        setCount(requests.items.length + newFollowers + unread.count);
       })
       .catch(() => {});
     return () => {

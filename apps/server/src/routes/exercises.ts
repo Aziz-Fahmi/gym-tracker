@@ -53,15 +53,22 @@ async function getFavoriteIds(userId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.exerciseId));
 }
 
-// A custom exercise is normally only visible to whoever created it — but a coach
-// typically builds a client's custom exercise under the coach's OWN account and
-// then assigns it into the client's program (there's no coach-mode variant of
-// POST /exercises). So the client's own lookup of that exercise (e.g. tapping
-// "view in library" mid-workout) must still succeed: treat it as visible if it's
-// actually used in one of the user's own programs or workout history, even
-// though they didn't create it.
+// A custom exercise is normally only visible to whoever created it — except
+// an admin's custom exercises are global (admins build the shared library,
+// so anything they add belongs in it for everyone, same as the seeded set).
+// For a non-admin's custom exercise, a coach typically builds a client's
+// custom exercise under the coach's OWN account and then assigns it into
+// the client's program (there's no coach-mode variant of POST /exercises),
+// so the client's own lookup of it (e.g. tapping "view in library" mid-
+// workout) must still succeed: treat it as visible if it's actually used in
+// one of the user's own programs or workout history, even though they
+// didn't create it.
 async function isExerciseVisibleToUser(userId: string, exercise: { isCustom: boolean; createdById: string | null; id: string }) {
   if (!exercise.isCustom || exercise.createdById === userId) return true;
+  if (exercise.createdById) {
+    const creator = await prisma.user.findUnique({ where: { id: exercise.createdById }, select: { isAdmin: true } });
+    if (creator?.isAdmin) return true;
+  }
   const [inProgram, inSession] = await Promise.all([
     prisma.programExerciseSlot.findFirst({
       where: { exerciseId: exercise.id, day: { week: { program: { userId } } } },
@@ -75,15 +82,17 @@ async function isExerciseVisibleToUser(userId: string, exercise: { isCustom: boo
   return !!inProgram || !!inSession;
 }
 
-// Only compares against the shared library plus this user's own custom rows —
-// scanning every user's custom exercises would let one person's chosen name
-// block everyone else's (names only need to be unique within what a user can
-// actually see).
+// Only compares against the shared library plus this user's own custom rows
+// (and any admin's custom rows, since those are global too) — scanning every
+// user's custom exercises would let one person's chosen name block everyone
+// else's (names only need to be unique within what a user can actually see).
 async function findDuplicateName(userId: string, name: string, excludeId?: string) {
   // SQLite's default collation is case-sensitive, so a `where: { name: { equals } }`
   // filter would never even fetch a differently-cased duplicate to compare — fetch
   // everything and compare case-insensitively in JS instead.
-  const visible = await prisma.exercise.findMany({ where: { OR: [{ isCustom: false }, { createdById: userId }] } });
+  const visible = await prisma.exercise.findMany({
+    where: { OR: [{ isCustom: false }, { createdById: userId }, { createdBy: { isAdmin: true } }] },
+  });
   return visible.find((e) => e.id !== excludeId && e.name.toLowerCase() === name.trim().toLowerCase());
 }
 
@@ -96,7 +105,7 @@ exercisesRouter.get(
 
     const exercises = await prisma.exercise.findMany({
       where: {
-        OR: [{ isCustom: false }, { createdById: user.id }],
+        OR: [{ isCustom: false }, { createdById: user.id }, { createdBy: { isAdmin: true } }],
         equipment: equipment || undefined,
       },
       orderBy: { name: "asc" },
@@ -172,10 +181,10 @@ exercisesRouter.post(
   "/:id/favorite",
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    const exercise = await prisma.exercise.findFirst({
-      where: { id: req.params.id, OR: [{ isCustom: false }, { createdById: user.id }] },
-    });
-    if (!exercise) return res.status(404).json({ error: "Exercise not found" });
+    const exercise = await prisma.exercise.findUnique({ where: { id: req.params.id } });
+    if (!exercise || !(await isExerciseVisibleToUser(user.id, exercise))) {
+      return res.status(404).json({ error: "Exercise not found" });
+    }
 
     await prisma.exerciseFavorite.upsert({
       where: { userId_exerciseId: { userId: user.id, exerciseId: exercise.id } },

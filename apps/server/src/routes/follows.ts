@@ -17,19 +17,34 @@ async function followingBackIds(userId: string, otherIds: string[]): Promise<Set
   return new Set(rows.map((r) => r.followingId));
 }
 
+function parsePageParams(req: { query: any }) {
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+  return { offset, limit };
+}
+
 // GET /api/follows/requests — pending incoming follow requests (private
-// account owner reviewing who wants in).
+// account owner reviewing who wants in). Paginated 10-at-a-time like every
+// other notifications section, even though in practice this list is usually
+// small.
 followsRouter.get(
   "/requests",
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    const requests = await prisma.follow.findMany({
+    const { offset, limit } = parsePageParams(req);
+    const rows = await prisma.follow.findMany({
       where: { followingId: user.id, status: "pending" },
       orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit + 1,
       include: { follower: { select: { id: true, handle: true, name: true, pictureUrl: true } } },
     });
+    const requests = rows.slice(0, limit);
     const followingBack = await followingBackIds(user.id, requests.map((r) => r.followerId));
-    res.json(requests.map((r) => ({ ...r, isFollowingBack: followingBack.has(r.followerId) })));
+    res.json({
+      items: requests.map((r) => ({ ...r, isFollowingBack: followingBack.has(r.followerId) })),
+      hasMore: rows.length > limit,
+    });
   })
 );
 
@@ -41,13 +56,20 @@ followsRouter.get(
   "/followers",
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    const followers = await prisma.follow.findMany({
+    const { offset, limit } = parsePageParams(req);
+    const rows = await prisma.follow.findMany({
       where: { followingId: user.id, status: "accepted" },
       orderBy: { createdAt: "desc" },
+      skip: offset,
+      take: limit + 1,
       include: { follower: { select: { id: true, handle: true, name: true, pictureUrl: true } } },
     });
+    const followers = rows.slice(0, limit);
     const followingBack = await followingBackIds(user.id, followers.map((f) => f.followerId));
-    res.json(followers.map((f) => ({ ...f, isFollowingBack: followingBack.has(f.followerId) })));
+    res.json({
+      items: followers.map((f) => ({ ...f, isFollowingBack: followingBack.has(f.followerId) })),
+      hasMore: rows.length > limit,
+    });
   })
 );
 

@@ -240,6 +240,10 @@ export default function ExerciseLibraryPage() {
   // deleted here; this just builds the list to review later.
   const [selectMode, setSelectMode] = useState(false);
   const [markedOnly, setMarkedOnly] = useState(false);
+  // Admin-only "created by me" filter — custom exercises an admin creates
+  // are now visible to every user (see exercises.ts's isExerciseVisibleToUser),
+  // so this is the only way for the admin to find just their own among them.
+  const [createdByMeOnly, setCreatedByMeOnly] = useState(false);
 
   useEffect(() => {
     getUser()
@@ -388,6 +392,7 @@ export default function ExerciseLibraryPage() {
   const byMusclePrimary = new Map<string, Exercise[]>();
   for (const ex of filteredExercises) {
     if (markedOnly && !ex.markedForRemoval) continue;
+    if (createdByMeOnly && !(ex.isCustom && ex.createdById === user?.id)) continue;
     const m = primaryMuscleOf(ex);
     if (!byMusclePrimary.has(m)) byMusclePrimary.set(m, []);
     byMusclePrimary.get(m)!.push(ex);
@@ -498,6 +503,17 @@ export default function ExerciseLibraryPage() {
           >
             <Star size={19} weight={favoritesOnly ? "fill" : "bold"} />
           </button>
+          {user?.isAdmin && (
+            <button
+              onClick={() => setCreatedByMeOnly((v) => !v)}
+              aria-label="Created by me"
+              title="Created by me"
+              className="w-[46px] h-[46px] shrink-0 rounded-full flex items-center justify-center"
+              style={{ background: createdByMeOnly ? "var(--neon)" : "var(--color-surface)", color: createdByMeOnly ? "#0a0a0a" : "var(--color-text)" }}
+            >
+              <PencilSimple size={19} weight={createdByMeOnly ? "fill" : "bold"} />
+            </button>
+          )}
         </div>
         <button
           onClick={() => navigate("/tips")}

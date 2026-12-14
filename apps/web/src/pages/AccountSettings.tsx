@@ -140,8 +140,8 @@ export default function AccountSettings() {
   }, [error]);
 
   function refreshRequests() {
-    getFollowRequests()
-      .then(setRequests)
+    getFollowRequests(0, 50)
+      .then((r) => setRequests(r.items))
       .catch(() => {});
   }
 
