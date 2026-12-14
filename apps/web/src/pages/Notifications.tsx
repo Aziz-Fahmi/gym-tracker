@@ -24,7 +24,7 @@ import { BackButton } from "../components/BackButton";
 import { EmptyState } from "../components/FeedSection";
 import { SwipeToDelete } from "../components/SwipeToDelete";
 import { formatDateEU } from "../lib/dateFormat";
-import { dismissFollowerEntry, getDismissedFollowerIds, markFollowersSeen } from "../lib/notifications";
+import { dismissFollowerEntry, getDismissedFollowerIds, getFollowersLastSeen, markFollowersSeen } from "../lib/notifications";
 import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
 import { useT } from "../i18n/I18nContext";
 
@@ -110,6 +110,11 @@ export default function Notifications() {
   const [coachingActors, setCoachingActors] = useState<CommentAuthor[]>([]);
   const [coachingActorFilter, setCoachingActorFilter] = useState<string | null>(null);
   const scrollRestoredRef = useRef(false);
+  // Snapshotted once, BEFORE markFollowersSeen() below bumps it to now — the
+  // Followers tab badge needs "how many arrived since my last visit", which
+  // would always read as zero if it read the marker after that same mount
+  // effect already updated it.
+  const followersLastSeenRef = useRef(getFollowersLastSeen());
 
   const requests = usePaginatedSection<FollowRequest>(getFollowRequests);
   const followers = usePaginatedSection<FollowerEntry>(getFollowers);
@@ -425,7 +430,11 @@ export default function Notifications() {
             {(
               [
                 ["activity", "Activity", 0] as const,
-                ["followers", t("notifications.followers"), requests.items.length] as const,
+                [
+                  "followers",
+                  t("notifications.followers"),
+                  requests.items.length + followers.items.filter((f) => new Date(f.createdAt) > followersLastSeenRef.current).length,
+                ] as const,
                 ...(user?.isAdmin ? [["coaching", "Coaching", coachingActors.length] as const] : []),
               ]
             ).map(([key, label, badge]) => (

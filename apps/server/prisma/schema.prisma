@@ -15,7 +15,7 @@ model User {
   // ---- Account / auth ----
   passwordHash String? // scrypt, see lib/auth.ts — null only for the pre-multi-user default row until backfilled
   handle       String? @unique // lowercase, used in public profile URLs (/u/:handle)
-  visibility   String  @default("public") // "public" | "private" — see lib/visibility.ts
+  visibility   String  @default("private") // "public" | "private" — see lib/visibility.ts; new accounts start private, requiring the owner to accept incoming follow requests
   timezone     String? // IANA name, e.g. "Europe/Paris" — defaults client-side from Intl at signup
   isAdmin      Boolean @default(false) // can mint invite codes
 
