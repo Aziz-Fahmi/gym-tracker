@@ -39,8 +39,10 @@ async function notifyAdminsOfWeekCompletion(userId: string, session: { id: strin
   // haven't gotten to last week's notification yet and the lifter finishes
   // this week too, replace it rather than stacking both (the "mark updated"
   // action for the newer one already covers the older, now-stale week).
+  // Already-resolved ones are left alone — they're locked history, not
+  // pending duplicates.
   await prisma.notification.deleteMany({
-    where: { recipientId: { in: admins.map((a) => a.id) }, actorId: userId, type: "powerSplitWeekCompleted" },
+    where: { recipientId: { in: admins.map((a) => a.id) }, actorId: userId, type: "powerSplitWeekCompleted", resolved: false },
   });
   await prisma.notification.createMany({
     data: admins.map((admin) => ({
@@ -96,9 +98,10 @@ async function notifyAdminsOfBodybuildingWeekCompletion(
   if (admins.length === 0) return;
 
   // Same reasoning as the Power Split side above — only the latest
-  // unresolved week per lifter should ever be sitting in Coaching.
+  // unresolved week per lifter should ever be pending; resolved ones stay
+  // as locked history.
   await prisma.notification.deleteMany({
-    where: { recipientId: { in: admins.map((a) => a.id) }, actorId: userId, type: "bodybuildingWeekCompleted" },
+    where: { recipientId: { in: admins.map((a) => a.id) }, actorId: userId, type: "bodybuildingWeekCompleted", resolved: false },
   });
   await prisma.notification.createMany({
     data: admins.map((admin) => ({

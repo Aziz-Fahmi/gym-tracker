@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, CaretDown, CaretRight, ChatCircle, Check, Lightning, ThumbsUp, UserCircle, UserCircleCheck, UserCircleMinus, UsersThree, UserPlus } from "@phosphor-icons/react";
+import { Bell, CaretDown, CaretRight, ChatCircle, Check, Lightning, LockSimple, ThumbsUp, UserCircle, UserCircleCheck, UserCircleMinus, UsersThree, UserPlus } from "@phosphor-icons/react";
 import { DropdownMenu } from "../components/DropdownMenu";
 import {
   acceptFollowRequest,
@@ -228,16 +228,15 @@ export default function Notifications() {
   async function handleResolveWeek(id: string) {
     setBusyId(id);
     try {
-      await resolveWeekNotification(id);
-      const resolved = coaching.items.find((n) => n.id === id);
-      coaching.setItems((list) => list.filter((n) => n.id !== id));
-      // Create-time dedup guarantees at most one open notification per
+      const updated = await resolveWeekNotification(id);
+      // Locked, not removed — stays in the list as history, just without
+      // the Mark updated button (see renderNotification's resolved branch).
+      coaching.setItems((list) => list.map((n) => (n.id === id ? updated : n)));
+      // Create-time dedup guarantees at most one pending notification per
       // lifter, so resolving it also means they drop out of the filter
       // dropdown — clear the filter if it was pinned to them.
-      if (resolved) {
-        setCoachingActors((list) => list.filter((a) => a.id !== resolved.actor.id));
-        setCoachingActorFilter((f) => (f === resolved.actor.id ? null : f));
-      }
+      setCoachingActors((list) => list.filter((a) => a.id !== updated.actor.id));
+      setCoachingActorFilter((f) => (f === updated.actor.id ? null : f));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -320,7 +319,10 @@ export default function Notifications() {
         <SwipeToDelete key={n.id} onDelete={() => handleDeleteNotification(section, n.id)} onClick={() => navigate(coachPath, { state: { forUserName: who } })}>
           <div
             className="flex items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer"
-            style={{ background: n.read ? "var(--color-surface)" : "color-mix(in oklab, var(--neon) 8%, var(--color-surface))" }}
+            style={{
+              background: n.resolved ? "var(--color-surface)" : n.read ? "var(--color-surface)" : "color-mix(in oklab, var(--neon) 8%, var(--color-surface))",
+              opacity: n.resolved ? 0.55 : 1,
+            }}
           >
             <span
               className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
@@ -332,21 +334,29 @@ export default function Notifications() {
               <div className="text-[15px] leading-snug">
                 <span className="font-medium">{who}</span> completed Week {n.powerSplitWeekNumber} of their {splitLabel}
               </div>
-              <div className="text-xs flex items-center gap-1 mt-0.5 font-semibold" style={{ color: "var(--color-accent)" }}>
-                Update their next week <CaretRight size={11} weight="bold" />
-              </div>
+              {!n.resolved && (
+                <div className="text-xs flex items-center gap-1 mt-0.5 font-semibold" style={{ color: "var(--color-accent)" }}>
+                  Update their next week <CaretRight size={11} weight="bold" />
+                </div>
+              )}
             </div>
-            <button
-              disabled={busyId === n.id}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleResolveWeek(n.id);
-              }}
-              className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold"
-              style={{ background: "var(--neon)", color: "#0a0a0a" }}
-            >
-              Mark updated
-            </button>
+            {n.resolved ? (
+              <span className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold" style={{ color: "var(--color-neutral-500)" }}>
+                <LockSimple size={12} weight="bold" /> Updated
+              </span>
+            ) : (
+              <button
+                disabled={busyId === n.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleResolveWeek(n.id);
+                }}
+                className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold"
+                style={{ background: "var(--neon)", color: "#0a0a0a" }}
+              >
+                Mark updated
+              </button>
+            )}
           </div>
         </SwipeToDelete>
       );
@@ -416,7 +426,7 @@ export default function Notifications() {
               [
                 ["activity", "Activity", 0] as const,
                 ["followers", t("notifications.followers"), requests.items.length] as const,
-                ...(user?.isAdmin ? [["coaching", "Coaching", coaching.items.length] as const] : []),
+                ...(user?.isAdmin ? [["coaching", "Coaching", coachingActors.length] as const] : []),
               ]
             ).map(([key, label, badge]) => (
               <button
@@ -449,15 +459,17 @@ export default function Notifications() {
               {coachingActors.length > 0 && (
                 <DropdownMenu
                   trigger={
-                    <span className="flex items-center gap-1.5">
-                      {coachingActorFilter
-                        ? coachingActors.find((a) => a.id === coachingActorFilter)?.name ||
-                          `@${coachingActors.find((a) => a.id === coachingActorFilter)?.handle}`
-                        : "All lifters"}
+                    <span className="flex-1 min-w-0 flex items-center justify-between">
+                      <span className="truncate">
+                        {coachingActorFilter
+                          ? coachingActors.find((a) => a.id === coachingActorFilter)?.name ||
+                            `@${coachingActors.find((a) => a.id === coachingActorFilter)?.handle}`
+                          : "All lifters"}
+                      </span>
                       <CaretDown size={12} weight="bold" />
                     </span>
                   }
-                  triggerClassName="self-start h-10 px-3.5 rounded-full text-sm font-semibold flex items-center gap-1.5"
+                  triggerClassName="w-full h-11 px-4 rounded-full text-sm font-semibold flex items-center"
                   triggerStyle={{ background: "var(--color-surface)", color: "var(--color-text)" }}
                   items={[
                     {

@@ -623,6 +623,11 @@ model Notification {
   powerSplitWeekNumber Int?
   bodybuildingProgramId String?
   read          Boolean         @default(false)
+  // "powerSplitWeekCompleted"/"bodybuildingWeekCompleted" only — set once the
+  // admin taps "Mark updated". A resolved coaching notification stays in the
+  // list as locked history (no more Mark updated button, can't double-fire
+  // the client's "weekUpdated" notice) instead of being deleted outright.
+  resolved      Boolean         @default(false)
   createdAt     DateTime        @default(now())
 
   @@index([recipientId, read])

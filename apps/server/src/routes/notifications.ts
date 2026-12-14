@@ -12,13 +12,15 @@ export const notificationsRouter = Router();
 // types) see a "Coaching" tab at all.
 const COACHING_TYPES = ["powerSplitWeekCompleted", "bodybuildingWeekCompleted"];
 
-// sessions.ts now dedupes at creation time, but notifications created
-// before that fix can still have more than one open row per (lifter, type)
-// sitting in an admin's Coaching list — self-heal by collapsing down to
-// just the newest on every read, rather than needing a one-off migration.
+// sessions.ts now dedupes unresolved notifications at creation time, but
+// notifications created before that fix can still have more than one open
+// (unresolved) row per (lifter, type) sitting in an admin's Coaching list —
+// self-heal by collapsing down to just the newest unresolved one on every
+// read, rather than needing a one-off migration. Already-resolved rows are
+// locked history and never touched here.
 async function dedupeCoachingNotifications(recipientId: string) {
   const rows = await prisma.notification.findMany({
-    where: { recipientId, type: { in: COACHING_TYPES } },
+    where: { recipientId, type: { in: COACHING_TYPES }, resolved: false },
     orderBy: { createdAt: "desc" },
     select: { id: true, actorId: true, type: true },
   });
@@ -55,7 +57,11 @@ notificationsRouter.get(
     };
     const rows = await prisma.notification.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      // Coaching mixes still-pending items with locked history — pending
+      // ones always float to the top regardless of age, so the admin never
+      // has to scroll past old resolved weeks to find who needs action.
+      orderBy:
+        section === "coaching" ? [{ resolved: "asc" }, { createdAt: "desc" }] : { createdAt: "desc" },
       skip: offset,
       take: limit + 1,
       include: { actor: { select: authorSelect } },
@@ -65,17 +71,18 @@ notificationsRouter.get(
 );
 
 // GET /api/notifications/coaching-actors — distinct lifters who currently
-// have an open Coaching notification, for the Coaching tab's user filter
-// dropdown. Not paginated — this is a short list by construction, since
-// GET /resolve-week + the create-time dedup in sessions.ts guarantee at most
-// one open notification per lifter at a time.
+// have an UNRESOLVED Coaching notification, for the Coaching tab's user
+// filter dropdown — this is "who still needs action", not everyone with
+// any coaching history. Not paginated — this is a short list by
+// construction, since resolve-week + the create-time dedup in sessions.ts
+// guarantee at most one pending notification per lifter at a time.
 notificationsRouter.get(
   "/coaching-actors",
   asyncHandler(async (req, res) => {
     const user = req.user!;
     await dedupeCoachingNotifications(user.id);
     const rows = await prisma.notification.findMany({
-      where: { recipientId: user.id, type: { in: COACHING_TYPES } },
+      where: { recipientId: user.id, type: { in: COACHING_TYPES }, resolved: false },
       distinct: ["actorId"],
       orderBy: { createdAt: "desc" },
       select: { actor: { select: authorSelect } },
@@ -110,15 +117,17 @@ notificationsRouter.post(
 // POST /api/notifications/:id/resolve-week — the admin's "I've prepped their
 // next week" action on a coaching notification: tells the lifter their new
 // week is ready (a fresh "weekUpdated" notification, landing in THEIR
-// regular activity section) and clears this one out of the admin's Coaching
-// list. Week number advances by one from the week that just closed — that's
-// the week the admin was just updating.
+// regular activity section) and LOCKS this one — marked resolved rather
+// than deleted, so it stays as a record of what was already updated and
+// can't be tapped again to accidentally re-notify the lifter. Week number
+// advances by one from the week that just closed — that's the week the
+// admin was just updating.
 notificationsRouter.post(
   "/:id/resolve-week",
   asyncHandler(async (req, res) => {
     const user = req.user!;
     const n = await prisma.notification.findFirst({
-      where: { id: req.params.id, recipientId: user.id, type: { in: COACHING_TYPES } },
+      where: { id: req.params.id, recipientId: user.id, type: { in: COACHING_TYPES }, resolved: false },
     });
     if (!n) return res.status(404).json({ error: "Notification not found" });
 
@@ -132,8 +141,12 @@ notificationsRouter.post(
         powerSplitWeekNumber: n.powerSplitWeekNumber != null ? n.powerSplitWeekNumber + 1 : null,
       },
     });
-    await prisma.notification.delete({ where: { id: n.id } });
-    res.status(204).send();
+    const updated = await prisma.notification.update({
+      where: { id: n.id },
+      data: { resolved: true, read: true },
+      include: { actor: { select: authorSelect } },
+    });
+    res.json(updated);
   })
 );
 

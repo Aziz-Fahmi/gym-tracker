@@ -1317,6 +1317,9 @@ export interface NotificationDto {
   powerSplitWeekNumber: number | null;
   bodybuildingProgramId: string | null;
   read: boolean;
+  // "powerSplitWeekCompleted"/"bodybuildingWeekCompleted" only — set once
+  // the admin taps "Mark updated". Locked: no more action, kept as history.
+  resolved: boolean;
   createdAt: string;
 }
 export const getNotifications = (section: "activity" | "coaching", offset = 0, limit = 10, actorId?: string) =>
@@ -1331,9 +1334,9 @@ export const getUnreadNotificationCount = () => request<{ count: number }>("/not
 export const markNotificationsRead = () => request<void>("/notifications/read", { method: "POST" });
 export const deleteNotification = (id: string) => request<void>(`/notifications/${id}`, { method: "DELETE" });
 // The admin's "I've prepped their next week" action on a Coaching
-// notification — notifies the lifter their new week is ready and clears
-// this one out of the admin's own Coaching list.
-export const resolveWeekNotification = (id: string) => request<void>(`/notifications/${id}/resolve-week`, { method: "POST" });
+// notification — notifies the lifter their new week is ready and locks
+// this one (resolved: true) as history instead of removing it.
+export const resolveWeekNotification = (id: string) => request<NotificationDto>(`/notifications/${id}/resolve-week`, { method: "POST" });
 
 // ---- Find friends ----
 export interface UserSearchResult {
