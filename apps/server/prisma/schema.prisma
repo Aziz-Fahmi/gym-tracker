@@ -89,6 +89,7 @@ model User {
   adminEditsOnMe   AdminAuditLog[]  @relation("AdminEditTarget")
   likesGiven           Like[]
   commentsGiven        Comment[]
+  commentLikesGiven    CommentLike[]
   notificationsReceived Notification[] @relation("NotificationRecipient")
   notificationsCaused   Notification[] @relation("NotificationActor")
   powerSplitBlocks        PowerSplitBlock[]
@@ -591,8 +592,28 @@ model Comment {
   text          String
   createdAt     DateTime        @default(now())
 
+  // One level of nesting — a reply to a reply still flattens onto the
+  // original top-level comment, see routes/social.ts.
+  parent        Comment?        @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  parentId      String?
+  replies       Comment[]       @relation("CommentReplies")
+  likes         CommentLike[]
+
   @@index([sessionId])
   @@index([activityLogId])
+  @@index([parentId])
+}
+
+model CommentLike {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  commentId String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, commentId])
+  @@index([commentId])
 }
 
 // One row per like/comment aimed at a post the recipient owns (never created

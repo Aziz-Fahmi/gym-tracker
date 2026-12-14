@@ -1279,6 +1279,11 @@ export interface CommentDto {
   text: string;
   createdAt: string;
   user: CommentAuthor;
+  parentId: string | null;
+  likeCount: number;
+  likedByMe: boolean;
+  // Only present on top-level comments — one level of nesting.
+  replies?: CommentDto[];
 }
 export interface LikesResponse {
   count: number;
@@ -1293,10 +1298,13 @@ export const getLikes = (target: PostTarget, id: string) =>
   request<LikesResponse>(`/social/likes?target=${target}&id=${id}`);
 
 export const getComments = (target: PostTarget, id: string) =>
-  request<CommentDto[]>(`/social/comments?target=${target}&id=${id}`);
+  request<CommentDto[]>(`/social/comments?target=${target}&id=${id}`, { skipCache: true });
 
-export const postComment = (target: PostTarget, id: string, text: string) =>
-  request<CommentDto>("/social/comments", { method: "POST", body: JSON.stringify({ target, id, text }) });
+export const postComment = (target: PostTarget, id: string, text: string, parentId?: string) =>
+  request<CommentDto>("/social/comments", { method: "POST", body: JSON.stringify({ target, id, text, parentId }) });
+
+export const toggleCommentLike = (commentId: string) =>
+  request<{ liked: boolean; count: number }>(`/social/comments/${commentId}/like`, { method: "POST" });
 
 export const deleteComment = (commentId: string) => request<void>(`/social/comments/${commentId}`, { method: "DELETE" });
 
@@ -1304,7 +1312,7 @@ export const deleteComment = (commentId: string) => request<void>(`/social/comme
 // follow-request/followers lists in follows.ts, which stay locally-seen) ----
 export interface NotificationDto {
   id: string;
-  type: "like" | "comment" | "powerSplitWeekCompleted" | "bodybuildingWeekCompleted" | "bodybuildingSplitUpdated" | "weekUpdated";
+  type: "like" | "comment" | "commentReply" | "commentLike" | "powerSplitWeekCompleted" | "bodybuildingWeekCompleted" | "bodybuildingSplitUpdated" | "weekUpdated";
   actor: CommentAuthor;
   sessionId: string | null;
   activityLogId: string | null;

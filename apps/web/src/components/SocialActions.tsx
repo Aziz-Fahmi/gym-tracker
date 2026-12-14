@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ThumbsUp, ChatCircle, Trash } from "@phosphor-icons/react";
-import { CommentAuthor, CommentDto, deleteComment, getComments, PostTarget, postComment, toggleLike } from "../api";
+import { ThumbsUp, ChatCircle, Trash, Heart, X } from "@phosphor-icons/react";
+import { CommentAuthor, CommentDto, deleteComment, getComments, PostTarget, postComment, toggleCommentLike, toggleLike } from "../api";
 import { useConfirm } from "./ConfirmDialog";
 import { resizeTextarea } from "../pages/ActiveSession";
 import { COMMENT_MAX_LENGTH, isAtCharLimit } from "../lib/inputLimits";
@@ -95,6 +95,62 @@ export function SocialBar({
   );
 }
 
+// One comment or reply row — Reply + heart-like actions under the text,
+// shared between top-level comments and their (one level of) replies.
+function CommentRow({
+  c,
+  selfId,
+  isOwner,
+  onReply,
+  onDelete,
+  onToggleLike,
+}: {
+  c: CommentDto;
+  selfId: string | null;
+  isOwner: boolean;
+  onReply: () => void;
+  onDelete: () => void;
+  onToggleLike: () => void;
+}) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <Avatar user={c.user} size={32} />
+      <div className="flex-1 min-w-0">
+        <div className="flex items-baseline gap-1.5 flex-wrap">
+          <span className="text-sm font-semibold">{c.user.name || (c.user.handle ? `@${c.user.handle}` : "User")}</span>
+          <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+            {timeAgo(c.createdAt)}
+          </span>
+        </div>
+        <p className="text-sm leading-snug break-words">{c.text}</p>
+        <div className="flex items-center gap-3 mt-1">
+          <button onClick={onReply} className="text-xs font-semibold" style={{ color: "var(--color-neutral-500)" }}>
+            Reply
+          </button>
+          {c.likeCount > 0 && (
+            <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+              {c.likeCount} like{c.likeCount === 1 ? "" : "s"}
+            </span>
+          )}
+        </div>
+      </div>
+      <button
+        onClick={onToggleLike}
+        aria-label="Like comment"
+        className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
+        style={{ color: c.likedByMe ? "var(--color-accent)" : "var(--color-neutral-500)" }}
+      >
+        <Heart size={15} weight={c.likedByMe ? "fill" : "regular"} />
+      </button>
+      {(c.userId === selfId || isOwner) && (
+        <button onClick={onDelete} aria-label="Delete comment" className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
+          <Trash size={13} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 // Bottom sheet with the full comment thread + composer — reachable from the
 // feed card's comment icon or the detail page. Portaled to document.body so
 // it always covers the true viewport instead of being clipped/positioned by
@@ -126,6 +182,14 @@ export function CommentsSheet({
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [commentWarning, setCommentWarning] = useState(false);
+  // The top-level comment id the next post nests under, plus whose name to
+  // show in the "Replying to" header (a reply-to-a-reply still nests under
+  // the same top-level id — flattened to one level deep).
+  const [replyingTo, setReplyingTo] = useState<{ topId: string; name: string } | null>(null);
+
+  function totalCount(list: CommentDto[]) {
+    return list.reduce((n, c) => n + 1 + (c.replies?.length ?? 0), 0);
+  }
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
@@ -139,20 +203,31 @@ export function CommentsSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, id]);
 
+  function startReply(topId: string, authorName: string, mention?: string) {
+    setReplyingTo({ topId, name: authorName });
+    setText(mention ? `@${mention} ` : "");
+  }
+
   async function handlePost() {
     const trimmed = text.trim();
     if (!trimmed || posting) return;
     setPosting(true);
     setError(null);
     try {
-      const comment = await postComment(target, id, trimmed);
+      const comment = await postComment(target, id, trimmed, replyingTo?.topId);
       setComments((prev) => {
-        if (prev.length === 0) onFirstComment?.(comment);
-        const next = [...prev, comment];
-        onCommentCountChange(next.length);
+        let next: CommentDto[];
+        if (replyingTo) {
+          next = prev.map((c) => (c.id === replyingTo.topId ? { ...c, replies: [...(c.replies ?? []), comment] } : c));
+        } else {
+          if (prev.length === 0) onFirstComment?.(comment);
+          next = [...prev, comment];
+        }
+        onCommentCountChange(totalCount(next));
         return next;
       });
       setText("");
+      setReplyingTo(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -160,18 +235,42 @@ export function CommentsSheet({
     }
   }
 
-  async function handleDelete(commentId: string) {
+  async function handleDelete(commentId: string, topId?: string) {
     const ok = await confirm("Delete this comment?");
     if (!ok) return;
     try {
       await deleteComment(commentId);
       setComments((prev) => {
-        const next = prev.filter((c) => c.id !== commentId);
-        onCommentCountChange(next.length);
+        let next: CommentDto[];
+        if (topId) {
+          next = prev.map((c) => (c.id === topId ? { ...c, replies: (c.replies ?? []).filter((r) => r.id !== commentId) } : c));
+        } else {
+          next = prev.filter((c) => c.id !== commentId);
+        }
+        onCommentCountChange(totalCount(next));
         return next;
       });
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  async function handleToggleCommentLike(commentId: string, topId?: string) {
+    setComments((prev) => {
+      const flip = (c: CommentDto): CommentDto =>
+        c.id === commentId ? { ...c, likedByMe: !c.likedByMe, likeCount: c.likedByMe ? Math.max(0, c.likeCount - 1) : c.likeCount + 1 } : c;
+      if (topId) return prev.map((c) => (c.id === topId ? { ...c, replies: (c.replies ?? []).map(flip) } : c));
+      return prev.map(flip);
+    });
+    try {
+      const res = await toggleCommentLike(commentId);
+      setComments((prev) => {
+        const apply = (c: CommentDto): CommentDto => (c.id === commentId ? { ...c, likedByMe: res.liked, likeCount: res.count } : c);
+        if (topId) return prev.map((c) => (c.id === topId ? { ...c, replies: (c.replies ?? []).map(apply) } : c));
+        return prev.map(apply);
+      });
+    } catch {
+      // best-effort — a transient failure just leaves the optimistic state, next fetch reconciles it
     }
   }
 
@@ -191,27 +290,27 @@ export function CommentsSheet({
           </div>
         ) : (
           comments.map((c) => (
-            <div key={c.id} className="flex items-start gap-2.5">
-              <Avatar user={c.user} size={32} />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-baseline gap-1.5 flex-wrap">
-                  <span className="text-sm font-semibold">{c.user.name || (c.user.handle ? `@${c.user.handle}` : "User")}</span>
-                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                    {timeAgo(c.createdAt)}
-                  </span>
+            <div key={c.id} className="flex flex-col gap-2.5">
+              <CommentRow
+                c={c}
+                selfId={selfId}
+                isOwner={isOwner}
+                onReply={() => startReply(c.id, c.user.name || c.user.handle || "User")}
+                onDelete={() => handleDelete(c.id)}
+                onToggleLike={() => handleToggleCommentLike(c.id)}
+              />
+              {(c.replies ?? []).map((r) => (
+                <div key={r.id} className="ml-9">
+                  <CommentRow
+                    c={r}
+                    selfId={selfId}
+                    isOwner={isOwner}
+                    onReply={() => startReply(c.id, r.user.name || r.user.handle || "User", r.user.handle || r.user.name || undefined)}
+                    onDelete={() => handleDelete(r.id, c.id)}
+                    onToggleLike={() => handleToggleCommentLike(r.id, c.id)}
+                  />
                 </div>
-                <p className="text-sm leading-snug break-words">{c.text}</p>
-              </div>
-              {(c.userId === selfId || isOwner) && (
-                <button
-                  onClick={() => handleDelete(c.id)}
-                  aria-label="Delete comment"
-                  className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
-                  style={{ color: "var(--color-neutral-500)" }}
-                >
-                  <Trash size={13} />
-                </button>
-              )}
+              ))}
             </div>
           ))
         )}
@@ -221,6 +320,23 @@ export function CommentsSheet({
           </p>
         )}
       </div>
+      {replyingTo && (
+        <div className="flex items-center justify-between px-4 py-1.5 shrink-0 text-xs" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-400)" }}>
+          <span>
+            Replying to <span className="font-semibold">{replyingTo.name}</span>
+          </span>
+          <button
+            onClick={() => {
+              setReplyingTo(null);
+              setText("");
+            }}
+            aria-label="Cancel reply"
+            className="w-5 h-5 rounded-full flex items-center justify-center"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
       <div
         className="flex items-center gap-2 p-3 shrink-0"
         style={{ borderTop: "1px solid var(--color-neutral-800)", paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}

@@ -384,15 +384,22 @@ export default function Notifications() {
           <NotifAvatar pictureUrl={n.actor.pictureUrl} name={n.actor.name} />
           <div className="flex-1 min-w-0">
             <div className="text-[15px] leading-snug">
-              <span className="font-medium">{who}</span> {n.type === "like" ? "liked your workout" : "commented on your workout"}
+              <span className="font-medium">{who}</span>{" "}
+              {n.type === "like"
+                ? "liked your workout"
+                : n.type === "commentLike"
+                ? "liked your comment"
+                : n.type === "commentReply"
+                ? "replied to your comment"
+                : "commented on your workout"}
             </div>
-            {n.type === "comment" && n.commentText && (
+            {(n.type === "comment" || n.type === "commentReply") && n.commentText && (
               <div className="text-xs truncate" style={{ color: "var(--color-neutral-500)" }}>
                 "{n.commentText}"
               </div>
             )}
             <div className="text-xs flex items-center gap-1 mt-0.5" style={{ color: "var(--color-neutral-500)" }}>
-              {n.type === "like" ? <ThumbsUp size={11} weight="bold" /> : <ChatCircle size={11} weight="bold" />} {formatDateEU(n.createdAt)}
+              {n.type === "like" || n.type === "commentLike" ? <ThumbsUp size={11} weight="bold" /> : <ChatCircle size={11} weight="bold" />} {formatDateEU(n.createdAt)}
             </div>
           </div>
         </div>
