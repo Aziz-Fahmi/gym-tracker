@@ -538,8 +538,7 @@ function DayTable({
                     </tr>
                     {ex.groups.map((g, groupIndex) => (
                       <tr key={groupIndex} style={{ borderTop: "1px dashed var(--color-neutral-800)" }}>
-                        <td />
-                        <td className="px-1 py-1 text-center">
+                        <td colSpan={2} className="px-1.5 py-1 text-center">
                           <button
                             onClick={() => setTypeSheetFor({ exIndex, groupIndex })}
                             aria-label="Choose set type"
