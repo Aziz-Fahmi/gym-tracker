@@ -493,8 +493,8 @@ function DayTable({
             <table className="text-[11px] w-full" style={{ borderCollapse: "collapse", minWidth: 420 }}>
               <thead>
                 <tr style={{ background: "var(--color-neutral-800)" }}>
-                  <th className="text-left font-semibold px-1.5 py-1.5">Exercise</th>
-                  <th className="text-center font-semibold px-1 py-1.5 text-[12px]" style={{ width: 62 }}>Type</th>
+                  <th className="text-left font-semibold px-1.5 py-1.5" style={{ width: 150 }}>Exercise</th>
+                  <th className="text-center font-semibold px-1 py-1.5 text-[12px]" style={{ width: 34 }}>Type</th>
                   <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Sets</th>
                   <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Reps</th>
                   <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Wt (kg)</th>
@@ -506,7 +506,7 @@ function DayTable({
                 {editor.draft.map((ex, exIndex) => (
                   <Fragment key={exIndex}>
                     <tr style={{ borderTop: exIndex === 0 ? "none" : "2px solid var(--color-neutral-700)" }}>
-                      <td colSpan={6} className="px-1.5 py-1.5">
+                      <td className="px-1.5 py-1.5" colSpan={6}>
                         <div className="flex items-center gap-1.5">
                           <button
                             onClick={() => setReplaceExIndex(exIndex)}
@@ -538,7 +538,8 @@ function DayTable({
                       </td>
                     </tr>
                     <tr style={{ background: "var(--color-neutral-900)" }}>
-                      <td colSpan={2} className="text-center font-semibold px-1 py-1 text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
+                      <td />
+                      <td className="text-center font-semibold px-1 py-1 text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
                         Type
                       </td>
                       <td className="text-center font-semibold px-1 py-1 text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
@@ -557,7 +558,8 @@ function DayTable({
                     </tr>
                     {ex.groups.map((g, groupIndex) => (
                       <tr key={groupIndex} style={{ borderTop: "1px dashed var(--color-neutral-800)" }}>
-                        <td colSpan={2} className="px-1.5 py-1 text-center">
+                        <td />
+                        <td className="px-1 py-1 text-center">
                           <button
                             onClick={() => setTypeSheetFor({ exIndex, groupIndex })}
                             aria-label="Choose set type"
