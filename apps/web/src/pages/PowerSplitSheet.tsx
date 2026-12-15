@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Barbell, CalendarBlank, CaretDown, FileText, Sliders, Trash } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Barbell, CalendarBlank, CaretDown, FileText, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
+import type { Exercise } from "@gym-tracker/shared";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import {
@@ -21,10 +22,11 @@ import { ChartInfoButton } from "../components/ChartInfo";
 import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
+import { AddExercisePortal, EditableExerciseCard, usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
 import { PowerSplitReference } from "../components/PowerSplitReference";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
-import { deletePowerSplitBlock, getPowerSplitBlock, listSessions, PsBlock, PsDayId, PsExerciseBlock } from "../api";
+import { deletePowerSplitBlock, getExercises, getPowerSplitBlock, listSessions, PsBlock, PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, resetPowerSplitWeekOverride } from "../api";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
@@ -95,6 +97,8 @@ export default function PowerSplitSheet() {
   const [hideRPE, setHideRPE] = usePersistedToggle(DISPLAY_TOGGLE_KEYS.hideRPE, false);
   const [deleting, setDeleting] = useState(false);
   const { confirm, dialog } = useConfirm();
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -102,6 +106,11 @@ export default function PowerSplitSheet() {
       .then(setBlock)
       .catch((e) => setError((e as Error).message));
   }, [id]);
+
+  // Needed for the picture icons in the in-place editor's exercise cards.
+  useEffect(() => {
+    getExercises().then(setExercises).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (id && weekNumber != null) setPersistedWeek(id, weekNumber);
@@ -155,6 +164,20 @@ export default function PowerSplitSheet() {
     }
   }
 
+  async function handleResetWeek() {
+    const ok = await confirm(`Reset Week ${weekNumber} to the generated numbers? This discards every hand edit on all 4 days.`);
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const updated = await resetPowerSplitWeekOverride(blockId, weekNumber as number);
+      setBlock(updated);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const isClosed = !!block.closedAt;
 
   return (
@@ -203,9 +226,21 @@ export default function PowerSplitSheet() {
           style={{ background: "var(--neon)", color: "#0a0a0a" }}
         >
           <FileText size={14} weight="bold" />
-          Sheet view
+          Weekly sheet view
         </button>
       </div>
+
+      {!isClosed && Object.keys(currentBlock.weekOverrides).some((k) => k.startsWith(`${weekNumber}-`)) && (
+        <button
+          onClick={handleResetWeek}
+          disabled={busy}
+          className="self-start text-xs font-semibold flex items-center gap-1 disabled:opacity-30"
+          style={{ color: "var(--color-neutral-500)" }}
+        >
+          <ArrowCounterClockwise size={12} />
+          Reset Week {weekNumber} to generated
+        </button>
+      )}
 
       {!isClosed && weekNumber != null && id && (
         <PowerSplitStatusCard
@@ -264,14 +299,22 @@ export default function PowerSplitSheet() {
         {([1, 2, 3, 4] as PsDayId[]).map((dayId) => (
           <DayTable
             key={dayId}
+            blockId={blockId}
+            weekNumber={weekNumber as number}
             dayId={dayId}
             exercises={week.days[dayId]}
+            exerciseImages={exercises}
+            maxes={currentBlock.maxes}
+            plates={currentBlock.plates}
+            locked={isClosed || week.locked}
             unit={weightUnit}
             hideWarmups={hideWarmups}
             hideAccessories={hideAccessories}
             hideBodybuilding={hideBodybuilding}
             hideTM={hideTM}
             hideRPE={hideRPE}
+            onBlockUpdate={setBlock}
+            confirm={confirm}
           />
         ))}
       </div>
@@ -321,24 +364,41 @@ function buildGroups(exercises: PsExerciseBlock[], unit: "kg" | "lbs"): SheetExe
 }
 
 function DayTable({
+  blockId,
+  weekNumber,
   dayId,
   exercises,
+  exerciseImages,
+  maxes,
+  plates,
+  locked,
   unit,
   hideWarmups,
   hideAccessories,
   hideBodybuilding,
   hideTM,
   hideRPE,
+  onBlockUpdate,
+  confirm,
 }: {
+  blockId: string;
+  weekNumber: number;
   dayId: PsDayId;
   exercises: PsExerciseBlock[];
+  exerciseImages: Exercise[];
+  maxes: PsMaxes;
+  plates: PsPlateSettings;
+  locked: boolean;
   unit: "kg" | "lbs";
   hideWarmups: boolean;
   hideAccessories: boolean;
   hideBodybuilding: boolean;
   hideTM: boolean;
   hideRPE: boolean;
+  onBlockUpdate: (updated: PsBlock) => void;
+  confirm: (message: string) => Promise<boolean>;
 }) {
+  const editor = usePowerSplitDayEditor({ blockId, weekNumber, dayId, maxes, plates, onSaved: onBlockUpdate, confirm });
   const groups = useMemo(() => {
     const all = buildGroups(exercises, unit);
     return all
@@ -351,7 +411,7 @@ function DayTable({
   // across every block/week since the key doesn't include either, matching
   // how a lifter thinks of "Day 2" as the same slot block over block.
   const [collapsed, setCollapsed] = usePersistedToggle(`gym-tracker-power-split-sheet-day-${dayId}-collapsed`, false);
-  if (groups.length === 0) return null;
+  if (groups.length === 0 && !editor.editing) return null;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -384,14 +444,70 @@ function DayTable({
             }
           />
         </span>
-        <CaretDown
-          size={14}
-          weight="bold"
-          color="var(--color-neutral-500)"
-          className="ml-auto mr-1"
-          style={{ transform: collapsed ? "rotate(0deg)" : "rotate(180deg)", transition: "transform 0.25s ease" }}
-        />
+        {!locked && (
+          <span onClick={(e) => e.stopPropagation()} className="ml-auto flex items-center gap-1.5">
+            {editor.editing ? (
+              <>
+                <button onClick={editor.cancel} disabled={editor.saving} className="h-6 px-2 rounded-full text-[11px] font-semibold disabled:opacity-30" style={{ color: "var(--color-neutral-400)" }}>
+                  Cancel
+                </button>
+                <button onClick={editor.save} disabled={editor.saving} className="h-6 px-2.5 rounded-full text-[11px] font-semibold disabled:opacity-40" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+                  {editor.saving ? "Saving..." : "Save"}
+                </button>
+              </>
+            ) : (
+              <button onClick={() => editor.enter(exercises)} aria-label="Edit this day's numbers" className="h-6 px-2 rounded-full flex items-center gap-1 text-[11px] font-semibold" style={{ color: "var(--color-accent)" }}>
+                <PencilSimple size={12} weight="bold" />
+                Edit
+              </button>
+            )}
+          </span>
+        )}
+        {!editor.editing && (
+          <CaretDown
+            size={14}
+            weight="bold"
+            color="var(--color-neutral-500)"
+            className={locked ? "ml-auto mr-1" : "mr-1"}
+            style={{ transform: collapsed ? "rotate(0deg)" : "rotate(180deg)", transition: "transform 0.25s ease" }}
+          />
+        )}
       </button>
+
+      {editor.editing && editor.draft && (
+        <div className="flex flex-col gap-2.5">
+          {editor.draft.map((ex, exIndex) => (
+            <EditableExerciseCard
+              key={`${ex.exerciseName}-${ex.lineId}-${exIndex}`}
+              ex={ex}
+              image={exerciseImages.find((e) => e.name === ex.exerciseName)}
+              onChangeWeightKg={(groupIndex, kg) => editor.setGroupWeightKg(exIndex, groupIndex, ex, kg)}
+              onChangePercent={(groupIndex, pct) => editor.setGroupPercent(exIndex, groupIndex, ex, pct)}
+              onChangeReps={(groupIndex, reps) => editor.updateGroup(exIndex, groupIndex, { reps })}
+              onChangeSets={(groupIndex, sets) => editor.updateGroup(exIndex, groupIndex, { sets })}
+              onAddGroup={() => editor.addGroup(exIndex)}
+              onRemoveGroup={(groupIndex) => editor.removeGroup(exIndex, groupIndex)}
+              onRemoveExercise={() => editor.removeExercise(exIndex)}
+            />
+          ))}
+          <button
+            onClick={() => editor.setAddingExercise(true)}
+            className="h-10 rounded-2xl flex items-center justify-center gap-2 text-xs font-semibold"
+            style={{ border: "1.5px dashed var(--color-neutral-700)", color: "var(--color-neutral-400)" }}
+          >
+            <Plus size={14} weight="bold" />
+            Add exercise
+          </button>
+          {editor.error && (
+            <p className="text-sm" style={{ color: "var(--danger)" }}>
+              {editor.error}
+            </p>
+          )}
+          <AddExercisePortal open={editor.addingExercise} onAdd={editor.handleAddExercise} onCancel={() => editor.setAddingExercise(false)} />
+        </div>
+      )}
+
+      {!editor.editing && (
       <div
         style={{
           display: "grid",
@@ -478,6 +594,7 @@ function DayTable({
         </table>
       </div>
       </div>
+      )}
     </div>
   );
 }

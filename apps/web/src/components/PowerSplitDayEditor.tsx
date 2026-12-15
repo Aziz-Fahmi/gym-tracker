@@ -1,0 +1,303 @@
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { Minus, Plus, Trash } from "@phosphor-icons/react";
+import type { Exercise } from "@gym-tracker/shared";
+import { barbellIncrementHalf, halfToKg, kgToHalf } from "@gym-tracker/shared";
+import { EntityImage } from "./EntityImage";
+import { ExercisePicker } from "./ExercisePicker";
+import { KgInput } from "./KgInput";
+import { roleForExercise, SPLIT_ROLE_STYLE } from "../lib/powerSplitDisplay";
+import { PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, PsSetGroup, setPowerSplitWeekOverride } from "../api";
+
+export function blankSetGroup(): PsSetGroup {
+  return {
+    key: "single",
+    sets: 3,
+    reps: 8,
+    weightHalf: 0,
+    targetPercent: null,
+    actualPercent: null,
+    prescribedRir: null,
+    estimatedRir: null,
+    calcChain: "hand-added",
+  };
+}
+
+// Shared in-place editing state/logic for one (week, day) of a Power Split
+// block — used by both the Day view (PowerSplitBlock.tsx, one day at a
+// time) and the Weekly sheet view (PowerSplitSheet.tsx, one instance per
+// day table), so a save from either place goes through the exact same
+// %TM<->weight math and the exact same endpoint, and both views pick up the
+// result the next time they read the block from the server.
+export function usePowerSplitDayEditor(opts: {
+  blockId: string;
+  weekNumber: number;
+  dayId: PsDayId;
+  maxes: PsMaxes;
+  plates: PsPlateSettings;
+  onSaved: (updated: import("../api").PsBlock) => void;
+  confirm: (message: string) => Promise<boolean>;
+}) {
+  const { blockId, weekNumber, dayId, maxes, plates, onSaved, confirm } = opts;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<PsExerciseBlock[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [addingExercise, setAddingExercise] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function maxHalfForLiftId(liftId: PsExerciseBlock["liftId"]): number | null {
+    if (liftId === "squat") return maxes.squatHalf;
+    if (liftId === "bench") return maxes.benchHalf;
+    if (liftId === "deadlift") return maxes.deadliftHalf;
+    if (liftId === "ohp") return maxes.ohpHalf;
+    return null;
+  }
+
+  function enter(source: PsExerciseBlock[]) {
+    setDraft(source.map((ex) => ({ ...ex, groups: ex.groups.map((g) => ({ ...g })) })));
+    setError(null);
+    setEditing(true);
+  }
+  function cancel() {
+    setEditing(false);
+    setDraft(null);
+    setError(null);
+  }
+
+  function updateGroup(exIndex: number, groupIndex: number, patch: Partial<PsSetGroup>) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const next = [...prev];
+      const ex = next[exIndex];
+      const groups = [...ex.groups];
+      groups[groupIndex] = { ...groups[groupIndex], ...patch };
+      next[exIndex] = { ...ex, groups };
+      return next;
+    });
+  }
+  function setGroupWeightKg(exIndex: number, groupIndex: number, ex: PsExerciseBlock, weightKg: number) {
+    const weightHalf = kgToHalf(weightKg);
+    const maxHalf = maxHalfForLiftId(ex.liftId);
+    const targetPercent = maxHalf ? Math.round((weightHalf / maxHalf) * 100) : null;
+    updateGroup(exIndex, groupIndex, { weightHalf, targetPercent, actualPercent: targetPercent });
+  }
+  function setGroupPercent(exIndex: number, groupIndex: number, ex: PsExerciseBlock, pct: number) {
+    const maxHalf = maxHalfForLiftId(ex.liftId);
+    if (!maxHalf) return;
+    const incrementHalf = barbellIncrementHalf(plates);
+    const weightHalf = Math.round((maxHalf * (pct / 100)) / incrementHalf) * incrementHalf;
+    updateGroup(exIndex, groupIndex, { weightHalf, targetPercent: pct, actualPercent: pct });
+  }
+  function addGroup(exIndex: number) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const next = [...prev];
+      const ex = next[exIndex];
+      const last = ex.groups[ex.groups.length - 1];
+      next[exIndex] = { ...ex, groups: [...ex.groups, last ? { ...last } : blankSetGroup()] };
+      return next;
+    });
+  }
+  async function removeGroup(exIndex: number, groupIndex: number) {
+    const ex = draft?.[exIndex];
+    if (!ex || ex.groups.length <= 1) return;
+    const ok = await confirm("Remove this set?");
+    if (!ok) return;
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const next = [...prev];
+      const target = next[exIndex];
+      next[exIndex] = { ...target, groups: target.groups.filter((_, i) => i !== groupIndex) };
+      return next;
+    });
+  }
+  async function removeExercise(exIndex: number) {
+    const ok = await confirm(`Remove ${draft?.[exIndex]?.exerciseName}?`);
+    if (!ok) return;
+    setDraft((prev) => (prev ? prev.filter((_, i) => i !== exIndex) : prev));
+  }
+  function handleAddExercise(picked: Exercise[]) {
+    setAddingExercise(false);
+    const ex = picked[0];
+    if (!ex) return;
+    setDraft((prev) => [...(prev ?? []), { exerciseName: ex.name, dayId, lineId: null, isMainLift: false, liftId: null, groups: [blankSetGroup()] }]);
+  }
+  async function save() {
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await setPowerSplitWeekOverride(blockId, { weekNumber, dayId, exercises: draft });
+      onSaved(updated);
+      setEditing(false);
+      setDraft(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return {
+    editing,
+    draft,
+    saving,
+    addingExercise,
+    error,
+    enter,
+    cancel,
+    save,
+    setAddingExercise,
+    updateGroup,
+    setGroupWeightKg,
+    setGroupPercent,
+    addGroup,
+    removeGroup,
+    removeExercise,
+    handleAddExercise,
+  };
+}
+
+// The in-place day editor's per-exercise card — every row directly
+// editable (reps/sets/weight, and %TM for a main lift, each keeping the
+// other two in sync), plus add/remove a set and remove the whole exercise.
+export function EditableExerciseCard({
+  ex,
+  image,
+  onChangeWeightKg,
+  onChangePercent,
+  onChangeReps,
+  onChangeSets,
+  onAddGroup,
+  onRemoveGroup,
+  onRemoveExercise,
+}: {
+  ex: PsExerciseBlock;
+  image?: Exercise;
+  onChangeWeightKg: (groupIndex: number, kg: number) => void;
+  onChangePercent: (groupIndex: number, pct: number) => void;
+  onChangeReps: (groupIndex: number, reps: number) => void;
+  onChangeSets: (groupIndex: number, sets: number) => void;
+  onAddGroup: () => void;
+  onRemoveGroup: (groupIndex: number) => void;
+  onRemoveExercise: () => void;
+}) {
+  const roleStyle = SPLIT_ROLE_STYLE[roleForExercise(ex)];
+  const cardBg = `color-mix(in oklab, ${roleStyle.background} 10%, var(--color-neutral-900))`;
+  return (
+    <div className="rounded-2xl p-3.5 flex flex-col gap-2.5" style={{ background: cardBg, borderLeft: `3px solid ${roleStyle.background}` }}>
+      <div className="flex items-center gap-2.5">
+        <span className="w-9 h-9 shrink-0 rounded-full overflow-hidden">
+          <EntityImage name={ex.exerciseName} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
+        </span>
+        <div className="flex-1 text-[14px] font-semibold truncate">{ex.exerciseName}</div>
+        <button onClick={onRemoveExercise} aria-label="Remove exercise" className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+          <Trash size={14} />
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        {ex.groups.map((g, groupIndex) => (
+          <div key={groupIndex} className="rounded-xl p-2.5 flex flex-col gap-2" style={{ background: "var(--color-surface)" }}>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => onChangeSets(groupIndex, Math.max(1, g.sets - 1))}
+                  aria-label="Fewer sets"
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "var(--color-neutral-800)" }}
+                >
+                  <Minus size={11} />
+                </button>
+                <span className="w-5 text-center text-xs font-semibold">{g.sets}</span>
+                <button
+                  onClick={() => onChangeSets(groupIndex, g.sets + 1)}
+                  aria-label="More sets"
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "var(--color-neutral-800)" }}
+                >
+                  <Plus size={11} />
+                </button>
+              </div>
+              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                ×
+              </span>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={g.reps}
+                onChange={(e) => onChangeReps(groupIndex, Math.max(1, Number(e.target.value) || 1))}
+                className="w-14 h-8 px-2 rounded-lg text-sm text-center outline-none"
+                style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+              />
+              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                reps
+              </span>
+              <div className="flex-1" />
+              {ex.groups.length > 1 && (
+                <button onClick={() => onRemoveGroup(groupIndex)} aria-label="Remove set" className="w-7 h-7 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
+                  <Trash size={12} />
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <KgInput
+                step={0.5}
+                max={500}
+                value={halfToKg(g.weightHalf)}
+                onChange={(kg) => onChangeWeightKg(groupIndex, kg)}
+                className="w-20 h-9 px-2.5 rounded-lg text-sm outline-none"
+                style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+              />
+              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                kg
+              </span>
+              {ex.liftId != null && (
+                <>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={g.targetPercent ?? ""}
+                    onChange={(e) => {
+                      const pct = Number(e.target.value);
+                      if (Number.isFinite(pct)) onChangePercent(groupIndex, pct);
+                    }}
+                    className="w-14 h-9 px-2 rounded-lg text-sm text-center outline-none"
+                    style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                  />
+                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                    %TM
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <button onClick={onAddGroup} className="h-9 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-300)" }}>
+        <Plus size={13} weight="bold" />
+        Add set
+      </button>
+    </div>
+  );
+}
+
+// Bottom-sheet exercise picker for "Add exercise" — portaled, same shell
+// every other bottom sheet in the app uses.
+export function AddExercisePortal({ open, onAdd, onCancel }: { open: boolean; onAdd: (exercises: Exercise[]) => void; onCancel: () => void }) {
+  if (!open) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end animate-gt-fade" style={{ background: "rgba(0,0,0,.6)" }} onClick={onCancel}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg mx-auto flex flex-col gap-3 p-4 pb-5 animate-gt-sheet"
+        style={{ background: "var(--color-surface)", borderRadius: "24px 24px 0 0", maxHeight: "85vh" }}
+      >
+        <div className="w-9 h-1 rounded-full mx-auto mb-1" style={{ background: "var(--color-neutral-700)" }} />
+        <ExercisePicker single onAdd={onAdd} onCancel={onCancel} />
+      </div>
+    </div>,
+    document.body
+  );
+}
