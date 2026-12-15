@@ -23,7 +23,7 @@ import { ChartInfoButton } from "../components/ChartInfo";
 import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
-import { usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
+import { AddExercisePortal, usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
 import { PowerSplitReference } from "../components/PowerSplitReference";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
@@ -401,8 +401,11 @@ function DayTable({
 }) {
   const validNames = useMemo(() => new Set(exerciseImages.map((e) => e.name)), [exerciseImages]);
   const editor = usePowerSplitDayEditor({ blockId, weekNumber, dayId, maxes, plates, onSaved: onBlockUpdate, confirm, validNames });
-  const datalistId = `ps-exercise-names-${dayId}`;
   const [typeSheetFor, setTypeSheetFor] = useState<{ exIndex: number; groupIndex: number } | null>(null);
+  // Picking/replacing which library exercise a row is, via the same
+  // searchable, image-backed library browser Day view's "Add exercise"
+  // uses — a hand-typed name field isn't enough on its own, per feedback.
+  const [replaceExIndex, setReplaceExIndex] = useState<number | null>(null);
   const groups = useMemo(() => {
     const all = buildGroups(exercises, unit);
     return all
@@ -486,11 +489,6 @@ function DayTable({
 
       {editor.editing && editor.draft && (
         <div className="flex flex-col gap-1.5">
-          <datalist id={datalistId}>
-            {exerciseImages.map((e) => (
-              <option key={e.id} value={e.name} />
-            ))}
-          </datalist>
           <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
             <table className="text-[11px] w-full" style={{ borderCollapse: "collapse", minWidth: 420 }}>
               <thead>
@@ -510,14 +508,17 @@ function DayTable({
                     <tr style={{ borderTop: exIndex === 0 ? "none" : "2px solid var(--color-neutral-700)" }}>
                       <td colSpan={6} className="px-1.5 py-1.5">
                         <div className="flex items-center gap-1.5">
-                          <input
-                            list={datalistId}
-                            value={ex.exerciseName}
-                            onChange={(e) => editor.updateExercise(exIndex, { exerciseName: e.target.value })}
-                            placeholder="Exercise name"
-                            className="flex-1 min-w-0 h-7 px-1.5 rounded text-[11px] outline-none"
-                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
-                          />
+                          <button
+                            onClick={() => setReplaceExIndex(exIndex)}
+                            className="flex-1 min-w-0 h-7 px-1.5 rounded text-[11px] text-left truncate"
+                            style={{
+                              border: "1px solid var(--color-neutral-800)",
+                              background: "var(--color-bg)",
+                              color: ex.exerciseName ? "var(--color-text)" : "var(--color-neutral-500)",
+                            }}
+                          >
+                            {ex.exerciseName || "Tap to pick an exercise"}
+                          </button>
                           <select
                             value={roleForExercise(ex) === "Top" || roleForExercise(ex) === "PracticeBench" ? "Main" : roleForExercise(ex)}
                             onChange={(e) => editor.updateExercise(exIndex, { displayRole: e.target.value as "Main" | "Accessory" | "Bodybuilding" })}
@@ -624,13 +625,23 @@ function DayTable({
             </table>
           </div>
           <button
-            onClick={editor.addBlankRow}
+            onClick={() => editor.setAddingExercise(true)}
             className="h-9 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold"
             style={{ border: "1.5px dashed var(--color-neutral-700)", color: "var(--color-neutral-400)" }}
           >
             <Plus size={13} weight="bold" />
             Add exercise row
           </button>
+          <AddExercisePortal open={editor.addingExercise} onAdd={editor.handleAddExercise} onCancel={() => editor.setAddingExercise(false)} />
+          <AddExercisePortal
+            open={replaceExIndex != null}
+            onAdd={(picked) => {
+              const ex = picked[0];
+              if (ex && replaceExIndex != null) editor.updateExercise(replaceExIndex, { exerciseName: ex.name });
+              setReplaceExIndex(null);
+            }}
+            onCancel={() => setReplaceExIndex(null)}
+          />
           {editor.error && (
             <p className="text-sm" style={{ color: "var(--danger)" }}>
               {editor.error}
