@@ -570,7 +570,7 @@ function DayTable({
                             {g.isWarmup ? "W" : g.isDropset ? "D" : g.isAmrap ? "A" : "—"}
                           </button>
                         </td>
-                        <td className="px-1 py-1">
+                        <td className="px-1 py-1 text-center">
                           <input
                             type="number"
                             inputMode="numeric"
@@ -580,7 +580,7 @@ function DayTable({
                             style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
                           />
                         </td>
-                        <td className="px-1 py-1">
+                        <td className="px-1 py-1 text-center">
                           <input
                             type="number"
                             inputMode="numeric"
@@ -590,7 +590,7 @@ function DayTable({
                             style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
                           />
                         </td>
-                        <td className="px-1 py-1">
+                        <td className="px-1 py-1 text-center">
                           <input
                             type="number"
                             inputMode="decimal"
@@ -601,7 +601,7 @@ function DayTable({
                             style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
                           />
                         </td>
-                        <td className="px-1 py-1">
+                        <td className="px-1 py-1 text-center">
                           {ex.liftId != null ? (
                             <input
                               type="number"
