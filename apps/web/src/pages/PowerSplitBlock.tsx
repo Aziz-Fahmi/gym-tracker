@@ -506,6 +506,9 @@ export default function PowerSplitBlockPage() {
               onChangePercent={(groupIndex, pct) => editor.setGroupPercent(exIndex, groupIndex, ex, pct)}
               onChangeReps={(groupIndex, reps) => editor.updateGroup(exIndex, groupIndex, { reps })}
               onChangeSets={(groupIndex, sets) => editor.updateGroup(exIndex, groupIndex, { sets })}
+              onChangeType={(groupIndex, type) =>
+                editor.updateGroup(exIndex, groupIndex, { isWarmup: type === "warmup", isDropset: type === "dropset", isAmrap: type === "amrap" })
+              }
               onAddGroup={() => editor.addGroup(exIndex)}
               onRemoveGroup={(groupIndex) => editor.removeGroup(exIndex, groupIndex)}
               onRemoveExercise={() => editor.removeExercise(exIndex)}

@@ -90,6 +90,7 @@ export interface SetGroup {
   estimatedRir: number | null;
   isAmrap?: boolean;
   isWarmup?: boolean;
+  isDropset?: boolean;
   calcChain: string; // "74% × 95 = 70.3 → rounded to 70.0 kg", etc.
   flatNote?: string; // "same weight as last week, RIR lowered"
   staggeredNote?: string; // "staggered, moves next week"

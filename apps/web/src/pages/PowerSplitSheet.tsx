@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowCounterClockwise, ArrowUUpLeft, ArrowUUpRight, Barbell, CalendarBlank, CaretDown, FileText, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { formatKg, halfToKg, rirStatus } from "@gym-tracker/shared";
+import { SetTypeSheet, type SetType } from "../components/SetTypeSheet";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import {
   DISPLAY_TOGGLE_KEYS,
@@ -401,6 +402,7 @@ function DayTable({
   const validNames = useMemo(() => new Set(exerciseImages.map((e) => e.name)), [exerciseImages]);
   const editor = usePowerSplitDayEditor({ blockId, weekNumber, dayId, maxes, plates, onSaved: onBlockUpdate, confirm, validNames });
   const datalistId = `ps-exercise-names-${dayId}`;
+  const [typeSheetFor, setTypeSheetFor] = useState<{ exIndex: number; groupIndex: number } | null>(null);
   const groups = useMemo(() => {
     const all = buildGroups(exercises, unit);
     return all
@@ -537,20 +539,19 @@ function DayTable({
                     {ex.groups.map((g, groupIndex) => (
                       <tr key={groupIndex} style={{ borderTop: "1px dashed var(--color-neutral-800)" }}>
                         <td />
-                        <td className="px-1 py-1">
-                          <select
-                            value={g.isWarmup ? "warmup" : "working"}
-                            onChange={(e) => editor.updateGroup(exIndex, groupIndex, { isWarmup: e.target.value === "warmup" })}
-                            className="w-full h-7 px-1 rounded text-[10px] font-semibold outline-none"
+                        <td className="px-1 py-1 text-center">
+                          <button
+                            onClick={() => setTypeSheetFor({ exIndex, groupIndex })}
+                            aria-label="Choose set type"
+                            className="w-full h-7 rounded flex items-center justify-center gap-0.5 text-[11px] font-bold"
                             style={{
                               border: "1px solid var(--color-neutral-800)",
                               background: "var(--color-bg)",
-                              color: g.isWarmup ? "var(--color-accent)" : "var(--color-neutral-400)",
+                              color: g.isWarmup ? "var(--color-accent)" : g.isDropset ? "var(--danger)" : g.isAmrap ? "var(--color-accent)" : "var(--color-neutral-400)",
                             }}
                           >
-                            <option value="working">Working</option>
-                            <option value="warmup">Warmup</option>
-                          </select>
+                            {g.isWarmup ? "W" : g.isDropset ? "D" : g.isAmrap ? "A" : "—"}
+                          </button>
                         </td>
                         <td className="px-1 py-1">
                           <input
@@ -635,6 +636,23 @@ function DayTable({
             <p className="text-sm" style={{ color: "var(--danger)" }}>
               {editor.error}
             </p>
+          )}
+          {typeSheetFor && (
+            <SetTypeSheet
+              onClose={() => setTypeSheetFor(null)}
+              onSelect={(type: SetType) => {
+                editor.updateGroup(typeSheetFor.exIndex, typeSheetFor.groupIndex, {
+                  isWarmup: type === "warmup",
+                  isDropset: type === "dropset",
+                  isAmrap: type === "amrap",
+                });
+                setTypeSheetFor(null);
+              }}
+              onRemove={() => {
+                editor.removeGroup(typeSheetFor.exIndex, typeSheetFor.groupIndex);
+                setTypeSheetFor(null);
+              }}
+            />
           )}
         </div>
       )}

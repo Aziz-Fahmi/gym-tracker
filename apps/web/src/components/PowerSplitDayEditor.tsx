@@ -8,6 +8,7 @@ import { ExercisePicker } from "./ExercisePicker";
 import { KgInput } from "./KgInput";
 import { roleForExercise, SPLIT_ROLE_STYLE } from "../lib/powerSplitDisplay";
 import { PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, PsSetGroup, setPowerSplitWeekOverride } from "../api";
+import { SetTypeSheet, type SetType } from "./SetTypeSheet";
 
 export function blankSetGroup(): PsSetGroup {
   return {
@@ -231,6 +232,7 @@ export function EditableExerciseCard({
   onChangePercent,
   onChangeReps,
   onChangeSets,
+  onChangeType,
   onAddGroup,
   onRemoveGroup,
   onRemoveExercise,
@@ -241,12 +243,14 @@ export function EditableExerciseCard({
   onChangePercent: (groupIndex: number, pct: number) => void;
   onChangeReps: (groupIndex: number, reps: number) => void;
   onChangeSets: (groupIndex: number, sets: number) => void;
+  onChangeType: (groupIndex: number, type: SetType) => void;
   onAddGroup: () => void;
   onRemoveGroup: (groupIndex: number) => void;
   onRemoveExercise: () => void;
 }) {
   const roleStyle = SPLIT_ROLE_STYLE[roleForExercise(ex)];
   const cardBg = `color-mix(in oklab, ${roleStyle.background} 10%, var(--color-neutral-900))`;
+  const [typeSheetGroup, setTypeSheetGroup] = useState<number | null>(null);
   return (
     <div className="rounded-2xl p-3.5 flex flex-col gap-2.5" style={{ background: cardBg, borderLeft: `3px solid ${roleStyle.background}` }}>
       <div className="flex items-center gap-2.5">
@@ -263,6 +267,19 @@ export function EditableExerciseCard({
         {ex.groups.map((g, groupIndex) => (
           <div key={groupIndex} className="rounded-xl p-2.5 flex flex-col gap-2" style={{ background: "var(--color-surface)" }}>
             <div className="flex items-center gap-2">
+              <button
+                onClick={() => setTypeSheetGroup(groupIndex)}
+                aria-label="Choose set type"
+                className="w-8 h-8 rounded-lg flex flex-col items-center justify-center shrink-0"
+                style={{ background: "var(--color-neutral-800)" }}
+              >
+                <span
+                  className="text-[13px] font-bold leading-none"
+                  style={{ color: g.isWarmup ? "var(--color-accent)" : g.isDropset ? "var(--danger)" : g.isAmrap ? "var(--color-accent)" : "var(--color-neutral-400)" }}
+                >
+                  {g.isWarmup ? "W" : g.isDropset ? "D" : g.isAmrap ? "A" : "•"}
+                </span>
+              </button>
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => onChangeSets(groupIndex, Math.max(1, g.sets - 1))}
@@ -342,6 +359,19 @@ export function EditableExerciseCard({
         <Plus size={13} weight="bold" />
         Add set
       </button>
+      {typeSheetGroup != null && (
+        <SetTypeSheet
+          onClose={() => setTypeSheetGroup(null)}
+          onSelect={(type) => {
+            onChangeType(typeSheetGroup, type);
+            setTypeSheetGroup(null);
+          }}
+          onRemove={() => {
+            onRemoveGroup(typeSheetGroup);
+            setTypeSheetGroup(null);
+          }}
+        />
+      )}
     </div>
   );
 }

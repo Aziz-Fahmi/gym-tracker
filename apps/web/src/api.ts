@@ -1660,6 +1660,7 @@ export interface PsSetGroup {
   estimatedRir: number | null;
   isAmrap?: boolean;
   isWarmup?: boolean;
+  isDropset?: boolean;
   calcChain: string;
   flatNote?: string;
   staggeredNote?: string;
