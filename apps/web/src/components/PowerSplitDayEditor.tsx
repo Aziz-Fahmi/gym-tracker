@@ -49,6 +49,35 @@ export function usePowerSplitDayEditor(opts: {
   const [saving, setSaving] = useState(false);
   const [addingExercise, setAddingExercise] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Undo/redo over the in-progress draft only — a safety net for mistakes
+  // made mid-edit, separate from the block-level Undo/Redo button (which
+  // undoes committed actions like addWeek/plateChange via PowerSplitAudit).
+  // Capped so a long editing session can't grow this unbounded.
+  const [past, setPast] = useState<PsExerciseBlock[][]>([]);
+  const [future, setFuture] = useState<PsExerciseBlock[][]>([]);
+  const HISTORY_LIMIT = 50;
+
+  function commit(next: PsExerciseBlock[]) {
+    if (draft) setPast((p) => [...p, draft].slice(-HISTORY_LIMIT));
+    setFuture([]);
+    setDraft(next);
+  }
+  function undo() {
+    if (past.length === 0) return;
+    const prev = past[past.length - 1];
+    setPast((p) => p.slice(0, -1));
+    if (draft) setFuture((f) => [draft, ...f].slice(0, HISTORY_LIMIT));
+    setDraft(prev);
+  }
+  function redo() {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture((f) => f.slice(1));
+    if (draft) setPast((p) => [...p, draft].slice(-HISTORY_LIMIT));
+    setDraft(next);
+  }
+  const canUndo = past.length > 0;
+  const canRedo = future.length > 0;
 
   function maxHalfForLiftId(liftId: PsExerciseBlock["liftId"]): number | null {
     if (liftId === "squat") return maxes.squatHalf;
@@ -60,22 +89,24 @@ export function usePowerSplitDayEditor(opts: {
 
   function enter(source: PsExerciseBlock[]) {
     setDraft(source.map((ex) => ({ ...ex, groups: ex.groups.map((g) => ({ ...g })) })));
+    setPast([]);
+    setFuture([]);
     setError(null);
     setEditing(true);
   }
   function cancel() {
     setEditing(false);
     setDraft(null);
+    setPast([]);
+    setFuture([]);
     setError(null);
   }
 
   function updateExercise(exIndex: number, patch: Partial<PsExerciseBlock>) {
-    setDraft((prev) => {
-      if (!prev) return prev;
-      const next = [...prev];
-      next[exIndex] = { ...next[exIndex], ...patch };
-      return next;
-    });
+    if (!draft) return;
+    const next = [...draft];
+    next[exIndex] = { ...next[exIndex], ...patch };
+    commit(next);
   }
   // A blank row added directly in the Weekly sheet view's inline table — no
   // exercise picker sheet. The lifter types the exact library name
@@ -83,22 +114,20 @@ export function usePowerSplitDayEditor(opts: {
   // that doesn't match the library exactly, since starting a workout later
   // needs that exact match (see lib/powerSplitStart.ts).
   function addBlankRow() {
-    setDraft((prev) => [
-      ...(prev ?? []),
+    commit([
+      ...(draft ?? []),
       { exerciseName: "", dayId, lineId: null, isMainLift: false, liftId: null, displayRole: "Bodybuilding" as const, groups: [blankSetGroup()] },
     ]);
   }
 
   function updateGroup(exIndex: number, groupIndex: number, patch: Partial<PsSetGroup>) {
-    setDraft((prev) => {
-      if (!prev) return prev;
-      const next = [...prev];
-      const ex = next[exIndex];
-      const groups = [...ex.groups];
-      groups[groupIndex] = { ...groups[groupIndex], ...patch };
-      next[exIndex] = { ...ex, groups };
-      return next;
-    });
+    if (!draft) return;
+    const next = [...draft];
+    const ex = next[exIndex];
+    const groups = [...ex.groups];
+    groups[groupIndex] = { ...groups[groupIndex], ...patch };
+    next[exIndex] = { ...ex, groups };
+    commit(next);
   }
   function setGroupWeightKg(exIndex: number, groupIndex: number, ex: PsExerciseBlock, weightKg: number) {
     const weightHalf = kgToHalf(weightKg);
@@ -114,38 +143,33 @@ export function usePowerSplitDayEditor(opts: {
     updateGroup(exIndex, groupIndex, { weightHalf, targetPercent: pct, actualPercent: pct });
   }
   function addGroup(exIndex: number) {
-    setDraft((prev) => {
-      if (!prev) return prev;
-      const next = [...prev];
-      const ex = next[exIndex];
-      const last = ex.groups[ex.groups.length - 1];
-      next[exIndex] = { ...ex, groups: [...ex.groups, last ? { ...last } : blankSetGroup()] };
-      return next;
-    });
+    if (!draft) return;
+    const next = [...draft];
+    const ex = next[exIndex];
+    const last = ex.groups[ex.groups.length - 1];
+    next[exIndex] = { ...ex, groups: [...ex.groups, last ? { ...last } : blankSetGroup()] };
+    commit(next);
   }
   async function removeGroup(exIndex: number, groupIndex: number) {
     const ex = draft?.[exIndex];
     if (!ex || ex.groups.length <= 1) return;
     const ok = await confirm("Remove this set?");
-    if (!ok) return;
-    setDraft((prev) => {
-      if (!prev) return prev;
-      const next = [...prev];
-      const target = next[exIndex];
-      next[exIndex] = { ...target, groups: target.groups.filter((_, i) => i !== groupIndex) };
-      return next;
-    });
+    if (!ok || !draft) return;
+    const next = [...draft];
+    const target = next[exIndex];
+    next[exIndex] = { ...target, groups: target.groups.filter((_, i) => i !== groupIndex) };
+    commit(next);
   }
   async function removeExercise(exIndex: number) {
     const ok = await confirm(`Remove ${draft?.[exIndex]?.exerciseName}?`);
-    if (!ok) return;
-    setDraft((prev) => (prev ? prev.filter((_, i) => i !== exIndex) : prev));
+    if (!ok || !draft) return;
+    commit(draft.filter((_, i) => i !== exIndex));
   }
   function handleAddExercise(picked: Exercise[]) {
     setAddingExercise(false);
     const ex = picked[0];
     if (!ex) return;
-    setDraft((prev) => [...(prev ?? []), { exerciseName: ex.name, dayId, lineId: null, isMainLift: false, liftId: null, groups: [blankSetGroup()] }]);
+    commit([...(draft ?? []), { exerciseName: ex.name, dayId, lineId: null, isMainLift: false, liftId: null, groups: [blankSetGroup()] }]);
   }
   async function save() {
     if (!draft) return;
@@ -162,6 +186,8 @@ export function usePowerSplitDayEditor(opts: {
       onSaved(updated);
       setEditing(false);
       setDraft(null);
+      setPast([]);
+      setFuture([]);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -175,6 +201,10 @@ export function usePowerSplitDayEditor(opts: {
     saving,
     addingExercise,
     error,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
     enter,
     cancel,
     save,

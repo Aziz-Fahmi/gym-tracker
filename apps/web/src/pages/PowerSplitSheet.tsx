@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, Barbell, CalendarBlank, CaretDown, FileText, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowUUpLeft, ArrowUUpRight, Barbell, CalendarBlank, CaretDown, FileText, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { formatKg, halfToKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
@@ -450,6 +450,12 @@ function DayTable({
           <span onClick={(e) => e.stopPropagation()} className="ml-auto flex items-center gap-1.5">
             {editor.editing ? (
               <>
+                <button onClick={editor.undo} disabled={!editor.canUndo} aria-label="Undo last edit" className="w-6 h-6 rounded-full flex items-center justify-center disabled:opacity-25" style={{ color: "var(--color-neutral-400)" }}>
+                  <ArrowUUpLeft size={13} />
+                </button>
+                <button onClick={editor.redo} disabled={!editor.canRedo} aria-label="Redo edit" className="w-6 h-6 rounded-full flex items-center justify-center disabled:opacity-25" style={{ color: "var(--color-neutral-400)" }}>
+                  <ArrowUUpRight size={13} />
+                </button>
                 <button onClick={editor.cancel} disabled={editor.saving} className="h-6 px-2 rounded-full text-[11px] font-semibold disabled:opacity-30" style={{ color: "var(--color-neutral-400)" }}>
                   Cancel
                 </button>
@@ -487,9 +493,8 @@ function DayTable({
             <table className="text-[11px] w-full" style={{ borderCollapse: "collapse", minWidth: 420 }}>
               <thead>
                 <tr style={{ background: "var(--color-neutral-800)" }}>
-                  <th className="text-left font-semibold px-1.5 py-1.5" style={{ minWidth: 180 }}>
-                    Exercise
-                  </th>
+                  <th className="text-left font-semibold px-1.5 py-1.5">Exercise</th>
+                  <th className="text-center font-semibold px-1 py-1.5 text-[12px]" style={{ width: 62 }}>Type</th>
                   <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Sets</th>
                   <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Reps</th>
                   <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Wt (kg)</th>
@@ -501,7 +506,7 @@ function DayTable({
                 {editor.draft.map((ex, exIndex) => (
                   <Fragment key={exIndex}>
                     <tr style={{ borderTop: exIndex === 0 ? "none" : "2px solid var(--color-neutral-700)" }}>
-                      <td colSpan={5} className="px-1.5 py-1.5">
+                      <td colSpan={6} className="px-1.5 py-1.5">
                         <div className="flex items-center gap-1.5">
                           <input
                             list={datalistId}
@@ -531,8 +536,21 @@ function DayTable({
                     </tr>
                     {ex.groups.map((g, groupIndex) => (
                       <tr key={groupIndex} style={{ borderTop: "1px dashed var(--color-neutral-800)" }}>
-                        <td className="px-1.5 py-1 pl-4 text-[10px]" style={{ color: g.isWarmup ? "var(--color-accent)" : "var(--color-neutral-500)" }}>
-                          {g.isWarmup ? "Warmup" : "Working"}
+                        <td />
+                        <td className="px-1 py-1">
+                          <select
+                            value={g.isWarmup ? "warmup" : "working"}
+                            onChange={(e) => editor.updateGroup(exIndex, groupIndex, { isWarmup: e.target.value === "warmup" })}
+                            className="w-full h-7 px-1 rounded text-[10px] font-semibold outline-none"
+                            style={{
+                              border: "1px solid var(--color-neutral-800)",
+                              background: "var(--color-bg)",
+                              color: g.isWarmup ? "var(--color-accent)" : "var(--color-neutral-400)",
+                            }}
+                          >
+                            <option value="working">Working</option>
+                            <option value="warmup">Warmup</option>
+                          </select>
                         </td>
                         <td className="px-1 py-1">
                           <input
@@ -594,7 +612,7 @@ function DayTable({
                       </tr>
                     ))}
                     <tr>
-                      <td colSpan={6} className="px-1.5 py-1">
+                      <td colSpan={7} className="px-1.5 py-1">
                         <button onClick={() => editor.addGroup(exIndex)} className="text-[10px] font-semibold" style={{ color: "var(--color-accent)" }}>
                           + Add set
                         </button>

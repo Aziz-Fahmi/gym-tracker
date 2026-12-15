@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowClockwise, Barbell, CaretDown, CheckCircle, Flag, FileText, Lock, PencilSimple, Plus, Sliders } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowClockwise, ArrowUUpLeft, ArrowUUpRight, Barbell, CaretDown, CheckCircle, Flag, FileText, Lock, PencilSimple, Plus, Sliders } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { formatKg, rirStatus } from "@gym-tracker/shared";
 import { BackButton } from "../components/BackButton";
@@ -286,6 +286,12 @@ export default function PowerSplitBlockPage() {
         {!isClosed && week && !week.locked && (
           editor.editing ? (
             <>
+              <button onClick={editor.undo} disabled={!editor.canUndo} aria-label="Undo last edit" className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-25" style={{ color: "var(--color-neutral-400)" }}>
+                <ArrowUUpLeft size={15} />
+              </button>
+              <button onClick={editor.redo} disabled={!editor.canRedo} aria-label="Redo edit" className="w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-25" style={{ color: "var(--color-neutral-400)" }}>
+                <ArrowUUpRight size={15} />
+              </button>
               <button onClick={editor.cancel} disabled={editor.saving} className="h-8 px-2.5 rounded-full text-xs font-semibold disabled:opacity-30" style={{ color: "var(--color-neutral-400)" }}>
                 Cancel
               </button>
