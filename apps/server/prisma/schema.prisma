@@ -689,6 +689,13 @@ model PowerSplitBlock {
   // and the web UI hides add/remove-week controls once no week is type
   // "deload" (see PowerSplitWeeks.tsx's deloadWeek).
   customWeeks    String?
+  // Per-(week, day) manual exercise-list snapshot, JSON Record<string,
+  // ExerciseBlock[]> keyed by `${weekNumber}-${dayId}` — applied as the LAST
+  // post-pass in materializeWeeks, after overrides/warmupPrefs/orderPrefs,
+  // and fully replacing that day's derived exercises. Lets a lifter hand-fix
+  // a single week's numbers (sets/reps/weight/exercise list) without that
+  // edit propagating to any other week, unlike `overrides`.
+  weekOverrides  String  @default("{}")
   version        Int     @default(1) // optimistic concurrency — every write increments this; stale writes (client sent an old `version`) are rejected
   startedAt      DateTime @default(now())
   closedAt       DateTime?

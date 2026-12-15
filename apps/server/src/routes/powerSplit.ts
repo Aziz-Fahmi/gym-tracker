@@ -7,6 +7,7 @@ import {
   computeOverrideDelta,
   DayId,
   DEFAULT_BUMPS,
+  ExerciseBlock,
   ExerciseOrderPref,
   generateBlock,
   Maxes,
@@ -14,6 +15,7 @@ import {
   PlateSettings,
   removeLastExtensionWeek,
   WarmupPref,
+  WeekOverrideMap,
 } from "@gym-tracker/shared";
 import {
   parseExerciseOrderPrefs,
@@ -22,6 +24,7 @@ import {
   parseOverrides,
   parsePlates,
   parseWarmupPrefs,
+  parseWeekOverrides,
   PowerSplitBlockRow,
   toClientBlock,
 } from "../lib/powerSplit";
@@ -410,6 +413,70 @@ powerSplitRouter.post(
       data: { exerciseOrderPrefs: JSON.stringify(prefs), version: { increment: 1 } },
     });
     await audit(row.id, "exerciseOrderPref", { pref });
+    res.json(toClientBlock(updated as PowerSplitBlockRow));
+  })
+);
+
+// POST /api/power-split/blocks/:id/week-override — hand-authored exercise
+// list for exactly one (week, day), fully replacing whatever the engine/
+// overrides/warmup-prefs/order produce for it — see weekOverride.ts. Never
+// propagates: there's no `scope`, it only ever touches this one day.
+powerSplitRouter.post(
+  "/blocks/:id/week-override",
+  asyncHandler(async (req, res) => {
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
+    if (!row) return res.status(404).json({ error: "Block not found" });
+    if (row.closedAt) return res.status(400).json({ error: "Block is closed" });
+
+    const { weekNumber, dayId, exercises } = req.body as { weekNumber?: number; dayId?: number; exercises?: ExerciseBlock[] };
+    if (typeof weekNumber !== "number") return res.status(400).json({ error: "weekNumber is required" });
+    if (typeof dayId !== "number" || ![1, 2, 3, 4].includes(dayId)) {
+      return res.status(400).json({ error: "dayId must be 1, 2, 3 or 4" });
+    }
+    if (!Array.isArray(exercises) || exercises.length === 0) {
+      return res.status(400).json({ error: "Day needs at least one exercise" });
+    }
+
+    const lockedWeekNumbers = parseLockedWeeks(row);
+    if (lockedWeekNumbers.includes(weekNumber)) {
+      return res.status(400).json({ error: `Week ${weekNumber} is locked` });
+    }
+
+    const weekOverrides = parseWeekOverrides(row);
+    weekOverrides[`${weekNumber}-${dayId}`] = exercises;
+
+    const updated = await prisma.powerSplitBlock.update({
+      where: { id: row.id, version: row.version },
+      data: { weekOverrides: JSON.stringify(weekOverrides), version: { increment: 1 } },
+    });
+    await audit(row.id, "weekOverride", { weekNumber, dayId, exercises });
+    res.json(toClientBlock(updated as PowerSplitBlockRow));
+  })
+);
+
+// DELETE /api/power-split/blocks/:id/week-override/:weekNumber — resets
+// every day of that one week back to generated.
+powerSplitRouter.delete(
+  "/blocks/:id/week-override/:weekNumber",
+  asyncHandler(async (req, res) => {
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
+    if (!row) return res.status(404).json({ error: "Block not found" });
+
+    const weekNumber = Number(req.params.weekNumber);
+    const prefix = `${weekNumber}-`;
+    const weekOverrides = parseWeekOverrides(row);
+    const removed: WeekOverrideMap = {};
+    const kept: WeekOverrideMap = {};
+    for (const [key, val] of Object.entries(weekOverrides)) {
+      if (key.startsWith(prefix)) removed[key] = val;
+      else kept[key] = val;
+    }
+
+    const updated = await prisma.powerSplitBlock.update({
+      where: { id: row.id, version: row.version },
+      data: { weekOverrides: JSON.stringify(kept), version: { increment: 1 } },
+    });
+    await audit(row.id, "weekOverrideReset", { weekNumber, removed });
     res.json(toClientBlock(updated as PowerSplitBlockRow));
   })
 );

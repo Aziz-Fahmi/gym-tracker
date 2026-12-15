@@ -1729,6 +1729,10 @@ export interface PsBlock {
   warmupPrefs: PsWarmupPref[];
   exerciseOrderPrefs: PsExerciseOrderPref[];
   lockedWeekNumbers: number[];
+  // Hand-edited (week, day) snapshots — keyed by `${weekNumber}-${dayId}`.
+  // Presence of a key is what drives the day view's "Reset to generated"
+  // action; see PowerSplitBlock.tsx.
+  weekOverrides: Record<string, PsExerciseBlock[]>;
   version: number;
   startedAt: string;
   closedAt: string | null;
@@ -1810,6 +1814,12 @@ export const setPowerSplitExerciseOrder = (
   body: { dayId: PsDayId; order: string[]; fromWeek: number },
   forUserId?: string
 ) => request<PsBlock>(`/power-split/blocks/${id}/exercise-order${forUserId ? `?forUserId=${forUserId}` : ""}`, { method: "POST", body: JSON.stringify(body) });
+// Hand-fixes one day's exercises for exactly one week — never propagates to
+// any other week or day (no `scope`, unlike editPowerSplitSet above).
+export const setPowerSplitWeekOverride = (id: string, body: { weekNumber: number; dayId: PsDayId; exercises: PsExerciseBlock[] }) =>
+  request<PsBlock>(`/power-split/blocks/${id}/week-override`, { method: "POST", body: JSON.stringify(body) });
+export const resetPowerSplitWeekOverride = (id: string, weekNumber: number) =>
+  request<PsBlock>(`/power-split/blocks/${id}/week-override/${weekNumber}`, { method: "DELETE" });
 export const changePowerSplitPlates = (id: string, smallestPlateKg: number) =>
   request<PsBlock & { snappedOverrides: string[] }>(`/power-split/blocks/${id}/plate-change`, {
     method: "POST",

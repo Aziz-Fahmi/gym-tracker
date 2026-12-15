@@ -10,6 +10,7 @@ import {
   applyExerciseOrderPrefs,
   applyOverrides,
   applyWarmupPrefs,
+  applyWeekOverrides,
   Block as EngineBlock,
   BumpSettings,
   ExerciseOrderPref,
@@ -19,6 +20,7 @@ import {
   PlateSettings,
   WarmupPref,
   Week,
+  WeekOverrideMap,
 } from "@gym-tracker/shared";
 
 export interface PowerSplitBlockRow {
@@ -34,6 +36,7 @@ export interface PowerSplitBlockRow {
   warmupPrefs: string;
   exerciseOrderPrefs: string;
   lockedWeekNumbers: string;
+  weekOverrides: string;
   customWeeks: string | null;
   version: number;
   startedAt: Date;
@@ -79,6 +82,10 @@ export function materializeWeeks(row: PowerSplitBlockRow): Week[] {
   // to the two passes above — kept last since it's purely cosmetic.
   const exerciseOrderPrefs: ExerciseOrderPref[] = JSON.parse(row.exerciseOrderPrefs);
   weeks = applyExerciseOrderPrefs(weeks, exerciseOrderPrefs);
+  // Hand-edited (weekNumber, dayId) snapshots — last, so they're fully
+  // authoritative over whatever every pass above produced for that day.
+  const weekOverrides: WeekOverrideMap = JSON.parse(row.weekOverrides);
+  weeks = applyWeekOverrides(weeks, weekOverrides, maxes);
   return weeks;
 }
 
@@ -103,6 +110,9 @@ export function parseExerciseOrderPrefs(row: PowerSplitBlockRow): ExerciseOrderP
 export function parseLockedWeeks(row: PowerSplitBlockRow): number[] {
   return JSON.parse(row.lockedWeekNumbers);
 }
+export function parseWeekOverrides(row: PowerSplitBlockRow): WeekOverrideMap {
+  return JSON.parse(row.weekOverrides);
+}
 
 export function toClientBlock(row: PowerSplitBlockRow) {
   return {
@@ -118,6 +128,7 @@ export function toClientBlock(row: PowerSplitBlockRow) {
     warmupPrefs: parseWarmupPrefs(row),
     exerciseOrderPrefs: parseExerciseOrderPrefs(row),
     lockedWeekNumbers: parseLockedWeeks(row),
+    weekOverrides: parseWeekOverrides(row),
     version: row.version,
     startedAt: row.startedAt,
     closedAt: row.closedAt,
