@@ -37,8 +37,13 @@ export function usePowerSplitDayEditor(opts: {
   plates: PsPlateSettings;
   onSaved: (updated: import("../api").PsBlock) => void;
   confirm: (message: string) => Promise<boolean>;
+  // Exercise names that may be saved — a hand-typed row that doesn't match
+  // one exactly is rejected at save time, since starting a workout later
+  // needs an exact library match (see lib/powerSplitStart.ts). Omit to skip
+  // the check (Day view's picker-based add flow can never produce a miss).
+  validNames?: Set<string>;
 }) {
-  const { blockId, weekNumber, dayId, maxes, plates, onSaved, confirm } = opts;
+  const { blockId, weekNumber, dayId, maxes, plates, onSaved, confirm, validNames } = opts;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<PsExerciseBlock[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -62,6 +67,26 @@ export function usePowerSplitDayEditor(opts: {
     setEditing(false);
     setDraft(null);
     setError(null);
+  }
+
+  function updateExercise(exIndex: number, patch: Partial<PsExerciseBlock>) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const next = [...prev];
+      next[exIndex] = { ...next[exIndex], ...patch };
+      return next;
+    });
+  }
+  // A blank row added directly in the Weekly sheet view's inline table — no
+  // exercise picker sheet. The lifter types the exact library name
+  // themselves and picks its display role; save() below rejects any name
+  // that doesn't match the library exactly, since starting a workout later
+  // needs that exact match (see lib/powerSplitStart.ts).
+  function addBlankRow() {
+    setDraft((prev) => [
+      ...(prev ?? []),
+      { exerciseName: "", dayId, lineId: null, isMainLift: false, liftId: null, displayRole: "Bodybuilding" as const, groups: [blankSetGroup()] },
+    ]);
   }
 
   function updateGroup(exIndex: number, groupIndex: number, patch: Partial<PsSetGroup>) {
@@ -124,8 +149,14 @@ export function usePowerSplitDayEditor(opts: {
   }
   async function save() {
     if (!draft) return;
-    setSaving(true);
     setError(null);
+    if (validNames) {
+      const empty = draft.find((ex) => !ex.exerciseName.trim());
+      if (empty) return setError("Every row needs an exercise name.");
+      const unmatched = draft.find((ex) => !validNames.has(ex.exerciseName));
+      if (unmatched) return setError(`"${unmatched.exerciseName}" isn't in your exercise library — pick an exact match.`);
+    }
+    setSaving(true);
     try {
       const updated = await setPowerSplitWeekOverride(blockId, { weekNumber, dayId, exercises: draft });
       onSaved(updated);
@@ -148,6 +179,8 @@ export function usePowerSplitDayEditor(opts: {
     cancel,
     save,
     setAddingExercise,
+    updateExercise,
+    addBlankRow,
     updateGroup,
     setGroupWeightKg,
     setGroupPercent,

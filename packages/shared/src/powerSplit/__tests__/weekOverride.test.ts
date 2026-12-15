@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { generateBlock } from "../engine";
-import { applyWeekOverrides } from "../weekOverride";
+import { applyWeekOverrides, WeekOverrideMap } from "../weekOverride";
 import { kgToHalf, kgToHalfRaw } from "../units";
-import { ExerciseBlock, PlateSettings, WeekOverrideMap } from "../types";
+import { ExerciseBlock, PlateSettings } from "../types";
 
 const FINE_PLATES: PlateSettings = {
   unit: "kg",

@@ -49,6 +49,7 @@ export const NAMED_ACCESSORIES = new Set([
 ]);
 
 export function roleForExercise(ex: PsExerciseBlock): SplitRole {
+  if (ex.displayRole) return ex.displayRole;
   if (ex.lineId && LINE_META[ex.lineId]) return LINE_META[ex.lineId].role;
   if (NAMED_ACCESSORIES.has(ex.exerciseName)) return "Accessory";
   return "Bodybuilding";

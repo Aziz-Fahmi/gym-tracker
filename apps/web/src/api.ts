@@ -1673,6 +1673,9 @@ export interface PsExerciseBlock {
   isMainLift: boolean;
   liftId: PsLiftId | null;
   groups: PsSetGroup[];
+  // Explicit display-role override for a hand-added/recategorized row — see
+  // lib/powerSplitDisplay.ts's roleForExercise.
+  displayRole?: "Main" | "Accessory" | "Bodybuilding";
 }
 export type PsWeekType = "wave" | "extension" | "deload";
 export interface PsWeek {

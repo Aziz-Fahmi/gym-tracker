@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowCounterClockwise, Barbell, CalendarBlank, CaretDown, FileText, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
-import { formatKg, rirStatus } from "@gym-tracker/shared";
+import { formatKg, halfToKg, rirStatus } from "@gym-tracker/shared";
 import { toDisplayWeight, useUserUnits } from "../lib/units";
 import {
   DISPLAY_TOGGLE_KEYS,
@@ -22,7 +22,7 @@ import { ChartInfoButton } from "../components/ChartInfo";
 import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
-import { AddExercisePortal, EditableExerciseCard, usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
+import { usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
 import { PowerSplitReference } from "../components/PowerSplitReference";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
@@ -398,7 +398,9 @@ function DayTable({
   onBlockUpdate: (updated: PsBlock) => void;
   confirm: (message: string) => Promise<boolean>;
 }) {
-  const editor = usePowerSplitDayEditor({ blockId, weekNumber, dayId, maxes, plates, onSaved: onBlockUpdate, confirm });
+  const validNames = useMemo(() => new Set(exerciseImages.map((e) => e.name)), [exerciseImages]);
+  const editor = usePowerSplitDayEditor({ blockId, weekNumber, dayId, maxes, plates, onSaved: onBlockUpdate, confirm, validNames });
+  const datalistId = `ps-exercise-names-${dayId}`;
   const groups = useMemo(() => {
     const all = buildGroups(exercises, unit);
     return all
@@ -475,35 +477,147 @@ function DayTable({
       </button>
 
       {editor.editing && editor.draft && (
-        <div className="flex flex-col gap-2.5">
-          {editor.draft.map((ex, exIndex) => (
-            <EditableExerciseCard
-              key={`${ex.exerciseName}-${ex.lineId}-${exIndex}`}
-              ex={ex}
-              image={exerciseImages.find((e) => e.name === ex.exerciseName)}
-              onChangeWeightKg={(groupIndex, kg) => editor.setGroupWeightKg(exIndex, groupIndex, ex, kg)}
-              onChangePercent={(groupIndex, pct) => editor.setGroupPercent(exIndex, groupIndex, ex, pct)}
-              onChangeReps={(groupIndex, reps) => editor.updateGroup(exIndex, groupIndex, { reps })}
-              onChangeSets={(groupIndex, sets) => editor.updateGroup(exIndex, groupIndex, { sets })}
-              onAddGroup={() => editor.addGroup(exIndex)}
-              onRemoveGroup={(groupIndex) => editor.removeGroup(exIndex, groupIndex)}
-              onRemoveExercise={() => editor.removeExercise(exIndex)}
-            />
-          ))}
+        <div className="flex flex-col gap-1.5">
+          <datalist id={datalistId}>
+            {exerciseImages.map((e) => (
+              <option key={e.id} value={e.name} />
+            ))}
+          </datalist>
+          <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
+            <table className="text-[11px] w-full" style={{ borderCollapse: "collapse", minWidth: 420 }}>
+              <thead>
+                <tr style={{ background: "var(--color-neutral-800)" }}>
+                  <th className="text-left font-semibold px-1.5 py-1.5" style={{ minWidth: 180 }}>
+                    Exercise
+                  </th>
+                  <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Sets</th>
+                  <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Reps</th>
+                  <th className="text-center font-semibold px-1 py-1.5 text-[12px]">Wt (kg)</th>
+                  <th className="text-center font-semibold px-1 py-1.5 text-[12px]">%TM</th>
+                  <th style={{ width: 28 }} />
+                </tr>
+              </thead>
+              <tbody>
+                {editor.draft.map((ex, exIndex) => (
+                  <Fragment key={exIndex}>
+                    <tr style={{ borderTop: exIndex === 0 ? "none" : "2px solid var(--color-neutral-700)" }}>
+                      <td colSpan={5} className="px-1.5 py-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            list={datalistId}
+                            value={ex.exerciseName}
+                            onChange={(e) => editor.updateExercise(exIndex, { exerciseName: e.target.value })}
+                            placeholder="Exercise name"
+                            className="flex-1 min-w-0 h-7 px-1.5 rounded text-[11px] outline-none"
+                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                          />
+                          <select
+                            value={roleForExercise(ex) === "Top" || roleForExercise(ex) === "PracticeBench" ? "Main" : roleForExercise(ex)}
+                            onChange={(e) => editor.updateExercise(exIndex, { displayRole: e.target.value as "Main" | "Accessory" | "Bodybuilding" })}
+                            className="h-7 px-1 rounded text-[10px] font-semibold shrink-0 outline-none"
+                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                          >
+                            <option value="Main">Main</option>
+                            <option value="Accessory">Access.</option>
+                            <option value="Bodybuilding">BB</option>
+                          </select>
+                        </div>
+                      </td>
+                      <td className="text-center">
+                        <button onClick={() => editor.removeExercise(exIndex)} aria-label="Remove exercise" className="w-6 h-6 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
+                          <Trash size={11} />
+                        </button>
+                      </td>
+                    </tr>
+                    {ex.groups.map((g, groupIndex) => (
+                      <tr key={groupIndex} style={{ borderTop: "1px dashed var(--color-neutral-800)" }}>
+                        <td className="px-1.5 py-1 pl-4 text-[10px]" style={{ color: g.isWarmup ? "var(--color-accent)" : "var(--color-neutral-500)" }}>
+                          {g.isWarmup ? "Warmup" : "Working"}
+                        </td>
+                        <td className="px-1 py-1">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            value={g.sets}
+                            onChange={(e) => editor.updateGroup(exIndex, groupIndex, { sets: Math.max(1, Number(e.target.value) || 1) })}
+                            className="w-10 h-7 px-1 rounded text-[11px] text-center outline-none"
+                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                          />
+                        </td>
+                        <td className="px-1 py-1">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            value={g.reps}
+                            onChange={(e) => editor.updateGroup(exIndex, groupIndex, { reps: Math.max(1, Number(e.target.value) || 1) })}
+                            className="w-10 h-7 px-1 rounded text-[11px] text-center outline-none"
+                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                          />
+                        </td>
+                        <td className="px-1 py-1">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step={0.5}
+                            value={halfToKg(g.weightHalf)}
+                            onChange={(e) => editor.setGroupWeightKg(exIndex, groupIndex, ex, Number(e.target.value) || 0)}
+                            className="w-14 h-7 px-1 rounded text-[11px] text-center outline-none"
+                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                          />
+                        </td>
+                        <td className="px-1 py-1">
+                          {ex.liftId != null ? (
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              value={g.targetPercent ?? ""}
+                              onChange={(e) => {
+                                const pct = Number(e.target.value);
+                                if (Number.isFinite(pct)) editor.setGroupPercent(exIndex, groupIndex, ex, pct);
+                              }}
+                              className="w-10 h-7 px-1 rounded text-[11px] text-center outline-none"
+                              style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                            />
+                          ) : (
+                            <span className="block text-center" style={{ color: "var(--color-neutral-600)" }}>
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td className="text-center">
+                          {ex.groups.length > 1 && (
+                            <button onClick={() => editor.removeGroup(exIndex, groupIndex)} aria-label="Remove set" className="w-6 h-6 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
+                              <Trash size={10} />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr>
+                      <td colSpan={6} className="px-1.5 py-1">
+                        <button onClick={() => editor.addGroup(exIndex)} className="text-[10px] font-semibold" style={{ color: "var(--color-accent)" }}>
+                          + Add set
+                        </button>
+                      </td>
+                    </tr>
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <button
-            onClick={() => editor.setAddingExercise(true)}
-            className="h-10 rounded-2xl flex items-center justify-center gap-2 text-xs font-semibold"
+            onClick={editor.addBlankRow}
+            className="h-9 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold"
             style={{ border: "1.5px dashed var(--color-neutral-700)", color: "var(--color-neutral-400)" }}
           >
-            <Plus size={14} weight="bold" />
-            Add exercise
+            <Plus size={13} weight="bold" />
+            Add exercise row
           </button>
           {editor.error && (
             <p className="text-sm" style={{ color: "var(--danger)" }}>
               {editor.error}
             </p>
           )}
-          <AddExercisePortal open={editor.addingExercise} onAdd={editor.handleAddExercise} onCancel={() => editor.setAddingExercise(false)} />
         </div>
       )}
 

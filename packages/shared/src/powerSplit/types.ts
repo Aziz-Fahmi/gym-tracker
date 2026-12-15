@@ -104,6 +104,12 @@ export interface ExerciseBlock {
   isMainLift: boolean;
   liftId: LiftId | null;
   groups: SetGroup[]; // warm-up group(s) first, then working groups, in session order
+  // Explicit "Main" | "Accessory" | "Bodybuilding" override for the display
+  // grouping/color a lifter picks when hand-adding a row in the Weekly
+  // sheet view editor — unset for every exercise the engine generates
+  // (those derive their role from lineId/exerciseName, see
+  // lib/powerSplitDisplay.ts's roleForExercise, which checks this first).
+  displayRole?: "Main" | "Accessory" | "Bodybuilding";
 }
 
 export type WeekType = "wave" | "extension" | "deload";
