@@ -537,6 +537,24 @@ function DayTable({
                         </button>
                       </td>
                     </tr>
+                    <tr style={{ background: "var(--color-neutral-900)" }}>
+                      <td colSpan={2} className="text-center font-semibold px-1 py-1 text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
+                        Type
+                      </td>
+                      <td className="text-center font-semibold px-1 py-1 text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
+                        Sets
+                      </td>
+                      <td className="text-center font-semibold px-1 py-1 text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
+                        Reps
+                      </td>
+                      <td className="text-center font-semibold px-1 py-1 text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
+                        Wt (kg)
+                      </td>
+                      <td className="text-center font-semibold px-1 py-1 text-[9px]" style={{ color: "var(--color-neutral-500)" }}>
+                        %TM
+                      </td>
+                      <td />
+                    </tr>
                     {ex.groups.map((g, groupIndex) => (
                       <tr key={groupIndex} style={{ borderTop: "1px dashed var(--color-neutral-800)" }}>
                         <td colSpan={2} className="px-1.5 py-1 text-center">
