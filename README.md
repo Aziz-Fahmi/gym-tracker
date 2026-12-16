@@ -197,3 +197,8 @@ history.
 - ExerciseDB name-matching only catches exercises whose name overlaps enough with ExerciseDB's own —
   short/generic/oddly-worded names are intentionally left unmatched rather than guessed; fix by hand
   via `npm run db:studio` or by renaming to something closer to ExerciseDB's naming.
+
+## License
+
+All rights reserved — see [LICENSE](./LICENSE). This is a personal project, not open source; the
+code is public for reference only, not for reuse or redistribution.

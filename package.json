@@ -1,6 +1,7 @@
 {
   "name": "gym-tracker",
   "private": true,
+  "license": "UNLICENSED",
   "workspaces": [
     "apps/*",
     "packages/*"

@@ -2,6 +2,7 @@
   "name": "@gym-tracker/server",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "main": "src/index.ts",
   "scripts": {
     "dev": "tsx watch src/index.ts",
