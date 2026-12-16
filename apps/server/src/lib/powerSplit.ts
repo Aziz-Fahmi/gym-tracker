@@ -7,13 +7,17 @@
 // every GET without a cache.
 import {
   addExtensionWeek,
+  applyExerciseAdditions,
   applyExerciseOrderPrefs,
+  applyExerciseRemovals,
   applyOverrides,
   applyWarmupPrefs,
   applyWeekOverrides,
   Block as EngineBlock,
   BumpSettings,
+  ExerciseAddition,
   ExerciseOrderPref,
+  ExerciseRemoval,
   generateBlock,
   Maxes,
   Override,
@@ -37,6 +41,8 @@ export interface PowerSplitBlockRow {
   exerciseOrderPrefs: string;
   lockedWeekNumbers: string;
   weekOverrides: string;
+  exerciseAdditions: string;
+  exerciseRemovals: string;
   customWeeks: string | null;
   version: number;
   startedAt: Date;
@@ -82,6 +88,13 @@ export function materializeWeeks(row: PowerSplitBlockRow): Week[] {
   // to the two passes above — kept last since it's purely cosmetic.
   const exerciseOrderPrefs: ExerciseOrderPref[] = JSON.parse(row.exerciseOrderPrefs);
   weeks = applyExerciseOrderPrefs(weeks, exerciseOrderPrefs);
+  // Hand-added/removed exercises carry forward from fromWeek onward — run
+  // before weekOverrides so a week's own single-week snapshot (below) still
+  // has final say for that one week.
+  const exerciseAdditions: ExerciseAddition[] = JSON.parse(row.exerciseAdditions);
+  weeks = applyExerciseAdditions(weeks, exerciseAdditions);
+  const exerciseRemovals: ExerciseRemoval[] = JSON.parse(row.exerciseRemovals);
+  weeks = applyExerciseRemovals(weeks, exerciseRemovals);
   // Hand-edited (weekNumber, dayId) snapshots — last, so they're fully
   // authoritative over whatever every pass above produced for that day.
   const weekOverrides: WeekOverrideMap = JSON.parse(row.weekOverrides);
@@ -113,6 +126,12 @@ export function parseLockedWeeks(row: PowerSplitBlockRow): number[] {
 export function parseWeekOverrides(row: PowerSplitBlockRow): WeekOverrideMap {
   return JSON.parse(row.weekOverrides);
 }
+export function parseExerciseAdditions(row: PowerSplitBlockRow): ExerciseAddition[] {
+  return JSON.parse(row.exerciseAdditions);
+}
+export function parseExerciseRemovals(row: PowerSplitBlockRow): ExerciseRemoval[] {
+  return JSON.parse(row.exerciseRemovals);
+}
 
 export function toClientBlock(row: PowerSplitBlockRow) {
   return {
@@ -129,6 +148,8 @@ export function toClientBlock(row: PowerSplitBlockRow) {
     exerciseOrderPrefs: parseExerciseOrderPrefs(row),
     lockedWeekNumbers: parseLockedWeeks(row),
     weekOverrides: parseWeekOverrides(row),
+    exerciseAdditions: parseExerciseAdditions(row),
+    exerciseRemovals: parseExerciseRemovals(row),
     version: row.version,
     startedAt: row.startedAt,
     closedAt: row.closedAt,

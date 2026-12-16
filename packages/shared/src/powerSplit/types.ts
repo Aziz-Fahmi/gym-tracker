@@ -179,6 +179,32 @@ export interface ExerciseOrderPref {
   createdAt: string;
 }
 
+// A hand-added exercise that should keep existing from `fromWeek` onward —
+// unlike `weekOverrides` (one (week, day) snapshot, never propagates), this
+// is how "I added Leg Press on week 4, keep it on week 5+ too" works: it's
+// appended to every week >= fromWeek that doesn't already have an exercise
+// of that name on that day, applied as a post-pass *before* weekOverrides
+// so a week's own single-week snapshot still wins if one exists.
+export interface ExerciseAddition {
+  id: string;
+  dayId: DayId;
+  exercise: ExerciseBlock;
+  fromWeek: number;
+  createdAt: string;
+}
+
+// Mirror of ExerciseAddition for deletions — removes any exercise matching
+// `exerciseName` from every week >= fromWeek. Matched by name only (not
+// lineId), same as NAMED_ACCESSORIES-style matching elsewhere, since a
+// hand-removed exercise has no stable id of its own.
+export interface ExerciseRemoval {
+  id: string;
+  dayId: DayId;
+  exerciseName: string;
+  fromWeek: number;
+  createdAt: string;
+}
+
 export interface BlockInputs {
   schemaVersion: 1;
   ruleSetVersion: 1;
@@ -194,6 +220,9 @@ export interface BlockInputs {
   // Optional — same as warmupPrefs above (absent on blocks created before
   // this feature existed, applied as a post-pass by the server).
   exerciseOrderPrefs?: ExerciseOrderPref[];
+  // Optional — same as warmupPrefs/exerciseOrderPrefs above.
+  exerciseAdditions?: ExerciseAddition[];
+  exerciseRemovals?: ExerciseRemoval[];
   version: number; // incrementing, for optimistic-concurrency writes
 }
 

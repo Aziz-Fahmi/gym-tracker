@@ -1720,6 +1720,23 @@ export interface PsExerciseOrderPref {
   fromWeek: number;
   createdAt: string;
 }
+// Carries forward from fromWeek onward (every later week, including future
+// extension weeks) — unlike weekOverrides, which never propagates past the
+// one week it targets. See the shared ExerciseAddition type's comment.
+export interface PsExerciseAddition {
+  id: string;
+  dayId: PsDayId;
+  exercise: PsExerciseBlock;
+  fromWeek: number;
+  createdAt: string;
+}
+export interface PsExerciseRemoval {
+  id: string;
+  dayId: PsDayId;
+  exerciseName: string;
+  fromWeek: number;
+  createdAt: string;
+}
 export interface PsBlock {
   id: string;
   blockNumber: number;
@@ -1737,6 +1754,8 @@ export interface PsBlock {
   // Presence of a key is what drives the day view's "Reset to generated"
   // action; see PowerSplitBlock.tsx.
   weekOverrides: Record<string, PsExerciseBlock[]>;
+  exerciseAdditions: PsExerciseAddition[];
+  exerciseRemovals: PsExerciseRemoval[];
   version: number;
   startedAt: string;
   closedAt: string | null;
@@ -1824,6 +1843,13 @@ export const setPowerSplitWeekOverride = (id: string, body: { weekNumber: number
   request<PsBlock>(`/power-split/blocks/${id}/week-override`, { method: "POST", body: JSON.stringify(body) });
 export const resetPowerSplitWeekOverride = (id: string, weekNumber: number) =>
   request<PsBlock>(`/power-split/blocks/${id}/week-override/${weekNumber}`, { method: "DELETE" });
+// A hand-added exercise that keeps existing from fromWeek onward (every
+// later week, including future extension weeks) — unlike
+// setPowerSplitWeekOverride above, which never propagates.
+export const addPowerSplitExerciseAddition = (id: string, body: { dayId: PsDayId; fromWeek: number; exercise: PsExerciseBlock }) =>
+  request<PsBlock>(`/power-split/blocks/${id}/exercise-addition`, { method: "POST", body: JSON.stringify(body) });
+export const addPowerSplitExerciseRemoval = (id: string, body: { dayId: PsDayId; fromWeek: number; exerciseName: string }) =>
+  request<PsBlock>(`/power-split/blocks/${id}/exercise-removal`, { method: "POST", body: JSON.stringify(body) });
 export const changePowerSplitPlates = (id: string, smallestPlateKg: number) =>
   request<PsBlock & { snappedOverrides: string[] }>(`/power-split/blocks/${id}/plate-change`, {
     method: "POST",

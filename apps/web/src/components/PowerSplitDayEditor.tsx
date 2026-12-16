@@ -7,7 +7,7 @@ import { EntityImage } from "./EntityImage";
 import { ExercisePicker } from "./ExercisePicker";
 import { KgInput } from "./KgInput";
 import { roleForExercise, SPLIT_ROLE_STYLE } from "../lib/powerSplitDisplay";
-import { PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, PsSetGroup, SessionDto, SetLogDto, setPowerSplitWeekOverride } from "../api";
+import { addPowerSplitExerciseAddition, addPowerSplitExerciseRemoval, PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, PsSetGroup, SessionDto, SetLogDto, setPowerSplitWeekOverride } from "../api";
 import { SetTypeSheet, type SetType } from "./SetTypeSheet";
 
 // Matches the same session-name convention PowerSplitBlock/PowerSplitSheet
@@ -145,8 +145,14 @@ export function usePowerSplitDayEditor(opts: {
     return null;
   }
 
+  // Kept untouched alongside the draft so save() can diff "what exercises
+  // changed" against it — which exercises were added/removed carries
+  // forward to later weeks (see exercise-addition/removal below); the
+  // numbers themselves still only ever apply to this one week.
+  const [original, setOriginal] = useState<PsExerciseBlock[] | null>(null);
   function enter(source: PsExerciseBlock[]) {
     setDraft(source.map((ex) => ({ ...ex, groups: ex.groups.map((g) => ({ ...g })) })));
+    setOriginal(source);
     setPast([]);
     setFuture([]);
     setError(null);
@@ -155,6 +161,7 @@ export function usePowerSplitDayEditor(opts: {
   function cancel() {
     setEditing(false);
     setDraft(null);
+    setOriginal(null);
     setPast([]);
     setFuture([]);
     setError(null);
@@ -251,10 +258,24 @@ export function usePowerSplitDayEditor(opts: {
     }
     setSaving(true);
     try {
-      const updated = await setPowerSplitWeekOverride(blockId, { weekNumber, dayId, exercises: draft });
+      // Which exercises were added/removed (by name) carries forward to
+      // every later week — recorded separately from the week-override
+      // snapshot below, which stays single-week-only for the numbers.
+      const addedExercises = original ? draft.filter((ex) => !original.some((o) => o.exerciseName === ex.exerciseName)) : [];
+      const removedNames = original ? original.filter((o) => !draft.some((ex) => ex.exerciseName === o.exerciseName)).map((o) => o.exerciseName) : [];
+
+      let updated = await setPowerSplitWeekOverride(blockId, { weekNumber, dayId, exercises: draft });
+      for (const ex of addedExercises) {
+        updated = await addPowerSplitExerciseAddition(blockId, { dayId, fromWeek: weekNumber, exercise: ex });
+      }
+      for (const exerciseName of removedNames) {
+        updated = await addPowerSplitExerciseRemoval(blockId, { dayId, fromWeek: weekNumber, exerciseName });
+      }
+
       onSaved(updated);
       setEditing(false);
       setDraft(null);
+      setOriginal(null);
       setPast([]);
       setFuture([]);
     } catch (e) {

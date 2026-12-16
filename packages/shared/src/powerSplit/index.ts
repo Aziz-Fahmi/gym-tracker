@@ -9,5 +9,6 @@ export * from "./overrides";
 export * from "./warmupPrefs";
 export * from "./exerciseOrder";
 export * from "./weekOverride";
+export * from "./exerciseAdditions";
 export * from "./blockClose";
 export * from "./exerciseNames";

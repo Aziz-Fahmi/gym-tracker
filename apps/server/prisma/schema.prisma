@@ -696,6 +696,13 @@ model PowerSplitBlock {
   // a single week's numbers (sets/reps/weight/exercise list) without that
   // edit propagating to any other week, unlike `overrides`.
   weekOverrides  String  @default("{}")
+  // JSON ExerciseAddition[]/ExerciseRemoval[] — unlike weekOverrides, these
+  // carry forward: an exercise added/removed from `fromWeek` onward stays
+  // added/removed in every later week (including future extension weeks),
+  // applied as a post-pass just before weekOverrides so a week's own
+  // single-week snapshot still wins for that one week.
+  exerciseAdditions String @default("[]")
+  exerciseRemovals  String @default("[]")
   version        Int     @default(1) // optimistic concurrency — every write increments this; stale writes (client sent an old `version`) are rejected
   startedAt      DateTime @default(now())
   closedAt       DateTime?

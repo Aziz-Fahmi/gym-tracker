@@ -7,8 +7,10 @@ import {
   computeOverrideDelta,
   DayId,
   DEFAULT_BUMPS,
+  ExerciseAddition,
   ExerciseBlock,
   ExerciseOrderPref,
+  ExerciseRemoval,
   generateBlock,
   Maxes,
   Override,
@@ -18,7 +20,9 @@ import {
   WeekOverrideMap,
 } from "@gym-tracker/shared";
 import {
+  parseExerciseAdditions,
   parseExerciseOrderPrefs,
+  parseExerciseRemovals,
   parseLockedWeeks,
   parseMaxes,
   parseOverrides,
@@ -413,6 +417,68 @@ powerSplitRouter.post(
       data: { exerciseOrderPrefs: JSON.stringify(prefs), version: { increment: 1 } },
     });
     await audit(row.id, "exerciseOrderPref", { pref });
+    res.json(toClientBlock(updated as PowerSplitBlockRow));
+  })
+);
+
+// POST /api/power-split/blocks/:id/exercise-addition — a hand-added
+// exercise that keeps existing from fromWeek onward (every later week,
+// including future extension weeks), unlike week-override below which
+// never propagates. See ExerciseAddition's comment in shared/types.ts.
+powerSplitRouter.post(
+  "/blocks/:id/exercise-addition",
+  asyncHandler(async (req, res) => {
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
+    if (!row) return res.status(404).json({ error: "Block not found" });
+    if (row.closedAt) return res.status(400).json({ error: "Block is closed" });
+
+    const { dayId, fromWeek, exercise } = req.body as { dayId?: number; fromWeek?: number; exercise?: ExerciseBlock };
+    if (typeof dayId !== "number" || ![1, 2, 3, 4].includes(dayId)) {
+      return res.status(400).json({ error: "dayId must be 1, 2, 3 or 4" });
+    }
+    if (typeof fromWeek !== "number") return res.status(400).json({ error: "fromWeek is required" });
+    if (!exercise || typeof exercise.exerciseName !== "string" || !exercise.exerciseName.trim()) {
+      return res.status(400).json({ error: "exercise is required" });
+    }
+
+    const additions: ExerciseAddition[] = parseExerciseAdditions(row);
+    additions.push({ id: crypto.randomUUID(), dayId: dayId as DayId, exercise, fromWeek, createdAt: new Date().toISOString() });
+
+    const updated = await prisma.powerSplitBlock.update({
+      where: { id: row.id, version: row.version },
+      data: { exerciseAdditions: JSON.stringify(additions), version: { increment: 1 } },
+    });
+    await audit(row.id, "exerciseAddition", { dayId, fromWeek, exercise });
+    res.json(toClientBlock(updated as PowerSplitBlockRow));
+  })
+);
+
+// POST /api/power-split/blocks/:id/exercise-removal — mirror of
+// exercise-addition above, for a hand-removed exercise.
+powerSplitRouter.post(
+  "/blocks/:id/exercise-removal",
+  asyncHandler(async (req, res) => {
+    const row = await loadBlockOr404(resolveUserId(req), req.params.id);
+    if (!row) return res.status(404).json({ error: "Block not found" });
+    if (row.closedAt) return res.status(400).json({ error: "Block is closed" });
+
+    const { dayId, fromWeek, exerciseName } = req.body as { dayId?: number; fromWeek?: number; exerciseName?: string };
+    if (typeof dayId !== "number" || ![1, 2, 3, 4].includes(dayId)) {
+      return res.status(400).json({ error: "dayId must be 1, 2, 3 or 4" });
+    }
+    if (typeof fromWeek !== "number") return res.status(400).json({ error: "fromWeek is required" });
+    if (typeof exerciseName !== "string" || !exerciseName.trim()) {
+      return res.status(400).json({ error: "exerciseName is required" });
+    }
+
+    const removals: ExerciseRemoval[] = parseExerciseRemovals(row);
+    removals.push({ id: crypto.randomUUID(), dayId: dayId as DayId, exerciseName, fromWeek, createdAt: new Date().toISOString() });
+
+    const updated = await prisma.powerSplitBlock.update({
+      where: { id: row.id, version: row.version },
+      data: { exerciseRemovals: JSON.stringify(removals), version: { increment: 1 } },
+    });
+    await audit(row.id, "exerciseRemoval", { dayId, fromWeek, exerciseName });
     res.json(toClientBlock(updated as PowerSplitBlockRow));
   })
 );
