@@ -52,15 +52,16 @@ export function PrevWeekReference({
   const entry = exerciseId ? prevSession?.entries.find((e) => e.exerciseId === exerciseId) : undefined;
   if (!planned && !entry) return null;
   return (
-    <div className="text-[10px] leading-snug" style={{ color: "var(--color-neutral-500)" }}>
-      <span className="font-semibold">Last week: </span>
-      {planned ? summarizePlannedGroups(planned.groups) : "—"}
+    <div className="flex flex-col text-[10px] leading-snug" style={{ color: "var(--color-neutral-500)" }}>
+      <div>
+        <span className="font-semibold">Last week: </span>
+        {planned ? summarizePlannedGroups(planned.groups) : "—"}
+      </div>
       {entry && (
-        <>
-          {" · "}
+        <div>
           <span className="font-semibold">Logged: </span>
           {summarizeLoggedSets(entry.sets)}
-        </>
+        </div>
       )}
     </div>
   );
