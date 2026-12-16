@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { CaretDown, CaretUp, Minus, Plus, Trash } from "@phosphor-icons/react";
+import { ArrowsClockwise, CaretDown, CaretUp, Info, Minus, Plus, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, halfToKg, kgToHalf } from "@gym-tracker/shared";
 import { EntityImage } from "./EntityImage";
@@ -361,6 +361,8 @@ export function EditableExerciseCard({
   onRemoveExercise,
   onMoveUp,
   onMoveDown,
+  onViewInLibrary,
+  onReplace,
   prevWeekExercises,
   prevSession,
 }: {
@@ -379,6 +381,11 @@ export function EditableExerciseCard({
   // convention as SetTypeSheet's onMoveUp/onMoveDown.
   onMoveUp?: () => void;
   onMoveDown?: () => void;
+  // Omitted (not shown) if this exercise's name doesn't match a library
+  // entry — can't open a detail page for an exercise the library doesn't
+  // know about.
+  onViewInLibrary?: () => void;
+  onReplace?: () => void;
   // Last week's planned numbers for this exercise + the matching completed
   // session, if any — both optional since there's nothing to show on week 1
   // or for an exercise that was just added.
@@ -395,6 +402,16 @@ export function EditableExerciseCard({
           <EntityImage name={ex.exerciseName} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
         </span>
         <div className="flex-1 text-[14px] font-semibold truncate">{ex.exerciseName}</div>
+        {onViewInLibrary && (
+          <button onClick={onViewInLibrary} aria-label="View in library" title="View in library" className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+            <Info size={14} />
+          </button>
+        )}
+        {onReplace && (
+          <button onClick={onReplace} aria-label="Replace exercise" title="Replace exercise" className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+            <ArrowsClockwise size={14} />
+          </button>
+        )}
         {onMoveUp && (
           <button onClick={onMoveUp} aria-label="Move exercise up" className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-500)" }}>
             <CaretUp size={14} weight="bold" />

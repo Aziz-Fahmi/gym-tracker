@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowUUpLeft, ArrowUUpRight, Barbell, CalendarBlank, CaretDown, CaretUp, FileText, Minus, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowUUpLeft, ArrowUUpRight, Barbell, CalendarBlank, CaretDown, CaretUp, FileText, Info, Minus, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { formatKg, halfToKg, rirStatus } from "@gym-tracker/shared";
 import { SetTypeSheet, type SetType } from "../components/SetTypeSheet";
@@ -28,6 +28,7 @@ import { PowerSplitReference } from "../components/PowerSplitReference";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
 import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
+import { saveReturnScroll } from "../lib/returnScroll";
 import { deletePowerSplitBlock, getExercises, getPowerSplitBlock, listSessions, PsBlock, PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, resetPowerSplitWeekOverride, SessionDto } from "../api";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
@@ -410,6 +411,7 @@ function DayTable({
   prevWeekExercises?: PsExerciseBlock[];
   prevSession?: SessionDto;
 }) {
+  const navigate = useNavigate();
   const validNames = useMemo(() => new Set(exerciseImages.map((e) => e.name)), [exerciseImages]);
   const editor = usePowerSplitDayEditor({ blockId, weekNumber, dayId, maxes, plates, onSaved: onBlockUpdate, confirm, validNames });
   const [typeSheetFor, setTypeSheetFor] = useState<{ exIndex: number; groupIndex: number } | null>(null);
@@ -539,6 +541,24 @@ function DayTable({
                           >
                             {ex.exerciseName || "Tap to pick an exercise"}
                           </button>
+                          {(() => {
+                            const image = exerciseImages.find((e) => e.name === ex.exerciseName);
+                            if (!image) return null;
+                            return (
+                              <button
+                                onClick={() => {
+                                  saveReturnScroll();
+                                  navigate(`/exercise/${image.id}`);
+                                }}
+                                aria-label="View in library"
+                                title="View in library"
+                                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                                style={{ color: "var(--color-neutral-500)" }}
+                              >
+                                <Info size={14} />
+                              </button>
+                            );
+                          })()}
                           <select
                             value={roleForExercise(ex) === "Top" || roleForExercise(ex) === "PracticeBench" ? "Main" : roleForExercise(ex)}
                             onChange={(e) => editor.updateExercise(exIndex, { displayRole: e.target.value as "Main" | "Accessory" | "Bodybuilding" })}

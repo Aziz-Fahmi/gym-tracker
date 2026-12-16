@@ -11,6 +11,8 @@ import { AddExercisePortal, EditableExerciseCard, findCompletedSession, usePower
 import { Nav } from "../components/Nav";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
+import { saveReturnScroll } from "../lib/returnScroll";
+import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
 import {
   DISPLAY_TOGGLE_KEYS,
   hasCelebratedWeek,
@@ -77,6 +79,19 @@ export default function PowerSplitBlockPage() {
     onSaved: setBlock,
     confirm,
   });
+
+  // Which exercise (by index into editor.draft) is being swapped for a
+  // different one, via the same searchable library picker "+ Add exercise"
+  // uses — null when nothing's being replaced. Restored across "View in
+  // library" the same way the Sheet view's own replaceExIndex is, since
+  // that's a real route change that unmounts this whole page.
+  const replaceExIndexKey = `power-split-replace:${id ?? ""}:${weekNumber ?? 0}:${dayId}`;
+  const [replaceExIndex, setReplaceExIndexState] = useState<number | null>(() => loadDraft<number>(replaceExIndexKey));
+  function setReplaceExIndex(index: number | null) {
+    setReplaceExIndexState(index);
+    if (index == null) clearDraft(replaceExIndexKey);
+    else saveDraft(replaceExIndexKey, index);
+  }
 
   // Same storage keys as the Sheet view, so a filter set in either view
   // stays set in the other. Only whether the card itself is expanded is
@@ -514,28 +529,40 @@ export default function PowerSplitBlockPage() {
 
       {editor.editing && editor.draft && (
         <div className="flex flex-col gap-3">
-          {editor.draft.map((ex, exIndex, draft) => (
-            <EditableExerciseCard
-              key={`${ex.exerciseName}-${ex.lineId}-${exIndex}`}
-              ex={ex}
-              image={exercises.find((e) => e.name === ex.exerciseName)}
-              onChangeWeightKg={(groupIndex, kg) => editor.setGroupWeightKg(exIndex, groupIndex, ex, kg)}
-              onChangePercent={(groupIndex, pct) => editor.setGroupPercent(exIndex, groupIndex, ex, pct)}
-              onChangeReps={(groupIndex, reps) => editor.updateGroup(exIndex, groupIndex, { reps })}
-              onChangeSets={(groupIndex, sets) => editor.updateGroup(exIndex, groupIndex, { sets })}
-              onChangeType={(groupIndex, type) =>
-                editor.updateGroup(exIndex, groupIndex, { isWarmup: type === "warmup", isDropset: type === "dropset", isAmrap: type === "amrap" })
-              }
-              onChangeNote={(note) => editor.updateExercise(exIndex, { note })}
-              prevWeekExercises={prevWeekExercises}
-              prevSession={prevSession}
-              onAddGroup={() => editor.addGroup(exIndex)}
-              onRemoveGroup={(groupIndex) => editor.removeGroup(exIndex, groupIndex)}
-              onRemoveExercise={() => editor.removeExercise(exIndex)}
-              onMoveUp={exIndex > 0 ? () => editor.moveExercise(exIndex, "up") : undefined}
-              onMoveDown={exIndex < draft.length - 1 ? () => editor.moveExercise(exIndex, "down") : undefined}
-            />
-          ))}
+          {editor.draft.map((ex, exIndex, draft) => {
+            const image = exercises.find((e) => e.name === ex.exerciseName);
+            return (
+              <EditableExerciseCard
+                key={`${ex.exerciseName}-${ex.lineId}-${exIndex}`}
+                ex={ex}
+                image={image}
+                onChangeWeightKg={(groupIndex, kg) => editor.setGroupWeightKg(exIndex, groupIndex, ex, kg)}
+                onChangePercent={(groupIndex, pct) => editor.setGroupPercent(exIndex, groupIndex, ex, pct)}
+                onChangeReps={(groupIndex, reps) => editor.updateGroup(exIndex, groupIndex, { reps })}
+                onChangeSets={(groupIndex, sets) => editor.updateGroup(exIndex, groupIndex, { sets })}
+                onChangeType={(groupIndex, type) =>
+                  editor.updateGroup(exIndex, groupIndex, { isWarmup: type === "warmup", isDropset: type === "dropset", isAmrap: type === "amrap" })
+                }
+                onChangeNote={(note) => editor.updateExercise(exIndex, { note })}
+                prevWeekExercises={prevWeekExercises}
+                prevSession={prevSession}
+                onAddGroup={() => editor.addGroup(exIndex)}
+                onRemoveGroup={(groupIndex) => editor.removeGroup(exIndex, groupIndex)}
+                onRemoveExercise={() => editor.removeExercise(exIndex)}
+                onMoveUp={exIndex > 0 ? () => editor.moveExercise(exIndex, "up") : undefined}
+                onMoveDown={exIndex < draft.length - 1 ? () => editor.moveExercise(exIndex, "down") : undefined}
+                onViewInLibrary={
+                  image
+                    ? () => {
+                        saveReturnScroll();
+                        navigate(`/exercise/${image.id}`);
+                      }
+                    : undefined
+                }
+                onReplace={() => setReplaceExIndex(exIndex)}
+              />
+            );
+          })}
           <button
             onClick={() => editor.setAddingExercise(true)}
             className="h-11 rounded-2xl flex items-center justify-center gap-2 text-sm font-semibold"
@@ -553,6 +580,15 @@ export default function PowerSplitBlockPage() {
       )}
 
       <AddExercisePortal open={editor.addingExercise} onAdd={editor.handleAddExercise} onCancel={() => editor.setAddingExercise(false)} />
+      <AddExercisePortal
+        open={replaceExIndex != null}
+        onAdd={(picked) => {
+          const ex = picked[0];
+          if (ex && replaceExIndex != null) editor.updateExercise(replaceExIndex, { exerciseName: ex.name });
+          setReplaceExIndex(null);
+        }}
+        onCancel={() => setReplaceExIndex(null)}
+      />
 
       {dialog}
 
