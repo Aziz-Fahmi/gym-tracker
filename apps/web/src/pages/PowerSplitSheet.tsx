@@ -27,6 +27,7 @@ import { AddExercisePortal, findCompletedSession, PrevWeekReference, usePowerSpl
 import { PowerSplitReference } from "../components/PowerSplitReference";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
+import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
 import { deletePowerSplitBlock, getExercises, getPowerSplitBlock, listSessions, PsBlock, PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, resetPowerSplitWeekOverride, SessionDto } from "../api";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
@@ -415,7 +416,17 @@ function DayTable({
   // Picking/replacing which library exercise a row is, via the same
   // searchable, image-backed library browser Day view's "Add exercise"
   // uses — a hand-typed name field isn't enough on its own, per feedback.
-  const [replaceExIndex, setReplaceExIndex] = useState<number | null>(null);
+  // Restored across "View in library" (a real route change that unmounts
+  // this whole table) the same way the editor's own draft is, in
+  // PowerSplitDayEditor.tsx — otherwise the replace sheet just silently
+  // closes and doesn't reopen when the user comes back.
+  const replaceExIndexKey = `power-split-replace:${blockId}:${weekNumber}:${dayId}`;
+  const [replaceExIndex, setReplaceExIndexState] = useState<number | null>(() => loadDraft<number>(replaceExIndexKey));
+  function setReplaceExIndex(index: number | null) {
+    setReplaceExIndexState(index);
+    if (index == null) clearDraft(replaceExIndexKey);
+    else saveDraft(replaceExIndexKey, index);
+  }
   const groups = useMemo(() => {
     const all = buildGroups(exercises, unit);
     return all

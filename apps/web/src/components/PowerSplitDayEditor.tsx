@@ -115,12 +115,16 @@ export function usePowerSplitDayEditor(opts: {
     original: PsExerciseBlock[] | null;
     past: PsExerciseBlock[][];
     future: PsExerciseBlock[][];
+    addingExercise: boolean;
   };
   const restored = loadDraft<StoredEditState>(draftStorageKey);
   const [editing, setEditing] = useState(restored?.editing ?? false);
   const [draft, setDraft] = useState<PsExerciseBlock[] | null>(restored?.draft ?? null);
   const [saving, setSaving] = useState(false);
-  const [addingExercise, setAddingExercise] = useState(false);
+  // Restored too — so tapping "View in library" from inside the add-exercise
+  // sheet, then coming back, reopens that same sheet instead of just
+  // silently landing back on the day with it closed.
+  const [addingExercise, setAddingExercise] = useState(restored?.addingExercise ?? false);
   const [error, setError] = useState<string | null>(null);
   // Undo/redo over the in-progress draft only — a safety net for mistakes
   // made mid-edit, separate from the block-level Undo/Redo button (which
@@ -169,10 +173,10 @@ export function usePowerSplitDayEditor(opts: {
   // Continuous autosave while editing — survives both the "View in library"
   // route change and a plain refresh, same as ExercisePicker's own draft.
   useEffect(() => {
-    if (editing) saveDraft(draftStorageKey, { editing, draft, original, past, future });
+    if (editing) saveDraft(draftStorageKey, { editing, draft, original, past, future, addingExercise });
     else clearDraft(draftStorageKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, draft, original, past, future]);
+  }, [editing, draft, original, past, future, addingExercise]);
 
   function enter(source: PsExerciseBlock[]) {
     setDraft(source.map((ex) => ({ ...ex, groups: ex.groups.map((g) => ({ ...g })) })));
