@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { CaretDown, CaretUp, Minus, Plus, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
@@ -8,6 +8,7 @@ import { ExercisePicker } from "./ExercisePicker";
 import { KgInput } from "./KgInput";
 import { roleForExercise, SPLIT_ROLE_STYLE } from "../lib/powerSplitDisplay";
 import { addPowerSplitExerciseAddition, addPowerSplitExerciseRemoval, PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, PsSetGroup, SessionDto, SetLogDto, setPowerSplitWeekOverride } from "../api";
+import { saveDraft, loadDraft, clearDraft } from "../lib/pageDraft";
 import { SetTypeSheet, type SetType } from "./SetTypeSheet";
 
 // Matches the same session-name convention PowerSplitBlock/PowerSplitSheet
@@ -102,8 +103,22 @@ export function usePowerSplitDayEditor(opts: {
   validNames?: Set<string>;
 }) {
   const { blockId, weekNumber, dayId, maxes, plates, onSaved, confirm, validNames } = opts;
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<PsExerciseBlock[] | null>(null);
+  // Tapping "View in library" on an added/swapped exercise is a real route
+  // change — the whole Day/Sheet page this editor lives in unmounts — so
+  // plain useState would silently drop every in-progress edit. Persisted the
+  // same way ExercisePicker's own batch-mode draft survives that same
+  // round-trip (see lib/pageDraft.ts's comment).
+  const draftStorageKey = `power-split-edit:${blockId}:${weekNumber}:${dayId}`;
+  type StoredEditState = {
+    editing: boolean;
+    draft: PsExerciseBlock[] | null;
+    original: PsExerciseBlock[] | null;
+    past: PsExerciseBlock[][];
+    future: PsExerciseBlock[][];
+  };
+  const restored = loadDraft<StoredEditState>(draftStorageKey);
+  const [editing, setEditing] = useState(restored?.editing ?? false);
+  const [draft, setDraft] = useState<PsExerciseBlock[] | null>(restored?.draft ?? null);
   const [saving, setSaving] = useState(false);
   const [addingExercise, setAddingExercise] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,8 +126,8 @@ export function usePowerSplitDayEditor(opts: {
   // made mid-edit, separate from the block-level Undo/Redo button (which
   // undoes committed actions like addWeek/plateChange via PowerSplitAudit).
   // Capped so a long editing session can't grow this unbounded.
-  const [past, setPast] = useState<PsExerciseBlock[][]>([]);
-  const [future, setFuture] = useState<PsExerciseBlock[][]>([]);
+  const [past, setPast] = useState<PsExerciseBlock[][]>(restored?.past ?? []);
+  const [future, setFuture] = useState<PsExerciseBlock[][]>(restored?.future ?? []);
   const HISTORY_LIMIT = 50;
 
   function commit(next: PsExerciseBlock[]) {
@@ -149,7 +164,16 @@ export function usePowerSplitDayEditor(opts: {
   // changed" against it — which exercises were added/removed carries
   // forward to later weeks (see exercise-addition/removal below); the
   // numbers themselves still only ever apply to this one week.
-  const [original, setOriginal] = useState<PsExerciseBlock[] | null>(null);
+  const [original, setOriginal] = useState<PsExerciseBlock[] | null>(restored?.original ?? null);
+
+  // Continuous autosave while editing — survives both the "View in library"
+  // route change and a plain refresh, same as ExercisePicker's own draft.
+  useEffect(() => {
+    if (editing) saveDraft(draftStorageKey, { editing, draft, original, past, future });
+    else clearDraft(draftStorageKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, draft, original, past, future]);
+
   function enter(source: PsExerciseBlock[]) {
     setDraft(source.map((ex) => ({ ...ex, groups: ex.groups.map((g) => ({ ...g })) })));
     setOriginal(source);
@@ -165,6 +189,7 @@ export function usePowerSplitDayEditor(opts: {
     setPast([]);
     setFuture([]);
     setError(null);
+    clearDraft(draftStorageKey);
   }
 
   function updateExercise(exIndex: number, patch: Partial<PsExerciseBlock>) {
@@ -280,6 +305,7 @@ export function usePowerSplitDayEditor(opts: {
       setOriginal(null);
       setPast([]);
       setFuture([]);
+      clearDraft(draftStorageKey);
     } catch (e) {
       setError((e as Error).message);
     } finally {
