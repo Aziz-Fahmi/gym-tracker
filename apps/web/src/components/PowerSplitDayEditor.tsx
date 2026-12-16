@@ -266,7 +266,9 @@ export function usePowerSplitDayEditor(opts: {
 
       let updated = await setPowerSplitWeekOverride(blockId, { weekNumber, dayId, exercises: draft });
       for (const ex of addedExercises) {
-        updated = await addPowerSplitExerciseAddition(blockId, { dayId, fromWeek: weekNumber, exercise: ex });
+        const exIndex = draft.findIndex((d) => d.exerciseName === ex.exerciseName);
+        const insertAfter = exIndex > 0 ? draft[exIndex - 1].exerciseName : null;
+        updated = await addPowerSplitExerciseAddition(blockId, { dayId, fromWeek: weekNumber, exercise: ex, insertAfter });
       }
       for (const exerciseName of removedNames) {
         updated = await addPowerSplitExerciseRemoval(blockId, { dayId, fromWeek: weekNumber, exerciseName });

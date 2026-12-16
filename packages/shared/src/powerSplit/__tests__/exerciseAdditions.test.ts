@@ -54,6 +54,26 @@ describe("applyExerciseAdditions", () => {
     }
   });
 
+  it("inserts after the anchor exercise instead of always appending", () => {
+    const anchorName = baseWeeks.find((w) => w.weekNumber === 4)!.days[1][1].exerciseName;
+    const additions: ExerciseAddition[] = [
+      { id: "a1", dayId: 1, exercise: NEW_EXERCISE, fromWeek: 4, createdAt: new Date().toISOString(), insertAfter: anchorName },
+    ];
+    const weeks = applyExerciseAdditions(baseWeeks, additions);
+    const week4Day1 = weeks.find((w) => w.weekNumber === 4)!.days[1];
+    const anchorIndex = week4Day1.findIndex((ex) => ex.exerciseName === anchorName);
+    expect(week4Day1[anchorIndex + 1].exerciseName).toBe("Leg Press");
+  });
+
+  it("falls back to appending if the anchor exercise isn't present on that week/day", () => {
+    const additions: ExerciseAddition[] = [
+      { id: "a1", dayId: 1, exercise: NEW_EXERCISE, fromWeek: 1, createdAt: new Date().toISOString(), insertAfter: "Nonexistent Exercise" },
+    ];
+    const weeks = applyExerciseAdditions(baseWeeks, additions);
+    const week1Day1 = weeks.find((w) => w.weekNumber === 1)!.days[1];
+    expect(week1Day1[week1Day1.length - 1].exerciseName).toBe("Leg Press");
+  });
+
   it("doesn't duplicate an exercise that's already present on that day/week", () => {
     const existingName = baseWeeks.find((w) => w.weekNumber === 3)!.days[1][0].exerciseName;
     const additions: ExerciseAddition[] = [

@@ -1729,6 +1729,7 @@ export interface PsExerciseAddition {
   exercise: PsExerciseBlock;
   fromWeek: number;
   createdAt: string;
+  insertAfter?: string | null;
 }
 export interface PsExerciseRemoval {
   id: string;
@@ -1846,8 +1847,10 @@ export const resetPowerSplitWeekOverride = (id: string, weekNumber: number) =>
 // A hand-added exercise that keeps existing from fromWeek onward (every
 // later week, including future extension weeks) — unlike
 // setPowerSplitWeekOverride above, which never propagates.
-export const addPowerSplitExerciseAddition = (id: string, body: { dayId: PsDayId; fromWeek: number; exercise: PsExerciseBlock }) =>
-  request<PsBlock>(`/power-split/blocks/${id}/exercise-addition`, { method: "POST", body: JSON.stringify(body) });
+export const addPowerSplitExerciseAddition = (
+  id: string,
+  body: { dayId: PsDayId; fromWeek: number; exercise: PsExerciseBlock; insertAfter?: string | null }
+) => request<PsBlock>(`/power-split/blocks/${id}/exercise-addition`, { method: "POST", body: JSON.stringify(body) });
 export const addPowerSplitExerciseRemoval = (id: string, body: { dayId: PsDayId; fromWeek: number; exerciseName: string }) =>
   request<PsBlock>(`/power-split/blocks/${id}/exercise-removal`, { method: "POST", body: JSON.stringify(body) });
 export const changePowerSplitPlates = (id: string, smallestPlateKg: number) =>

@@ -432,7 +432,12 @@ powerSplitRouter.post(
     if (!row) return res.status(404).json({ error: "Block not found" });
     if (row.closedAt) return res.status(400).json({ error: "Block is closed" });
 
-    const { dayId, fromWeek, exercise } = req.body as { dayId?: number; fromWeek?: number; exercise?: ExerciseBlock };
+    const { dayId, fromWeek, exercise, insertAfter } = req.body as {
+      dayId?: number;
+      fromWeek?: number;
+      exercise?: ExerciseBlock;
+      insertAfter?: string | null;
+    };
     if (typeof dayId !== "number" || ![1, 2, 3, 4].includes(dayId)) {
       return res.status(400).json({ error: "dayId must be 1, 2, 3 or 4" });
     }
@@ -442,7 +447,14 @@ powerSplitRouter.post(
     }
 
     const additions: ExerciseAddition[] = parseExerciseAdditions(row);
-    additions.push({ id: crypto.randomUUID(), dayId: dayId as DayId, exercise, fromWeek, createdAt: new Date().toISOString() });
+    additions.push({
+      id: crypto.randomUUID(),
+      dayId: dayId as DayId,
+      exercise,
+      fromWeek,
+      createdAt: new Date().toISOString(),
+      insertAfter: insertAfter ?? null,
+    });
 
     // A removal recorded earlier for this same exercise/day would otherwise
     // permanently cancel this addition out from fromWeek onward forever

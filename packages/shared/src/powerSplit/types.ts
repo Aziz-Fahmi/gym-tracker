@@ -191,6 +191,12 @@ export interface ExerciseAddition {
   exercise: ExerciseBlock;
   fromWeek: number;
   createdAt: string;
+  // Name of the exercise it was placed directly after when added (null if it
+  // was the first row on that day) — lets a later week that inherits this
+  // addition insert it at the same relative spot instead of always
+  // tacking it onto the end. Falls back to appending if that anchor
+  // exercise isn't present on the inheriting week's day.
+  insertAfter?: string | null;
 }
 
 // Mirror of ExerciseAddition for deletions — removes any exercise matching

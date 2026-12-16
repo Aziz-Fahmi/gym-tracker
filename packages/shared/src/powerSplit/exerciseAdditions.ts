@@ -19,7 +19,13 @@ export function applyExerciseAdditions(weeks: Week[], additions: ExerciseAdditio
       let dayExercises = days[dayId];
       for (const addition of forThisDay) {
         if (dayExercises.some((ex) => ex.exerciseName === addition.exercise.exerciseName)) continue;
-        dayExercises = [...dayExercises, { ...addition.exercise, groups: addition.exercise.groups.map((g) => ({ ...g })) }];
+        const copy = { ...addition.exercise, groups: addition.exercise.groups.map((g) => ({ ...g })) };
+        const anchorIndex = addition.insertAfter ? dayExercises.findIndex((ex) => ex.exerciseName === addition.insertAfter) : -1;
+        if (anchorIndex === -1) {
+          dayExercises = [...dayExercises, copy];
+        } else {
+          dayExercises = [...dayExercises.slice(0, anchorIndex + 1), copy, ...dayExercises.slice(anchorIndex + 1)];
+        }
         changed = true;
       }
       days[dayId] = dayExercises;
