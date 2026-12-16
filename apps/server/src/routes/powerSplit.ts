@@ -444,9 +444,16 @@ powerSplitRouter.post(
     const additions: ExerciseAddition[] = parseExerciseAdditions(row);
     additions.push({ id: crypto.randomUUID(), dayId: dayId as DayId, exercise, fromWeek, createdAt: new Date().toISOString() });
 
+    // A removal recorded earlier for this same exercise/day would otherwise
+    // permanently cancel this addition out from fromWeek onward forever
+    // (removals apply after additions in materializeWeeks) — re-adding an
+    // exercise clearly supersedes any older "keep this removed" instruction
+    // for it on this day.
+    const removals = parseExerciseRemovals(row).filter((r) => !(r.dayId === dayId && r.exerciseName === exercise.exerciseName));
+
     const updated = await prisma.powerSplitBlock.update({
       where: { id: row.id, version: row.version },
-      data: { exerciseAdditions: JSON.stringify(additions), version: { increment: 1 } },
+      data: { exerciseAdditions: JSON.stringify(additions), exerciseRemovals: JSON.stringify(removals), version: { increment: 1 } },
     });
     await audit(row.id, "exerciseAddition", { dayId, fromWeek, exercise });
     res.json(toClientBlock(updated as PowerSplitBlockRow));
@@ -474,9 +481,16 @@ powerSplitRouter.post(
     const removals: ExerciseRemoval[] = parseExerciseRemovals(row);
     removals.push({ id: crypto.randomUUID(), dayId: dayId as DayId, exerciseName, fromWeek, createdAt: new Date().toISOString() });
 
+    // Mirror of the addition route's cleanup above — an older addition for
+    // this same exercise/day would otherwise keep re-adding it back in on
+    // top of this removal (additions apply before removals, but a stale
+    // addition entry has no reason to survive once the user explicitly
+    // removes the exercise again).
+    const additions = parseExerciseAdditions(row).filter((a) => !(a.dayId === dayId && a.exercise.exerciseName === exerciseName));
+
     const updated = await prisma.powerSplitBlock.update({
       where: { id: row.id, version: row.version },
-      data: { exerciseRemovals: JSON.stringify(removals), version: { increment: 1 } },
+      data: { exerciseRemovals: JSON.stringify(removals), exerciseAdditions: JSON.stringify(additions), version: { increment: 1 } },
     });
     await audit(row.id, "exerciseRemoval", { dayId, fromWeek, exerciseName });
     res.json(toClientBlock(updated as PowerSplitBlockRow));
