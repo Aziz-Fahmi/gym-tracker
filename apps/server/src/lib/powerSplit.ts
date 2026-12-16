@@ -95,10 +95,18 @@ export function materializeWeeks(row: PowerSplitBlockRow): Week[] {
   weeks = applyExerciseAdditions(weeks, exerciseAdditions);
   const exerciseRemovals: ExerciseRemoval[] = JSON.parse(row.exerciseRemovals);
   weeks = applyExerciseRemovals(weeks, exerciseRemovals);
-  // Hand-edited (weekNumber, dayId) snapshots — last, so they're fully
-  // authoritative over whatever every pass above produced for that day.
+  // Hand-edited (weekNumber, dayId) snapshots — authoritative over whatever
+  // every pass above produced for that day's numbers/sets.
   const weekOverrides: WeekOverrideMap = JSON.parse(row.weekOverrides);
   weeks = applyWeekOverrides(weeks, weekOverrides, maxes);
+  // Re-apply after weekOverrides too: an unrelated single-week snapshot on
+  // this exact (week, day) — e.g. moving a different exercise — predates
+  // and otherwise fully replaces this day's exercise list, silently
+  // swallowing a later forward-propagated addition/removal. Exercise
+  // *membership* must win even over an existing override; only the
+  // numeric/set edits captured in that override stay single-week.
+  weeks = applyExerciseAdditions(weeks, exerciseAdditions);
+  weeks = applyExerciseRemovals(weeks, exerciseRemovals);
   return weeks;
 }
 
