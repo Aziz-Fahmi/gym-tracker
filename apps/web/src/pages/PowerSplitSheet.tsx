@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowCounterClockwise, ArrowUUpLeft, ArrowUUpRight, Barbell, CalendarBlank, CaretDown, FileText, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowUUpLeft, ArrowUUpRight, Barbell, CalendarBlank, CaretDown, CaretUp, FileText, Minus, PencilSimple, Plus, Sliders, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { formatKg, halfToKg, rirStatus } from "@gym-tracker/shared";
 import { SetTypeSheet, type SetType } from "../components/SetTypeSheet";
@@ -500,7 +500,7 @@ function DayTable({
       {editor.editing && editor.draft && (
         <div className="flex flex-col gap-1.5">
           <div className="overflow-x-auto rounded-2xl" style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-neutral-900)" }}>
-            <table className="text-[11px] w-full" style={{ borderCollapse: "collapse", minWidth: 420 }}>
+            <table className="text-[11px] w-full" style={{ borderCollapse: "collapse", minWidth: 480 }}>
               <thead>
                 <tr style={{ background: "var(--color-neutral-800)" }}>
                   <th className="text-center font-semibold px-1 py-1.5 text-[12px]" style={{ width: 34 }}>Type</th>
@@ -512,7 +512,7 @@ function DayTable({
                 </tr>
               </thead>
               <tbody>
-                {editor.draft.map((ex, exIndex) => (
+                {editor.draft.map((ex, exIndex, draft) => (
                   <Fragment key={exIndex}>
                     <tr style={{ borderTop: exIndex === 0 ? "none" : "2px solid var(--color-neutral-700)" }}>
                       <td className="px-1.5 py-1.5" colSpan={5}>
@@ -541,9 +541,21 @@ function DayTable({
                         </div>
                       </td>
                       <td className="text-center">
-                        <button onClick={() => editor.removeExercise(exIndex)} aria-label="Remove exercise" className="w-6 h-6 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
-                          <Trash size={11} />
-                        </button>
+                        <div className="flex flex-col items-center">
+                          {exIndex > 0 && (
+                            <button onClick={() => editor.moveExercise(exIndex, "up")} aria-label="Move exercise up" className="w-6 h-5 flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
+                              <CaretUp size={10} weight="bold" />
+                            </button>
+                          )}
+                          {exIndex < draft.length - 1 && (
+                            <button onClick={() => editor.moveExercise(exIndex, "down")} aria-label="Move exercise down" className="w-6 h-5 flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
+                              <CaretDown size={10} weight="bold" />
+                            </button>
+                          )}
+                          <button onClick={() => editor.removeExercise(exIndex)} aria-label="Remove exercise" className="w-6 h-6 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
+                            <Trash size={11} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                     <tr>
@@ -609,26 +621,62 @@ function DayTable({
                             style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
                           />
                         </td>
-                        <td className="px-1 py-1 text-center">
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            value={g.reps}
-                            onChange={(e) => editor.updateGroup(exIndex, groupIndex, { reps: Math.max(1, Number(e.target.value) || 1) })}
-                            className="w-10 h-7 px-1 rounded text-[11px] text-center outline-none"
-                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
-                          />
+                        <td className="px-1 py-1">
+                          <div className="flex items-center gap-0.5 justify-center">
+                            <button
+                              onClick={() => editor.updateGroup(exIndex, groupIndex, { reps: Math.max(1, g.reps - 1) })}
+                              aria-label="Fewer reps"
+                              className="w-5 h-7 rounded flex items-center justify-center shrink-0"
+                              style={{ background: "var(--color-neutral-800)" }}
+                            >
+                              <Minus size={9} />
+                            </button>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              value={g.reps}
+                              onChange={(e) => editor.updateGroup(exIndex, groupIndex, { reps: Math.max(1, Number(e.target.value) || 1) })}
+                              className="w-8 h-7 px-0.5 rounded text-[11px] text-center outline-none"
+                              style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                            />
+                            <button
+                              onClick={() => editor.updateGroup(exIndex, groupIndex, { reps: g.reps + 1 })}
+                              aria-label="More reps"
+                              className="w-5 h-7 rounded flex items-center justify-center shrink-0"
+                              style={{ background: "var(--color-neutral-800)" }}
+                            >
+                              <Plus size={9} />
+                            </button>
+                          </div>
                         </td>
-                        <td className="px-1 py-1 text-center">
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            step={0.5}
-                            value={halfToKg(g.weightHalf)}
-                            onChange={(e) => editor.setGroupWeightKg(exIndex, groupIndex, ex, Number(e.target.value) || 0)}
-                            className="w-14 h-7 px-1 rounded text-[11px] text-center outline-none"
-                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
-                          />
+                        <td className="px-1 py-1">
+                          <div className="flex items-center gap-0.5 justify-center">
+                            <button
+                              onClick={() => editor.setGroupWeightKg(exIndex, groupIndex, ex, Math.max(0, halfToKg(g.weightHalf) - 1.25))}
+                              aria-label="Decrease weight by 1.25kg"
+                              className="w-5 h-7 rounded flex items-center justify-center shrink-0"
+                              style={{ background: "var(--color-neutral-800)" }}
+                            >
+                              <Minus size={9} />
+                            </button>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step={0.5}
+                              value={halfToKg(g.weightHalf)}
+                              onChange={(e) => editor.setGroupWeightKg(exIndex, groupIndex, ex, Number(e.target.value) || 0)}
+                              className="w-11 h-7 px-0.5 rounded text-[11px] text-center outline-none"
+                              style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                            />
+                            <button
+                              onClick={() => editor.setGroupWeightKg(exIndex, groupIndex, ex, halfToKg(g.weightHalf) + 1.25)}
+                              aria-label="Increase weight by 1.25kg"
+                              className="w-5 h-7 rounded flex items-center justify-center shrink-0"
+                              style={{ background: "var(--color-neutral-800)" }}
+                            >
+                              <Plus size={9} />
+                            </button>
+                          </div>
                         </td>
                         <td className="px-1 py-1 text-center">
                           {ex.liftId != null ? (

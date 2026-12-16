@@ -514,7 +514,7 @@ export default function PowerSplitBlockPage() {
 
       {editor.editing && editor.draft && (
         <div className="flex flex-col gap-3">
-          {editor.draft.map((ex, exIndex) => (
+          {editor.draft.map((ex, exIndex, draft) => (
             <EditableExerciseCard
               key={`${ex.exerciseName}-${ex.lineId}-${exIndex}`}
               ex={ex}
@@ -532,6 +532,8 @@ export default function PowerSplitBlockPage() {
               onAddGroup={() => editor.addGroup(exIndex)}
               onRemoveGroup={(groupIndex) => editor.removeGroup(exIndex, groupIndex)}
               onRemoveExercise={() => editor.removeExercise(exIndex)}
+              onMoveUp={exIndex > 0 ? () => editor.moveExercise(exIndex, "up") : undefined}
+              onMoveDown={exIndex < draft.length - 1 ? () => editor.moveExercise(exIndex, "down") : undefined}
             />
           ))}
           <button

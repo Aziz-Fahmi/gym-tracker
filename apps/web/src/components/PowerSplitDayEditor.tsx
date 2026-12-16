@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Minus, Plus, Trash } from "@phosphor-icons/react";
+import { CaretDown, CaretUp, Minus, Plus, Trash } from "@phosphor-icons/react";
 import type { Exercise } from "@gym-tracker/shared";
 import { barbellIncrementHalf, halfToKg, kgToHalf } from "@gym-tracker/shared";
 import { EntityImage } from "./EntityImage";
@@ -166,6 +166,17 @@ export function usePowerSplitDayEditor(opts: {
     next[exIndex] = { ...next[exIndex], ...patch };
     commit(next);
   }
+  // Reordering is display/session order only — no lineId or role is
+  // touched, so a moved exercise keeps whatever %TM/role logic it already
+  // had.
+  function moveExercise(exIndex: number, direction: "up" | "down") {
+    if (!draft) return;
+    const targetIndex = direction === "up" ? exIndex - 1 : exIndex + 1;
+    if (targetIndex < 0 || targetIndex >= draft.length) return;
+    const next = [...draft];
+    [next[exIndex], next[targetIndex]] = [next[targetIndex], next[exIndex]];
+    commit(next);
+  }
   // A blank row added directly in the Weekly sheet view's inline table — no
   // exercise picker sheet. The lifter types the exact library name
   // themselves and picks its display role; save() below rejects any name
@@ -268,6 +279,7 @@ export function usePowerSplitDayEditor(opts: {
     save,
     setAddingExercise,
     updateExercise,
+    moveExercise,
     addBlankRow,
     updateGroup,
     setGroupWeightKg,
@@ -294,6 +306,8 @@ export function EditableExerciseCard({
   onAddGroup,
   onRemoveGroup,
   onRemoveExercise,
+  onMoveUp,
+  onMoveDown,
   prevWeekExercises,
   prevSession,
 }: {
@@ -308,6 +322,10 @@ export function EditableExerciseCard({
   onAddGroup: () => void;
   onRemoveGroup: (groupIndex: number) => void;
   onRemoveExercise: () => void;
+  // Omitted (not just disabled) at the top/bottom of the list — same
+  // convention as SetTypeSheet's onMoveUp/onMoveDown.
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   // Last week's planned numbers for this exercise + the matching completed
   // session, if any — both optional since there's nothing to show on week 1
   // or for an exercise that was just added.
@@ -324,6 +342,16 @@ export function EditableExerciseCard({
           <EntityImage name={ex.exerciseName} imageUrl={image?.imageUrl} thumbPath={image?.thumbPath} demoImageUrl={image?.demoImageUrl} />
         </span>
         <div className="flex-1 text-[14px] font-semibold truncate">{ex.exerciseName}</div>
+        {onMoveUp && (
+          <button onClick={onMoveUp} aria-label="Move exercise up" className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+            <CaretUp size={14} weight="bold" />
+          </button>
+        )}
+        {onMoveDown && (
+          <button onClick={onMoveDown} aria-label="Move exercise down" className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-500)" }}>
+            <CaretDown size={14} weight="bold" />
+          </button>
+        )}
         <button onClick={onRemoveExercise} aria-label="Remove exercise" className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ color: "var(--color-neutral-500)" }}>
           <Trash size={14} />
         </button>
@@ -378,14 +406,25 @@ export function EditableExerciseCard({
               <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                 ×
               </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={g.reps}
-                onChange={(e) => onChangeReps(groupIndex, Math.max(1, Number(e.target.value) || 1))}
-                className="w-14 h-8 px-2 rounded-lg text-sm text-center outline-none"
-                style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
-              />
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => onChangeReps(groupIndex, Math.max(1, g.reps - 1))}
+                  aria-label="Fewer reps"
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "var(--color-neutral-800)" }}
+                >
+                  <Minus size={11} />
+                </button>
+                <span className="w-6 text-center text-sm font-semibold">{g.reps}</span>
+                <button
+                  onClick={() => onChangeReps(groupIndex, g.reps + 1)}
+                  aria-label="More reps"
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "var(--color-neutral-800)" }}
+                >
+                  <Plus size={11} />
+                </button>
+              </div>
               <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                 reps
               </span>
@@ -397,14 +436,30 @@ export function EditableExerciseCard({
               )}
             </div>
             <div className="flex items-center gap-2">
+              <button
+                onClick={() => onChangeWeightKg(groupIndex, Math.max(0, halfToKg(g.weightHalf) - 1.25))}
+                aria-label="Decrease weight by 1.25kg"
+                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                style={{ background: "var(--color-neutral-800)" }}
+              >
+                <Minus size={12} />
+              </button>
               <KgInput
                 step={0.5}
                 max={500}
                 value={halfToKg(g.weightHalf)}
                 onChange={(kg) => onChangeWeightKg(groupIndex, kg)}
-                className="w-20 h-9 px-2.5 rounded-lg text-sm outline-none"
+                className="w-20 h-9 px-2.5 rounded-lg text-sm outline-none text-center"
                 style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
               />
+              <button
+                onClick={() => onChangeWeightKg(groupIndex, halfToKg(g.weightHalf) + 1.25)}
+                aria-label="Increase weight by 1.25kg"
+                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                style={{ background: "var(--color-neutral-800)" }}
+              >
+                <Plus size={12} />
+              </button>
               <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
                 kg
               </span>
