@@ -7,8 +7,64 @@ import { EntityImage } from "./EntityImage";
 import { ExercisePicker } from "./ExercisePicker";
 import { KgInput } from "./KgInput";
 import { roleForExercise, SPLIT_ROLE_STYLE } from "../lib/powerSplitDisplay";
-import { PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, PsSetGroup, setPowerSplitWeekOverride } from "../api";
+import { PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, PsSetGroup, SessionDto, SetLogDto, setPowerSplitWeekOverride } from "../api";
 import { SetTypeSheet, type SetType } from "./SetTypeSheet";
+
+// Matches the same session-name convention PowerSplitBlock/PowerSplitSheet
+// already use to find "was this day logged" (startPowerSplitDayWorkout is
+// the only thing that sets this name) — reused here to find *last* week's
+// completed session for the day being edited, so edits can be made with
+// what actually happened last time in view.
+export function findCompletedSession(sessions: SessionDto[], blockNumber: number, weekNumber: number, dayId: PsDayId): SessionDto | undefined {
+  const name = `Day ${dayId} — Block ${blockNumber}, Week ${weekNumber}`;
+  return sessions.find((s) => s.name === name && s.status === "completed");
+}
+
+function summarizePlannedGroups(groups: PsSetGroup[]): string {
+  const working = groups.filter((g) => !g.isWarmup);
+  if (working.length === 0) return "—";
+  return working.map((g) => `${g.sets}×${g.reps}@${halfToKg(g.weightHalf)}kg`).join(", ");
+}
+
+function summarizeLoggedSets(sets: SetLogDto[]): string {
+  const working = sets.filter((s) => !s.isWarmup && s.isDone).sort((a, b) => a.setNumber - b.setNumber);
+  if (working.length === 0) return "—";
+  return working.map((s) => `${s.reps}@${s.weight}kg`).join(", ");
+}
+
+// Read-only "what happened last week" line shown while editing an exercise
+// — planned numbers come straight off last week's materialized block (no
+// extra fetch), logged numbers come off the matching completed session, if
+// one exists. Renders nothing for week 1 or an exercise that didn't exist
+// last week.
+export function PrevWeekReference({
+  exerciseName,
+  exerciseId,
+  prevWeekExercises,
+  prevSession,
+}: {
+  exerciseName: string;
+  exerciseId?: string;
+  prevWeekExercises?: PsExerciseBlock[];
+  prevSession?: SessionDto;
+}) {
+  const planned = prevWeekExercises?.find((e) => e.exerciseName === exerciseName);
+  const entry = exerciseId ? prevSession?.entries.find((e) => e.exerciseId === exerciseId) : undefined;
+  if (!planned && !entry) return null;
+  return (
+    <div className="text-[10px] leading-snug" style={{ color: "var(--color-neutral-500)" }}>
+      <span className="font-semibold">Last week: </span>
+      {planned ? summarizePlannedGroups(planned.groups) : "—"}
+      {entry && (
+        <>
+          {" · "}
+          <span className="font-semibold">Logged: </span>
+          {summarizeLoggedSets(entry.sets)}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function blankSetGroup(): PsSetGroup {
   return {
@@ -233,9 +289,12 @@ export function EditableExerciseCard({
   onChangeReps,
   onChangeSets,
   onChangeType,
+  onChangeNote,
   onAddGroup,
   onRemoveGroup,
   onRemoveExercise,
+  prevWeekExercises,
+  prevSession,
 }: {
   ex: PsExerciseBlock;
   image?: Exercise;
@@ -244,9 +303,15 @@ export function EditableExerciseCard({
   onChangeReps: (groupIndex: number, reps: number) => void;
   onChangeSets: (groupIndex: number, sets: number) => void;
   onChangeType: (groupIndex: number, type: SetType) => void;
+  onChangeNote: (note: string) => void;
   onAddGroup: () => void;
   onRemoveGroup: (groupIndex: number) => void;
   onRemoveExercise: () => void;
+  // Last week's planned numbers for this exercise + the matching completed
+  // session, if any — both optional since there's nothing to show on week 1
+  // or for an exercise that was just added.
+  prevWeekExercises?: PsExerciseBlock[];
+  prevSession?: SessionDto;
 }) {
   const roleStyle = SPLIT_ROLE_STYLE[roleForExercise(ex)];
   const cardBg = `color-mix(in oklab, ${roleStyle.background} 10%, var(--color-neutral-900))`;
@@ -262,6 +327,16 @@ export function EditableExerciseCard({
           <Trash size={14} />
         </button>
       </div>
+
+      <PrevWeekReference exerciseName={ex.exerciseName} exerciseId={image?.id} prevWeekExercises={prevWeekExercises} prevSession={prevSession} />
+
+      <input
+        value={ex.note ?? ""}
+        onChange={(e) => onChangeNote(e.target.value)}
+        placeholder="Note for this exercise this week (optional)"
+        className="h-8 px-2.5 rounded-lg text-xs outline-none"
+        style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-surface)", color: "var(--color-text)" }}
+      />
 
       <div className="flex flex-col gap-2">
         {ex.groups.map((g, groupIndex) => (

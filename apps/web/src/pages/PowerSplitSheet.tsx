@@ -23,11 +23,11 @@ import { ChartInfoButton } from "../components/ChartInfo";
 import { useConfirm } from "../components/ConfirmDialog";
 import { DropdownMenu } from "../components/DropdownMenu";
 import { Nav } from "../components/Nav";
-import { AddExercisePortal, usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
+import { AddExercisePortal, findCompletedSession, PrevWeekReference, usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
 import { PowerSplitReference } from "../components/PowerSplitReference";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
-import { deletePowerSplitBlock, getExercises, getPowerSplitBlock, listSessions, PsBlock, PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, resetPowerSplitWeekOverride } from "../api";
+import { deletePowerSplitBlock, getExercises, getPowerSplitBlock, listSessions, PsBlock, PsDayId, PsExerciseBlock, PsMaxes, PsPlateSettings, resetPowerSplitWeekOverride, SessionDto } from "../api";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 
 const DAY_LABELS: Record<string, string> = { "1": "Day 1", "2": "Day 2", "3": "Day 3", "4": "Day 4" };
@@ -120,10 +120,14 @@ export default function PowerSplitSheet() {
   // Same completed-day lookup Day view uses, so the status card below the
   // switcher reads identically in both views.
   const [doneDays, setDoneDays] = useState<Set<PsDayId>>(new Set());
+  // Kept around for the editor's "last week" reference line — see
+  // PowerSplitBlock's identical comment.
+  const [sessions, setSessions] = useState<SessionDto[]>([]);
   useEffect(() => {
     if (!block || weekNumber == null) return;
     listSessions()
       .then((sessions) => {
+        setSessions(sessions);
         const done = new Set<PsDayId>();
         for (const d of [1, 2, 3, 4] as PsDayId[]) {
           const name = `Day ${d} — Block ${block.blockNumber}, Week ${weekNumber}`;
@@ -316,6 +320,8 @@ export default function PowerSplitSheet() {
             hideRPE={hideRPE}
             onBlockUpdate={setBlock}
             confirm={confirm}
+            prevWeekExercises={weekNumber != null ? block.weeks.find((w) => w.weekNumber === weekNumber - 1)?.days[dayId] : undefined}
+            prevSession={weekNumber != null ? findCompletedSession(sessions, currentBlock.blockNumber, weekNumber - 1, dayId) : undefined}
           />
         ))}
       </div>
@@ -381,6 +387,8 @@ function DayTable({
   hideRPE,
   onBlockUpdate,
   confirm,
+  prevWeekExercises,
+  prevSession,
 }: {
   blockId: string;
   weekNumber: number;
@@ -398,6 +406,8 @@ function DayTable({
   hideRPE: boolean;
   onBlockUpdate: (updated: PsBlock) => void;
   confirm: (message: string) => Promise<boolean>;
+  prevWeekExercises?: PsExerciseBlock[];
+  prevSession?: SessionDto;
 }) {
   const validNames = useMemo(() => new Set(exerciseImages.map((e) => e.name)), [exerciseImages]);
   const editor = usePowerSplitDayEditor({ blockId, weekNumber, dayId, maxes, plates, onSaved: onBlockUpdate, confirm, validNames });
@@ -534,6 +544,25 @@ function DayTable({
                         <button onClick={() => editor.removeExercise(exIndex)} aria-label="Remove exercise" className="w-6 h-6 rounded-full flex items-center justify-center" style={{ color: "var(--color-neutral-500)" }}>
                           <Trash size={11} />
                         </button>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colSpan={6} className="px-1.5 pb-1.5">
+                        <div className="flex flex-col gap-1">
+                          <PrevWeekReference
+                            exerciseName={ex.exerciseName}
+                            exerciseId={exerciseImages.find((e) => e.name === ex.exerciseName)?.id}
+                            prevWeekExercises={prevWeekExercises}
+                            prevSession={prevSession}
+                          />
+                          <input
+                            value={ex.note ?? ""}
+                            onChange={(e) => editor.updateExercise(exIndex, { note: e.target.value })}
+                            placeholder="Note for this exercise this week (optional)"
+                            className="h-7 px-1.5 rounded text-[11px] outline-none"
+                            style={{ border: "1px solid var(--color-neutral-800)", background: "var(--color-bg)", color: "var(--color-text)" }}
+                          />
+                        </div>
                       </td>
                     </tr>
                     <tr style={{ background: "var(--color-neutral-900)" }}>

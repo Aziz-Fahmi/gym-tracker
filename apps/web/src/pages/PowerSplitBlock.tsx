@@ -7,7 +7,7 @@ import { BackButton } from "../components/BackButton";
 import { CelebrationOverlay } from "../components/PRCelebration";
 import { useConfirm } from "../components/ConfirmDialog";
 import { EntityImage } from "../components/EntityImage";
-import { AddExercisePortal, EditableExerciseCard, usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
+import { AddExercisePortal, EditableExerciseCard, findCompletedSession, usePowerSplitDayEditor } from "../components/PowerSplitDayEditor";
 import { Nav } from "../components/Nav";
 import { PowerSplitStatusCard } from "../components/PowerSplitStatusCard";
 import { ToggleRow } from "../components/ToggleRow";
@@ -33,6 +33,7 @@ import {
   PsExerciseBlock,
   redoPowerSplit,
   resetPowerSplitWeekOverride,
+  SessionDto,
   undoPowerSplit,
 } from "../api";
 import { startPowerSplitDayWorkout } from "../lib/powerSplitStart";
@@ -133,11 +134,16 @@ export default function PowerSplitBlockPage() {
   // 4) — this scans every week of the block, in order, for the first one
   // that isn't fully logged yet, and the first undone day within it.
   const [realCurrent, setRealCurrent] = useState<{ weekNumber: number; dayId: PsDayId } | null>(null);
+  // Kept around (not just the derived doneDays/realCurrent) so the editor
+  // can look up last week's completed session for "what actually happened"
+  // reference while editing — see PrevWeekReference.
+  const [sessions, setSessions] = useState<SessionDto[]>([]);
   useEffect(() => {
     if (!block || weekNumber == null) return;
     const activeBlock = block;
     listSessions()
       .then((sessions) => {
+        setSessions(sessions);
         function doneDaysForWeek(wNum: number): Set<PsDayId> {
           const done = new Set<PsDayId>();
           for (const d of [1, 2, 3, 4] as PsDayId[]) {
@@ -194,6 +200,17 @@ export default function PowerSplitBlockPage() {
   }, [editor.addingExercise]);
 
   const week = useMemo(() => block?.weeks.find((w) => w.weekNumber === weekNumber) ?? null, [block, weekNumber]);
+  // Reference-only data for the editor's "what happened last week" line —
+  // undefined (nothing shown) on week 1 or when last week's day wasn't
+  // logged.
+  const prevWeekExercises = useMemo(
+    () => (block && weekNumber != null ? block.weeks.find((w) => w.weekNumber === weekNumber - 1)?.days[dayId] : undefined),
+    [block, weekNumber, dayId]
+  );
+  const prevSession = useMemo(
+    () => (block && weekNumber != null ? findCompletedSession(sessions, block.blockNumber, weekNumber - 1, dayId) : undefined),
+    [block, weekNumber, dayId, sessions]
+  );
 
   if (error) {
     return (
@@ -509,6 +526,9 @@ export default function PowerSplitBlockPage() {
               onChangeType={(groupIndex, type) =>
                 editor.updateGroup(exIndex, groupIndex, { isWarmup: type === "warmup", isDropset: type === "dropset", isAmrap: type === "amrap" })
               }
+              onChangeNote={(note) => editor.updateExercise(exIndex, { note })}
+              prevWeekExercises={prevWeekExercises}
+              prevSession={prevSession}
               onAddGroup={() => editor.addGroup(exIndex)}
               onRemoveGroup={(groupIndex) => editor.removeGroup(exIndex, groupIndex)}
               onRemoveExercise={() => editor.removeExercise(exIndex)}
