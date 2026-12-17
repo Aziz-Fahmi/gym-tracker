@@ -781,9 +781,10 @@ function dashboardPage() {
 </html>`;
 }
 
-// Password gate disabled per request — flip back to `true` (and the
-// `checkBasicAuth` call below starts gating again) to re-enable it.
-const PASSWORD_PROTECTED = false;
+// Re-enabled — the control center is being exposed publicly (via a new
+// cloudflared ingress hostname) so it's reachable off the Tailscale
+// network, so it needs real auth again.
+const PASSWORD_PROTECTED = true;
 
 const server = http.createServer(async (req, res) => {
   if (PASSWORD_PROTECTED && !checkBasicAuth(req)) {
