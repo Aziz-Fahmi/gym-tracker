@@ -718,8 +718,25 @@ function dashboardPage() {
     }
 
     async function refresh() {
+      let res;
       try {
-        const res = await fetch("/api/status");
+        res = await fetch("/api/status");
+      } catch (e) {
+        // fetch() itself rejecting (never got a response at all) means no
+        // network path reached the server — DNS failure, timeout, refused
+        // connection, offline, wrong network/VPN. Distinct from a response
+        // that came back but wasn't what we expected (handled below).
+        document.getElementById("app").innerHTML =
+          '<p class="sub">Could not reach the control server at all — no response came back (DNS/timeout/offline, or you\\'re on a network that can\\'t route here, e.g. not on Tailscale). Raw error: ' + escapeHtml(e.message) + '</p>';
+        return;
+      }
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        document.getElementById("app").innerHTML =
+          '<p class="sub">Control server responded but with an error — HTTP ' + res.status + '. ' + escapeHtml(body.slice(0, 200)) + '</p>';
+        return;
+      }
+      try {
         const data = await res.json();
         const el = document.getElementById("app");
         el.innerHTML =
@@ -728,7 +745,13 @@ function dashboardPage() {
           instanceCard("dev", "Dev", data.dev, data.currentCommit) +
           '<p class="footer-sub">Current working-tree commit: ' + (data.currentCommit ? data.currentCommit.hash + ' — ' + escapeHtml(data.currentCommit.message) : "unknown") + '</p>';
       } catch (e) {
-        document.getElementById("app").innerHTML = '<p class="sub">Could not reach control server: ' + e.message + '</p>';
+        // Got a 200 but the body wasn't valid JSON — most likely this very
+        // dashboard's own HTML came back instead (a stale running process
+        // with an unmatched/old route set, or the request hit the wrong
+        // port/path). Show what actually came back instead of just the
+        // parse exception, since that's the actionable part.
+        document.getElementById("app").innerHTML =
+          '<p class="sub">Control server returned a 200 but the body wasn\\'t JSON (likely a stale/mismatched server process, or the wrong port) — parse error: ' + escapeHtml(e.message) + '</p>';
       }
     }
 
@@ -739,7 +762,15 @@ function dashboardPage() {
     }
 
     async function act(key, action) {
-      await fetch("/api/" + key + "/" + action, { method: "POST" });
+      try {
+        const res = await fetch("/api/" + key + "/" + action, { method: "POST" });
+        if (!res.ok) {
+          const body = await res.text().catch(() => "");
+          alert("Action failed — HTTP " + res.status + (body ? ": " + body.slice(0, 200) : ""));
+        }
+      } catch (e) {
+        alert("Could not reach the control server to run that action: " + e.message);
+      }
       refresh();
     }
 
@@ -897,7 +928,22 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  // An unmatched /api/* path (a typo, or a route this *running* process
+  // predates — it's started once at login with no supervisor, so a stale
+  // process can easily be missing a newer route) used to fall through to
+  // the dashboard's own HTML below with a 200, which the dashboard's own
+  // fetch() calls would then fail to JSON.parse — producing a confusing
+  // "Unexpected token '<'" instead of a clear 404.
+  if (url.startsWith("/api/")) {
+    res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ error: "Unknown route: " + url }));
+    return;
+  }
+
+  // no-store so a browser can't keep rendering an old cached dashboard page
+  // whose route expectations no longer match whatever process is actually
+  // running.
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
   res.end(dashboardPage());
 });
 
