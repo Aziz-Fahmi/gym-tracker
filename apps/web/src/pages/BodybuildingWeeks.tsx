@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CalendarCheck, CaretRight, CheckCircle, HeartStraight, Moon } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
@@ -7,15 +7,21 @@ import { assignBodybuildingWeeks, isBodybuildingDeloadWeek } from "../lib/bodybu
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useBodybuildingPlan } from "../lib/useBodybuildingPlan";
 
+// A flat plan's week list has no end, so only the current week plus this
+// many of the most recent prior ones show by default — "Show more" expands
+// the rest, same collapse pattern RoutineCards uses for a long routine list.
+const COLLAPSED_FLAT_WEEKS = 4;
+
 // Block-level home screen for a Bodybuilding coaching split, same role as
-// PowerSplitWeeks — lists every week of the block as a card with a
-// days-done readout, tapping goes to that week's Day view. Only reachable
-// when the plan actually has a block length set (see BodybuildingHub); a
-// flat/indefinite plan has no "weeks" to list.
+// PowerSplitWeeks — lists every week as a card with a days-done readout,
+// tapping goes to that week's Day view. A fixed-length block lists every
+// week 1..blockWeeks; a flat/indefinite plan instead lists every week
+// actually reached so far (assignBodybuildingWeeks), current week first.
 export default function BodybuildingWeeksPage() {
   const navigate = useNavigate();
   const hasFloatingBar = useActiveWorkoutBar();
   const { program, sessions, loading, error, forUserId, forUserName, isReadOnly } = useBodybuildingPlan();
+  const [showAllFlatWeeks, setShowAllFlatWeeks] = useState(false);
 
   const qs = forUserId ? `?forUserId=${forUserId}` : "";
   const navState = forUserName ? { state: { forUserName } } : undefined;
@@ -27,6 +33,9 @@ export default function BodybuildingWeeksPage() {
     () => (program ? assignBodybuildingWeeks(sessions, program.id, days.map((d) => d.id)) : []),
     [program, sessions, days]
   );
+  // Current week first, oldest last — "check the previous week" reads
+  // top-to-bottom as "now, then further back", not buried under history.
+  const flatWeeksDescending = useMemo(() => [...assignment].reverse(), [assignment]);
 
   function doneCountForWeek(weekNumber: number): number {
     return assignment.find((w) => w.weekNumber === weekNumber)?.sessionByDay.size ?? 0;
@@ -94,16 +103,30 @@ export default function BodybuildingWeeksPage() {
           </button>
 
           {totalWeeks == null ? (
-            <button
-              onClick={() => navigate(`/workout/bodybuilding/week/1${qs}`, navState)}
-              className="flex flex-col gap-2 p-3.5 rounded-2xl text-left"
-              style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 14%, var(--color-neutral-900)), var(--color-neutral-900))" }}
-            >
-              <span className="text-sm font-semibold">Open plan</span>
-              <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+            <div className="flex flex-col gap-2">
+              <span className="text-xs px-1" style={{ color: "var(--color-neutral-500)" }}>
                 This plan runs flat — same days every week, no fixed block length.
               </span>
-            </button>
+              {(showAllFlatWeeks ? flatWeeksDescending : flatWeeksDescending.slice(0, COLLAPSED_FLAT_WEEKS)).map((w) => (
+                <WeekRow
+                  key={w.weekNumber}
+                  weekNumber={w.weekNumber}
+                  totalDays={days.length}
+                  done={w.sessionByDay.size}
+                  isDeload={false}
+                  onClick={() => navigate(`/workout/bodybuilding/week/${w.weekNumber}${qs}`, navState)}
+                />
+              ))}
+              {flatWeeksDescending.length > COLLAPSED_FLAT_WEEKS && (
+                <button
+                  onClick={() => setShowAllFlatWeeks((v) => !v)}
+                  className="h-10 rounded-full text-sm font-semibold"
+                  style={{ border: "1px solid var(--color-neutral-800)", color: "var(--color-neutral-300)" }}
+                >
+                  {showAllFlatWeeks ? "Show less" : `Show all (${flatWeeksDescending.length})`}
+                </button>
+              )}
+            </div>
           ) : (
             <div className="flex flex-col gap-2">
               {Array.from({ length: totalWeeks }, (_, i) => i + 1).map((w) => (

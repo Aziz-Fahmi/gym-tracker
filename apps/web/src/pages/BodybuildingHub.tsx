@@ -159,14 +159,7 @@ export default function BodybuildingHub() {
             className="rounded-2xl p-3.5 flex flex-col gap-3"
             style={{ background: "linear-gradient(135deg, color-mix(in oklab, var(--neon) 14%, var(--color-neutral-900)), var(--color-neutral-900))" }}
           >
-            <button
-              onClick={() =>
-                navigate(
-                  program.blockWeeks != null ? `/workout/bodybuilding/weeks${qs}` : `/workout/bodybuilding/week/${currentWeek ?? 1}${qs}`,
-                  navState
-                )
-              }
-              className="flex items-center justify-between text-left"
+            <button onClick={() => navigate(`/workout/bodybuilding/weeks${qs}`, navState)} className="flex items-center justify-between text-left"
             >
               <span className="text-sm font-semibold">
                 {blockWeek != null ? `Week ${blockWeek} of ${program.blockWeeks}` : currentWeek != null ? `Week ${currentWeek}` : "Open this week's plan"}
@@ -203,29 +196,6 @@ export default function BodybuildingHub() {
               <CaretRight size={13} color="var(--color-neutral-600)" />
             </button>
           </div>
-
-          {/* Flat plans (no block length) have no Weeks list to open, so
-              their days stay listed here — block plans show only the
-              current-block card above, same as Power Split's Hub never
-              listing every day on its own screen. */}
-          {blockWeek == null && (
-            <div className="flex flex-col gap-2 opacity-80">
-              {days.map((day) => {
-                const done = doneDayIdsThisWeek?.has(day.id) ?? false;
-                return (
-                  <div key={day.id} className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between" style={{ background: "var(--color-surface)" }}>
-                    <span className="flex items-center gap-1.5 text-sm font-medium">
-                      {done && <CheckCircle size={14} weight="fill" color="var(--neon)" />}
-                      {day.label || `Day ${day.dayNumber}`}
-                    </span>
-                    <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                      {(day.exerciseSlots ?? []).length} exercise{(day.exerciseSlots ?? []).length === 1 ? "" : "s"}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
       ) : (
         <EmptyState
