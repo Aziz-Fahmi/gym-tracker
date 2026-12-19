@@ -30,8 +30,8 @@ function startOfWeek(d: Date): Date {
 
 export async function getWeekStreak(userId: string): Promise<number> {
   const [sessions, activities] = await Promise.all([
-    prisma.workoutSession.findMany({ where: { userId, status: "completed" }, select: { date: true } }),
-    prisma.activityLog.findMany({ where: { userId, status: "completed" }, select: { date: true } }),
+    prisma.workoutSession.findMany({ where: { userId, status: "completed", deletedAt: null }, select: { date: true } }),
+    prisma.activityLog.findMany({ where: { userId, status: "completed", deletedAt: null }, select: { date: true } }),
   ]);
   const weekStarts = new Set([...sessions, ...activities].map((i) => startOfWeek(new Date(i.date)).getTime()));
   if (weekStarts.size === 0) return 0;
