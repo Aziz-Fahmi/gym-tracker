@@ -353,7 +353,7 @@ export default function StartWorkout() {
                   disabled={!selectedSplitDay || startingDay !== null}
                   className="btn-primary h-[50px] w-full text-[15px] disabled:opacity-40"
                 >
-                  {startingDay !== null ? "Starting..." : `Start Workout${selectedSplitDay ? ` — ${DAY_LABELS[selectedSplitDay]}` : ""}`}
+                  {startingDay !== null ? "Starting..." : selectedSplitDay ? `Start ${DAY_LABELS[selectedSplitDay]} Workout` : "Start Workout"}
                 </button>
               </div>
             </Collapse>

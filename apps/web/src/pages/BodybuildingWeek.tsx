@@ -244,7 +244,7 @@ export default function BodybuildingWeekPage() {
           {!isReadOnly && activeDay && !isFutureWeek && (
             <button onClick={handleStart} disabled={starting} className="btn-primary w-full h-11 text-sm flex items-center justify-center gap-2 disabled:opacity-40">
               <Barbell size={16} weight="bold" />
-              {starting ? "Starting…" : `Start ${activeDay.label || `Day ${activeDay.dayNumber}`} workout`}
+              {starting ? "Starting…" : `Start ${activeDay.label || `Day ${activeDay.dayNumber}`} Workout`}
             </button>
           )}
           {isReadOnly && activeDay && isFutureWeek && (

@@ -501,8 +501,8 @@ export default function PowerSplitBlockPage() {
                   {starting
                     ? "Starting..."
                     : isViewingTarget
-                      ? `Start Day ${targetDayId} workout`
-                      : `Start Day ${targetDayId} workout (Week ${targetWeekNumber} — your current)`}
+                      ? `Start Day ${targetDayId} Workout`
+                      : `Start Day ${targetDayId} Workout (Week ${targetWeekNumber} · your current)`}
                 </>
               )}
             </button>

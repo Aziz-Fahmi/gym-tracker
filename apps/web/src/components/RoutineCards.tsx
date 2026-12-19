@@ -460,7 +460,12 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                   disabled={!selectedDayId || starting}
                   className="btn-primary h-[50px] w-full text-[15px]"
                 >
-                  {starting ? t("builder.starting") : t("workout.startWorkout")}
+                  {starting
+                    ? t("builder.starting")
+                    : (() => {
+                        const selectedDay = programDetail.weeks.flatMap((w) => w.days).find((d) => d.id === selectedDayId);
+                        return selectedDay ? `Start ${selectedDay.label ?? `Day ${selectedDay.dayNumber}`} Workout` : t("workout.startWorkout");
+                      })()}
                 </button>
               </div>
               )}
