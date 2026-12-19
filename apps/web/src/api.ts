@@ -907,6 +907,7 @@ export interface ExerciseHistoryRow {
   bestSetVolume: number;
   volume: number;
   isPR: boolean;
+  prBadges: number[]; // subset of [1,3,5] actually earned during this session's sets
   sets: Array<{ weight: number; reps: number }>;
 }
 

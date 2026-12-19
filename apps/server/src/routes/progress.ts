@@ -107,10 +107,15 @@ export async function computeExerciseHistory(userId: string, exerciseId: string)
   });
 
   const dayIds = Array.from(new Set(entries.map((e) => e.session.programDayId).filter((id): id is string => !!id)));
+  // Includes the split's own name — a bare day label ("Day 2") read as dull
+  // on its own; "<Split name> · Day 2" at least says which plan it's from.
   const labelById = new Map<string, string | null>();
   if (dayIds.length > 0) {
-    const days = await prisma.programDay.findMany({ where: { id: { in: dayIds } } });
-    days.forEach((d) => labelById.set(d.id, d.label));
+    const days = await prisma.programDay.findMany({
+      where: { id: { in: dayIds } },
+      include: { week: { include: { program: { select: { name: true } } } } },
+    });
+    days.forEach((d) => labelById.set(d.id, [d.week.program.name, d.label].filter(Boolean).join(" · ")));
   }
 
   const rows = entries
@@ -127,6 +132,23 @@ export async function computeExerciseHistory(userId: string, exerciseId: string)
       const bestSet = qualifying.reduce((a, x) => (!a || x.weight * x.reps > a.weight * a.reps ? x : a));
       const volume = qualifying.reduce((sum, s) => sum + s.weight * s.reps, 0);
 
+      // Union of every qualifying set's own stored rep-max badges (set once,
+      // at logging time, against the lifter's full history) — lets the
+      // history row show exactly which of 1/3/5RM actually happened in this
+      // session, instead of only a generic "new best e1RM" flag.
+      const prBadges = Array.from(
+        new Set(
+          qualifying.flatMap((s) => {
+            if (!s.prBadges) return [];
+            try {
+              return JSON.parse(s.prBadges) as number[];
+            } catch {
+              return [];
+            }
+          })
+        )
+      ).sort((a, b) => a - b);
+
       return {
         sessionId: entry.session.id,
         sessionName: entry.session.name ?? labelById.get(entry.session.programDayId ?? "") ?? null,
@@ -138,6 +160,7 @@ export async function computeExerciseHistory(userId: string, exerciseId: string)
         bestSetReps: bestSet.reps,
         bestSetVolume: bestSet.weight * bestSet.reps,
         volume,
+        prBadges,
         sets: qualifying.map((s) => ({ weight: s.weight, reps: s.reps })),
       };
     })

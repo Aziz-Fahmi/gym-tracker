@@ -20,6 +20,7 @@ import { EmptyState } from "../components/FeedSection";
 import { EntityImage } from "../components/EntityImage";
 import { formatCompactWeight, toDisplayWeight, useUserUnits } from "../lib/units";
 import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
+import { parseDayBlockWeek } from "../lib/workoutActions";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
 import { useT } from "../i18n/I18nContext";
 
@@ -466,6 +467,13 @@ export default function ExerciseDetail() {
     // stats here instead of linking anywhere when viewing someone else's
     // history.
     const Tag: "div" | "button" = forUserId ? "div" : "button";
+    // Power Split's auto-generated "Day X — Block Y, Week Z" reads as one
+    // dense run-on string with an em dash in a title that's already
+    // competing for space with the date and PR badges — re-formatted as
+    // "Block Y · Week Z · Day X" instead, same separator style used
+    // everywhere else in the app (e.g. StartWorkout's "Block 2 · Week 4").
+    const dayBlockWeek = row.sessionName ? parseDayBlockWeek(row.sessionName) : null;
+    const title = dayBlockWeek ? `${dayBlockWeek[1]} · ${dayBlockWeek[2]} · ${dayBlockWeek[0]}` : row.sessionName ?? "Freeform Workout";
     return (
       <Tag
         key={row.sessionId}
@@ -481,13 +489,21 @@ export default function ExerciseDetail() {
         style={{ background: "var(--color-surface)" }}
       >
         <div className="flex items-center gap-2">
-          <span className="flex-1 min-w-0 text-sm font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
-            {row.sessionName ?? "Freeform Workout"}
-          </span>
-          {row.isPR && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
-              PR
+          <span className="flex-1 min-w-0 text-sm font-semibold whitespace-nowrap overflow-hidden text-ellipsis">{title}</span>
+          {row.prBadges.length > 0 ? (
+            <span className="flex items-center gap-1 shrink-0">
+              {row.prBadges.map((b) => (
+                <span key={b} className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+                  {b}RM
+                </span>
+              ))}
             </span>
+          ) : (
+            row.isPR && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0" style={{ background: "var(--neon)", color: "#0a0a0a" }}>
+                PR
+              </span>
+            )
           )}
           <span className="text-xs shrink-0" style={{ color: "var(--color-neutral-500)" }}>
             {formatDate(row.date)}

@@ -2200,7 +2200,18 @@ export default function ActiveSession() {
     // leave each exercise's own timer running concurrently, with the bar
     // arbitrarily picking whichever had the most time left; now the most
     // recently completed set always wins and is the only one counting down.
-    setRestTimers({ [ownerId]: { endsAt: Date.now() + seconds * 1000, remaining: seconds, paused: false } });
+    setRestTimers((prev) => {
+      // The server-side scheduled push is keyed per owner and outlives this
+      // local state — replacing the record here without also canceling
+      // whichever OTHER owner's push was still pending left it firing later
+      // regardless, arriving as a "rest's over" notification for a timer the
+      // app had already silently abandoned (and the UI no longer shows) once
+      // you'd moved on to a different exercise.
+      Object.keys(prev).forEach((id) => {
+        if (id !== ownerId) cancelRestEndPush(id);
+      });
+      return { [ownerId]: { endsAt: Date.now() + seconds * 1000, remaining: seconds, paused: false } };
+    });
     scheduleRestEndPush(ownerId, seconds, session?.entries.find((e) => e.id === ownerId)?.exercise.name ?? null);
   }
 
