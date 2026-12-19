@@ -58,6 +58,12 @@ export default function BodybuildingHub() {
   // reading as empty/inert even after days had actually been logged.
   const currentWeek = program ? realCurrentBbWeek(assignment, program.blockWeeks ?? null) : null;
   const blockWeek = program?.blockWeeks != null ? currentWeek : null;
+  // Only for flat/indefinite plans — a fixed-length block already shows
+  // "Week N of Y" + a segment bar, so this would be redundant there. A flat
+  // plan has no such denominator, so right after a week closes and the days
+  // reset for the next cycle, this is the only trace that progress carried
+  // over instead of the card just looking untouched.
+  const lastCompletedWeekNumber = blockWeek == null && currentWeek != null && currentWeek > 1 ? currentWeek - 1 : null;
 
   const doneDayIdsThisWeek =
     currentWeek != null ? new Set(assignment.find((w) => w.weekNumber === currentWeek)?.sessionByDay.keys() ?? []) : null;
@@ -141,6 +147,13 @@ export default function BodybuildingHub() {
               </span>
             )}
           </div>
+
+          {lastCompletedWeekNumber != null && (
+            <div className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold" style={{ background: "color-mix(in oklab, var(--neon) 14%, transparent)", color: "var(--neon)" }}>
+              <CheckCircle size={14} weight="fill" />
+              Week {lastCompletedWeekNumber} complete — now on a fresh week
+            </div>
+          )}
 
           <div
             className="rounded-2xl p-3.5 flex flex-col gap-3"

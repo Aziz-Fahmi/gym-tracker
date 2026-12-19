@@ -4,6 +4,7 @@ import { Barbell, CaretDown, CaretUp, CheckCircle, CopySimple, Info, PencilSimpl
 import { getActivityIcon } from "../lib/activityIcons";
 import { formatHoursMinutes } from "./ActivityDurationPicker";
 import { createSession, deleteProgram, duplicateProgram, favoriteProgram, getProgram, getPrograms, getUser, listSessions, ProgramDetail, unfavoriteProgram } from "../api";
+import { assignBodybuildingWeeks } from "../lib/bodybuildingWeeks";
 import { useConfirm } from "./ConfirmDialog";
 import { Collapse } from "./Collapse";
 import { DropdownMenu } from "./DropdownMenu";
@@ -38,6 +39,13 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
   // untouched or fully done every time it's opened.
   const [doneDayIds, setDoneDayIds] = useState<Set<string>>(new Set());
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  // Set once a prior week-cycle was fully completed and the program's just
+  // reused its single template for a fresh week — a coach seeing every day
+  // suddenly unchecked right after their client finished a week otherwise
+  // looks identical to a plan nobody's touched yet. Only meaningful for a
+  // single-week-template program (a cycling coached split), not a real
+  // multi-week periodized routine.
+  const [lastCompletedWeekNumber, setLastCompletedWeekNumber] = useState<number | null>(null);
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
   // The account's active coached Bodybuilding split (if any) — auto-opened
   // below with its next not-done day already selected, same treatment
@@ -141,19 +149,28 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
     setSelectedDayId(null);
     setSelectedWeekNumber(null);
     setDoneDayIds(new Set());
+    setLastCompletedWeekNumber(null);
     setSessionsLoaded(false);
     if (!selectedProgramId) {
       setProgramDetail(null);
       return;
     }
-    getProgram(selectedProgramId).then(setProgramDetail).catch((e) => setError(e.message));
-    listSessions({ programId: selectedProgramId })
-      .then((sessions) => {
+    Promise.all([getProgram(selectedProgramId), listSessions({ programId: selectedProgramId })])
+      .then(([program, sessions]) => {
+        setProgramDetail(program);
         const done = new Set(sessions.filter((s) => s.status === "completed" && s.programDayId).map((s) => s.programDayId as string));
         setDoneDayIds(done);
+        if (program.weeks.length === 1) {
+          const dayIds = program.weeks[0].days.map((d) => d.id);
+          const assignment = assignBodybuildingWeeks(sessions, program.id, dayIds);
+          if (assignment.length > 1) setLastCompletedWeekNumber(assignment.length - 1);
+        }
         setSessionsLoaded(true);
       })
-      .catch(() => setSessionsLoaded(true));
+      .catch((e) => {
+        setError(e.message);
+        setSessionsLoaded(true);
+      });
   }, [selectedProgramId]);
 
   // Pre-selects the first not-yet-done day of the auto-opened split, once
@@ -302,6 +319,12 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
             <Collapse open={isOpen}>
               {programDetail?.id === p.id && (
               <div className="px-3.5 pb-3.5 flex flex-col gap-3">
+                {lastCompletedWeekNumber != null && (
+                  <div className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold" style={{ background: "color-mix(in oklab, var(--neon) 14%, transparent)", color: "var(--neon)" }}>
+                    <CheckCircle size={14} weight="fill" />
+                    Week {lastCompletedWeekNumber} complete — now on a fresh week
+                  </div>
+                )}
                 {programDetail.weeks.length > 1 && (
                   <div className="flex gap-1.5 overflow-x-auto -mx-0.5 px-0.5" style={{ scrollbarWidth: "none" }}>
                     {programDetail.weeks.map((week) => {
