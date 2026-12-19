@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CaretRight, HeartStraight, Lock, UsersThree } from "@phosphor-icons/react";
+import { CaretRight, CheckCircle, HeartStraight, Lock, UsersThree } from "@phosphor-icons/react";
 import { BackButton } from "../components/BackButton";
 import { Nav } from "../components/Nav";
 import { PremiumBadge } from "../components/PremiumBadge";
@@ -50,10 +50,17 @@ export default function BodybuildingHub() {
     () => (program ? assignBodybuildingWeeks(sessions, program.id, days.map((d) => d.id)) : []),
     [program, sessions, days]
   );
-  const blockWeek = program?.blockWeeks != null ? realCurrentBbWeek(assignment, program.blockWeeks) : null;
+  // realCurrentBbWeek/assignBodybuildingWeeks track completion regardless of
+  // whether the program has a fixed length (blockWeeks) — a flat/indefinite
+  // plan still cycles through "weeks" of completed days, it just never caps.
+  // This used to be gated on `program.blockWeeks != null`, which meant a flat
+  // plan's Hub card never showed any completed-day/current-day info at all —
+  // reading as empty/inert even after days had actually been logged.
+  const currentWeek = program ? realCurrentBbWeek(assignment, program.blockWeeks ?? null) : null;
+  const blockWeek = program?.blockWeeks != null ? currentWeek : null;
 
   const doneDayIdsThisWeek =
-    blockWeek != null ? new Set(assignment.find((w) => w.weekNumber === blockWeek)?.sessionByDay.keys() ?? []) : null;
+    currentWeek != null ? new Set(assignment.find((w) => w.weekNumber === currentWeek)?.sessionByDay.keys() ?? []) : null;
   // The one "current day" row the card shows, same role as Power Split's
   // "Day X of 4" — the first day this week not yet done, or Day 1 if the
   // week is fresh or every day's already done.
@@ -141,11 +148,16 @@ export default function BodybuildingHub() {
           >
             <button
               onClick={() =>
-                navigate(program.blockWeeks != null ? `/workout/bodybuilding/weeks${qs}` : `/workout/bodybuilding/week/1${qs}`, navState)
+                navigate(
+                  program.blockWeeks != null ? `/workout/bodybuilding/weeks${qs}` : `/workout/bodybuilding/week/${currentWeek ?? 1}${qs}`,
+                  navState
+                )
               }
               className="flex items-center justify-between text-left"
             >
-              <span className="text-sm font-semibold">{blockWeek != null ? `Week ${blockWeek} of ${program.blockWeeks}` : "Open this week's plan"}</span>
+              <span className="text-sm font-semibold">
+                {blockWeek != null ? `Week ${blockWeek} of ${program.blockWeeks}` : currentWeek != null ? `Week ${currentWeek}` : "Open this week's plan"}
+              </span>
               <CaretRight size={14} color="var(--color-neutral-600)" />
             </button>
 
@@ -185,14 +197,20 @@ export default function BodybuildingHub() {
               listing every day on its own screen. */}
           {blockWeek == null && (
             <div className="flex flex-col gap-2 opacity-80">
-              {days.map((day) => (
-                <div key={day.id} className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between" style={{ background: "var(--color-surface)" }}>
-                  <span className="text-sm font-medium">{day.label || `Day ${day.dayNumber}`}</span>
-                  <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
-                    {(day.exerciseSlots ?? []).length} exercise{(day.exerciseSlots ?? []).length === 1 ? "" : "s"}
-                  </span>
-                </div>
-              ))}
+              {days.map((day) => {
+                const done = doneDayIdsThisWeek?.has(day.id) ?? false;
+                return (
+                  <div key={day.id} className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between" style={{ background: "var(--color-surface)" }}>
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      {done && <CheckCircle size={14} weight="fill" color="var(--neon)" />}
+                      {day.label || `Day ${day.dayNumber}`}
+                    </span>
+                    <span className="text-xs" style={{ color: "var(--color-neutral-500)" }}>
+                      {(day.exerciseSlots ?? []).length} exercise{(day.exerciseSlots ?? []).length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

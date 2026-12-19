@@ -114,9 +114,13 @@ export default function PlanBuilder() {
     () => (bbProgram ? assignBodybuildingWeeks(bbSessions, bbProgram.id, bbDays.map((d) => d.id)) : []),
     [bbProgram, bbSessions, bbDays]
   );
-  const bbBlockWeek = bbProgram?.blockWeeks != null ? realCurrentBbWeek(bbAssignment, bbProgram.blockWeeks) : null;
+  // See the identical fix in BodybuildingHub.tsx — realCurrentBbWeek works
+  // fine for a flat/indefinite program (blockWeeks: null), it just doesn't
+  // cap; gating this on blockWeeks != null hid all progress for flat plans.
+  const bbCurrentWeek = bbProgram ? realCurrentBbWeek(bbAssignment, bbProgram.blockWeeks ?? null) : null;
+  const bbBlockWeek = bbProgram?.blockWeeks != null ? bbCurrentWeek : null;
   const bbDoneDayIdsThisWeek =
-    bbBlockWeek != null ? new Set(bbAssignment.find((w) => w.weekNumber === bbBlockWeek)?.sessionByDay.keys() ?? []) : null;
+    bbCurrentWeek != null ? new Set(bbAssignment.find((w) => w.weekNumber === bbCurrentWeek)?.sessionByDay.keys() ?? []) : null;
   const bbCurrentDay = bbDoneDayIdsThisWeek ? bbDays.find((d) => !bbDoneDayIdsThisWeek.has(d.id)) ?? bbDays[0] ?? null : null;
 
   const bbWeeklyCompliance = useMemo((): number | null => {
