@@ -4116,18 +4116,28 @@ export default function ActiveSession() {
     totalSetProgressCount + untouchedActivityCount > 0 ? doneSetProgressCount / (totalSetProgressCount + untouchedActivityCount) : 0;
   const workoutFullyDone = totalSetProgressCount > 0 && doneSetProgressCount === totalSetProgressCount && !hasUntouchedActivity;
 
+  // useActiveWorkoutBar() just answers "is some session of mine in progress"
+  // — it has no idea which page it's being asked from. FloatingWorkoutBar
+  // itself suppresses its own render on this exact page (own in-progress
+  // session, not read-only — see its `location.pathname === targetPath`
+  // check), so reserving space for it here too left a permanent gap with
+  // nothing in it. Only count it when it could actually be floating over
+  // this page: viewing read-only, or a session that isn't the in-progress
+  // one (someone else's active workout bar can still be floating above it).
+  const reservesFloatingBarSpace = hasFloatingBar && (readOnly || !isInProgress);
+
   return (
     <div
       className={`min-h-screen max-w-lg mx-auto flex flex-col gap-3.5 ${
         isInProgress && (barIsActive || barJustEnded)
-          ? hasFloatingBar
+          ? reservesFloatingBarSpace
             ? "pb-[200px]"
             : "pb-32"
           : !readOnly && !isInProgress
-            ? hasFloatingBar
+            ? reservesFloatingBarSpace
               ? "pb-[184px]"
               : "pb-28"
-            : hasFloatingBar
+            : reservesFloatingBarSpace
               ? "pb-[112px]"
               : "pb-10"
       }`}
