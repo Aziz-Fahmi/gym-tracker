@@ -4587,7 +4587,7 @@ export default function ActiveSession() {
                   <EntityImage name={entry.exercise.name} imageUrl={entry.exercise.imageUrl} thumbPath={entry.exercise.thumbPath} demoImageUrl={entry.exercise.demoImageUrl} />
                 </span>
                 <div className="flex-1 min-w-0">
-                  <div className="font-semibold leading-snug" style={{ fontSize: LOCKED_CARD_LAYOUT.titleFontSize }}>
+                  <div className="font-semibold leading-snug line-clamp-2" style={{ fontSize: LOCKED_CARD_LAYOUT.titleFontSize }}>
                     {entry.exercise.name}
                   </div>
                   {entry.exercise.isTimed && (
