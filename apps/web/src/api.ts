@@ -1122,6 +1122,8 @@ export interface RankSnapshot {
   levelLadder: LevelLadderRung[];
   xpBreakdown: RankXpBreakdown;
   liftStandards: RankLiftStandards;
+  weekStreak: number;
+  xpMultiplier: number;
   bodyweightKg: number | null;
   lifts: RankLift[];
 }

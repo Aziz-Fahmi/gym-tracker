@@ -373,6 +373,8 @@ export const UserCard = memo(function UserCard({
         currentXp={fullRank.xp}
         ladder={fullRank.levelLadder}
         breakdown={fullRank.xpBreakdown}
+        weekStreak={fullRank.weekStreak}
+        xpMultiplier={fullRank.xpMultiplier}
         onClose={() => setShowLadder(false)}
       />
     )}

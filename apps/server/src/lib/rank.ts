@@ -363,6 +363,8 @@ export async function getRankSnapshot(userId: string) {
     sex: user.sex,
   };
 
+  const streak = await getStreakBonus(userId);
+
   return {
     xp: user.xp,
     ...levelForXp(user.xp),
@@ -370,6 +372,8 @@ export async function getRankSnapshot(userId: string) {
     levelLadder: levelLadder(),
     xpBreakdown,
     liftStandards,
+    weekStreak: streak.weekStreak,
+    xpMultiplier: streak.multiplier,
     bodyweightKg,
     lifts,
   };

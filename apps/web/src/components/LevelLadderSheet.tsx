@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { Flame } from "@phosphor-icons/react";
 import { LevelLadderRung, RankXpBreakdown } from "../api";
 import { BadgeCrest } from "./BadgeCrest";
 
@@ -12,12 +13,18 @@ export function LevelLadderSheet({
   currentXp,
   ladder,
   breakdown,
+  weekStreak,
+  xpMultiplier,
   onClose,
 }: {
   currentLevel: number;
   currentXp: number;
   ladder: LevelLadderRung[];
   breakdown: RankXpBreakdown;
+  // Optional — only the self (editable) card has the full streak snapshot
+  // to pass down; a public viewer's card never opens this sheet with these set.
+  weekStreak?: number;
+  xpMultiplier?: number;
   onClose: () => void;
 }) {
   const peak = ladder.length;
@@ -46,6 +53,16 @@ export function LevelLadderSheet({
       >
         <div className="w-9 h-1 rounded-full mx-auto shrink-0" style={{ background: "var(--color-neutral-700)" }} />
         <div className="text-base font-semibold text-center shrink-0">The climb</div>
+
+        {!!xpMultiplier && xpMultiplier > 1 && (
+          <span
+            className="flex items-center gap-1.5 self-center text-[12px] font-semibold px-3 py-1.5 rounded-full shrink-0"
+            style={{ background: "color-mix(in oklab, #fb923c 16%, transparent)", color: "#fb923c" }}
+          >
+            <Flame size={13} weight="fill" />
+            {weekStreak}-week streak · {xpMultiplier}x XP right now
+          </span>
+        )}
 
         <div className="flex flex-col overflow-y-auto gap-4">
           <div className="flex flex-col gap-1.5 shrink-0">
