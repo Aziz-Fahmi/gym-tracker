@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowElbowDownRight, CaretRight, Barbell, Bed, Bookmark, Check, Crown, Eye, EyeSlash, Flame, ListPlus, PencilSimple, PersonSimpleRun, Repeat, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
+import { ArrowElbowDownRight, CaretRight, Barbell, Bed, Bookmark, Check, Eye, EyeSlash, Flame, ListPlus, PencilSimple, PersonSimpleRun, Repeat, Trash, CalendarBlank, Scales, Stack, Trophy, Images } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import {
   ActivityLogDto,
@@ -24,7 +24,6 @@ import {
 import { WeightChart } from "../components/WeightChart";
 import { PRTable } from "../components/PRTable";
 import { BestLift, UserCard, UserCardSkeleton } from "../components/UserCard";
-import { RankCard } from "../components/RankCard";
 import { CurrentWeekStrip } from "../components/CurrentWeekStrip";
 import { dayKey } from "../components/RangeCalendar";
 import { DateRangeFilterCard } from "../components/DateRangeFilterCard";
@@ -88,7 +87,6 @@ function computeRestDays(items: Array<{ date: string; status: string }>): number
 // Persisted to localStorage (a per-device display preference, not account
 // data) so a hidden section stays hidden across visits.
 const HIDEABLE_SECTIONS: { id: string; label: string; icon: Icon }[] = [
-  { id: "rank", label: "Rank", icon: Crown },
   { id: "muscleRecovery", label: "Muscle recovery", icon: Flame },
   { id: "calendar", label: "Calendar", icon: CalendarBlank },
   { id: "gallery", label: "Gallery", icon: Images },
@@ -671,8 +669,6 @@ export default function Profile() {
       ) : (
         <UserCardSkeleton />
       )}
-
-      {!hiddenSections.has("rank") && <RankCard />}
 
       {!hiddenSections.has("muscleRecovery") && (
         <div className="mb-5">

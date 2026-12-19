@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Barbell,
   HourglassMedium,
@@ -14,6 +14,7 @@ import {
   Check,
   Eye,
   EyeSlash,
+  Info,
   PencilSimple,
 } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
@@ -22,9 +23,11 @@ import {
   ActivityLogDto,
   BodyMetricLogDto,
   getBodyMetrics,
+  getRank,
   getStrengthGrowth,
   listActivityLogs,
   listSessions,
+  RankSnapshot,
   SessionDto,
   StrengthGrowthRow,
 } from "../api";
@@ -38,6 +41,9 @@ import { WeightChart } from "../components/WeightChart";
 import { MuscleDistribution } from "../components/MuscleDistribution";
 import { WorkoutFrequencyChart } from "../components/WorkoutFrequencyChart";
 import { SwipeBlocks } from "../components/SwipeBlocks";
+import { EntityImage } from "../components/EntityImage";
+import { StrengthInfoSheet } from "../components/StrengthInfoSheet";
+import { TIER_COLOR, TIER_ICON, TIER_LABEL } from "../components/strengthTierMeta";
 import { useUserUnits } from "../lib/units";
 import { consumeReturnScroll, saveReturnScroll } from "../lib/returnScroll";
 import { useActiveWorkoutBar } from "../lib/useActiveWorkoutBar";
@@ -48,6 +54,7 @@ import { useT } from "../i18n/I18nContext";
 // top (Weekly Goal ring, Workouts/Hours) stay put — these are the actual
 // charts and lists further down the page.
 const HIDEABLE_GRAPHS: { id: string; label: string; icon: Icon }[] = [
+  { id: "mainLifts", label: "Main lifts", icon: Trophy },
   { id: "bodyweight", label: "Bodyweight", icon: Scales },
   { id: "overallStrength", label: "Overall strength", icon: ChartLineUp },
   { id: "topMovers", label: "Top movers", icon: Trophy },
@@ -106,6 +113,16 @@ export default function Progress() {
   const [calendarExpanded, setCalendarExpanded] = useState(false);
   const [growth, setGrowth] = useState<{ overallGrowthPct: number | null; exercises: StrengthGrowthRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Moved here from Profile's old Rank card — this page is where strength
+  // tracking already lives (growth %, PR timeline), so the main-lift tier
+  // snapshot fits alongside it instead of its own crowded card on Profile.
+  const [rank, setRank] = useState<RankSnapshot | null>(null);
+  const [showStrengthInfo, setShowStrengthInfo] = useState(false);
+  useEffect(() => {
+    getRank()
+      .then(setRank)
+      .catch(() => {});
+  }, []);
   const scrollRestoredRef = useRef(false);
   const [editingGraphs, setEditingGraphs] = useState(false);
   // Purely visual first-run nudge for the icon-only edit button, same as
@@ -396,6 +413,56 @@ export default function Progress() {
           </div>
         </div>
       </div>
+
+      {!hiddenGraphs.has("mainLifts") && rank && (
+        <div className="mx-4 rounded-[20px] p-4 flex flex-col gap-2.5" style={{ background: "var(--color-surface)" }}>
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[15px] font-semibold">
+              <Trophy size={16} weight="fill" color="var(--color-accent)" />
+              Main Lifts
+            </span>
+            <button
+              onClick={() => setShowStrengthInfo(true)}
+              className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center -mr-1"
+              style={{ color: "var(--color-neutral-500)" }}
+              aria-label="How lift tiers are calculated"
+            >
+              <Info size={15} />
+            </button>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {rank.lifts.map((lift) => {
+              const TierIcon = TIER_ICON[lift.tier];
+              const row = (
+                <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl" style={{ background: "var(--color-neutral-900)" }}>
+                  <div className="shrink-0 w-9 h-9 rounded-lg overflow-hidden">
+                    {lift.image ? (
+                      <EntityImage name={lift.image.name} imageUrl={lift.image.imageUrl} thumbPath={lift.image.thumbPath} demoImageUrl={lift.image.demoImageUrl} />
+                    ) : (
+                      <div className="w-full h-full rounded-lg" style={{ background: "var(--color-neutral-800)" }} />
+                    )}
+                  </div>
+                  <span className="flex-1 text-xs" style={{ color: "var(--color-neutral-400)" }}>
+                    {lift.label}
+                  </span>
+                  <span className="flex items-center gap-1 text-xs font-semibold shrink-0" style={{ color: TIER_COLOR[lift.tier] }}>
+                    {TierIcon && <TierIcon size={11} weight="fill" />}
+                    {TIER_LABEL[lift.tier]}
+                  </span>
+                </div>
+              );
+              return lift.exerciseId ? (
+                <Link key={lift.key} to={`/exercise/${lift.exerciseId}`}>
+                  {row}
+                </Link>
+              ) : (
+                <div key={lift.key}>{row}</div>
+              );
+            })}
+          </div>
+          {showStrengthInfo && <StrengthInfoSheet standards={rank.liftStandards} onClose={() => setShowStrengthInfo(false)} />}
+        </div>
+      )}
 
       {!hiddenGraphs.has("bodyweight") && (
         <div className="mx-4">

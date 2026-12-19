@@ -1,13 +1,14 @@
 import { memo, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Barbell, Cake, CaretDown, Crown, Flame, HourglassMedium, Medal, PencilSimple, Ruler, Scales, Trophy } from "@phosphor-icons/react";
-import { getPublicUserRank, getRank, LevelBadge, type PublicUserDto, type UserDto } from "../api";
+import { Barbell, Cake, CaretDown, Crown, Flame, HourglassMedium, Info, Medal, PencilSimple, Ruler, Scales, Trophy } from "@phosphor-icons/react";
+import { getPublicUserRank, getRank, LevelBadge, RankSnapshot, type PublicUserDto, type UserDto } from "../api";
 import { calculateAge } from "../lib/age";
 import { toDisplayWeight, WeightUnit } from "../lib/units";
 import { CardBackgroundArt } from "./cardBackgrounds";
 import { cardColorStyle } from "./cardColors";
 import { BadgeCrest } from "./BadgeCrest";
 import { MediaViewer } from "./MediaViewer";
+import { LevelLadderSheet } from "./LevelLadderSheet";
 import { useT } from "../i18n/I18nContext";
 
 const AVATAR_EXPANDED = 116;
@@ -58,15 +59,19 @@ export const UserCard = memo(function UserCard({
   const medalColors = ["#ffd54a", "#c8ccd4", "#d79a5c"];
   const colorStyle = cardColorStyle(user.cardColor);
 
-  // Self-fetching, like RankCard — the owner's own card asks /api/rank,
-  // a read-only viewer on someone else's profile asks the public
+  // Self-fetching, like RankCard used to be — the owner's own card asks
+  // /api/rank and gets the full snapshot (XP, next-level target, lift
+  // standards), which is what lets the XP bar below only ever show on your
+  // own card. A read-only viewer on someone else's profile asks the public
   // per-handle variant instead (same visibility rule as their
-  // sessions/programs), so both paths show the same level/badge pill.
-  const [rank, setRank] = useState<{ level: number; badge: LevelBadge } | null>(null);
+  // sessions/programs), which deliberately only returns {level, badge} —
+  // not enough to render an XP bar, so that case falls back to the plain pill.
+  const [rank, setRank] = useState<RankSnapshot | { level: number; badge: LevelBadge } | null>(null);
+  const [showLadder, setShowLadder] = useState(false);
   useEffect(() => {
     if (editable) {
       getRank()
-        .then((r) => setRank({ level: r.level, badge: r.badge }))
+        .then(setRank)
         .catch(() => {});
     } else if (user.handle) {
       getPublicUserRank(user.handle)
@@ -74,6 +79,8 @@ export const UserCard = memo(function UserCard({
         .catch(() => {});
     }
   }, [editable, user.handle]);
+  const fullRank = rank && "xpForNextLevel" in rank ? rank : null;
+  const xpPct = fullRank && fullRank.xpForNextLevel > 0 ? Math.min(100, Math.round((fullRank.xpIntoLevel / fullRank.xpForNextLevel) * 100)) : 0;
 
   return (
     <>
@@ -184,16 +191,47 @@ export const UserCard = memo(function UserCard({
           <span className="text-[20px] font-semibold leading-tight" style={{ fontFamily: "var(--font-display)" }}>
             {displayName}
           </span>
-          {rank && (
+          {fullRank ? (
             <span
-              className="flex items-center gap-1 mt-0.5 h-6 pl-1 pr-2.5 rounded-full"
+              className="flex items-center gap-1.5 mt-0.5 h-7 pl-1 pr-1.5 rounded-full w-full max-w-[220px]"
               style={{ background: "color-mix(in oklab, var(--color-bg) 55%, transparent)" }}
             >
-              <BadgeCrest gradientFrom={rank.badge.gradientFrom} gradientTo={rank.badge.gradientTo} icon={rank.badge.icon} size={18} />
-              <span className="text-[11px] font-semibold" style={{ color: rank.badge.color }}>
-                Lvl {rank.level} · {rank.badge.name}
+              <BadgeCrest gradientFrom={fullRank.badge.gradientFrom} gradientTo={fullRank.badge.gradientTo} icon={fullRank.badge.icon} size={18} />
+              <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                <span className="flex items-center justify-between text-[10px] leading-none">
+                  <span className="font-semibold" style={{ color: fullRank.badge.color }}>
+                    Lvl {fullRank.level} · {fullRank.badge.name}
+                  </span>
+                  <span style={{ color: "var(--color-neutral-500)" }}>{xpPct}%</span>
+                </span>
+                <span className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--color-neutral-900)" }}>
+                  <span className="block h-full rounded-full" style={{ width: `${xpPct}%`, background: "var(--neon)" }} />
+                </span>
               </span>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowLadder(true);
+                }}
+                className="shrink-0 w-5 h-5 rounded-full flex items-center justify-center"
+                style={{ color: "var(--color-neutral-500)" }}
+                aria-label="Level ladder"
+              >
+                <Info size={12} />
+              </button>
             </span>
+          ) : (
+            rank && (
+              <span
+                className="flex items-center gap-1 mt-0.5 h-6 pl-1 pr-2.5 rounded-full"
+                style={{ background: "color-mix(in oklab, var(--color-bg) 55%, transparent)" }}
+              >
+                <BadgeCrest gradientFrom={rank.badge.gradientFrom} gradientTo={rank.badge.gradientTo} icon={rank.badge.icon} size={18} />
+                <span className="text-[11px] font-semibold" style={{ color: rank.badge.color }}>
+                  Lvl {rank.level} · {rank.badge.name}
+                </span>
+              </span>
+            )
           )}
           {expanded && user.bio && (
             <span className="text-[13px] leading-snug text-balance max-w-[280px]" style={{ color: "var(--color-neutral-300)" }}>
@@ -328,6 +366,15 @@ export const UserCard = memo(function UserCard({
     </div>
     {viewingPhoto && user.pictureUrl && (
       <MediaViewer items={[{ url: user.pictureUrl, type: "image" }]} initialIndex={0} onClose={() => setViewingPhoto(false)} />
+    )}
+    {showLadder && fullRank && (
+      <LevelLadderSheet
+        currentLevel={fullRank.level}
+        currentXp={fullRank.xp}
+        ladder={fullRank.levelLadder}
+        breakdown={fullRank.xpBreakdown}
+        onClose={() => setShowLadder(false)}
+      />
     )}
     </>
   );
