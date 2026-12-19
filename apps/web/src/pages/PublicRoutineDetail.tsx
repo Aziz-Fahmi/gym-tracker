@@ -20,6 +20,7 @@ export default function PublicRoutineDetail() {
   const [error, setError] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [premiumBlocked, setPremiumBlocked] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -35,7 +36,12 @@ export default function PublicRoutineDetail() {
       await duplicateProgram(id);
       setCopied(true);
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      if (message.includes("premium")) {
+        setPremiumBlocked(true);
+      } else {
+        setError(message);
+      }
     } finally {
       setCopying(false);
     }
@@ -69,15 +75,21 @@ export default function PublicRoutineDetail() {
                 {program.description}
               </p>
             )}
-            <button
-              onClick={handleCopy}
-              disabled={copying || copied}
-              className="w-full h-[52px] rounded-full text-[15px] font-semibold flex items-center justify-center gap-2"
-              style={{ background: copied ? "var(--color-neutral-800)" : "var(--neon)", color: copied ? "var(--color-neutral-400)" : "#0a0a0a" }}
-            >
-              {copied ? <Check size={18} weight="bold" /> : <Copy size={18} weight="bold" />}
-              {copied ? "Copied to my splits" : copying ? "Copying…" : "Copy to my splits"}
-            </button>
+            {premiumBlocked ? (
+              <div className="w-full h-[52px] rounded-full text-[15px] font-semibold flex items-center justify-center gap-2" style={{ background: "var(--color-neutral-800)", color: "var(--color-neutral-400)" }}>
+                Premium member's split — can't be copied
+              </div>
+            ) : (
+              <button
+                onClick={handleCopy}
+                disabled={copying || copied}
+                className="w-full h-[52px] rounded-full text-[15px] font-semibold flex items-center justify-center gap-2"
+                style={{ background: copied ? "var(--color-neutral-800)" : "var(--neon)", color: copied ? "var(--color-neutral-400)" : "#0a0a0a" }}
+              >
+                {copied ? <Check size={18} weight="bold" /> : <Copy size={18} weight="bold" />}
+                {copied ? "Copied to my splits" : copying ? "Copying…" : "Copy to my splits"}
+              </button>
+            )}
           </div>
 
           <div className="h-px" style={{ background: "var(--color-neutral-800)" }} />

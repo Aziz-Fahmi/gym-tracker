@@ -22,6 +22,7 @@ const publicFields = {
   cardBackground: true,
   cardColor: true,
   prTableExerciseIds: true,
+  isPremium: true,
 } as const;
 
 function toPublicDto(user: {

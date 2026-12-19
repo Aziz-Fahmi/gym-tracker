@@ -613,11 +613,17 @@ programsRouter.post(
     const { targetUserId, name: nameOverride } = req.body as { targetUserId?: string; name?: string };
     if (targetUserId && !user.isAdmin) return res.status(403).json({ error: "Admin only" });
 
-    const source = await prisma.program.findFirst({ where: { id: req.params.id, deletedAt: null } });
+    const source = await prisma.program.findFirst({
+      where: { id: req.params.id, deletedAt: null },
+      include: { user: { select: { isPremium: true } } },
+    });
     if (!source) return res.status(404).json({ error: "Program not found" });
     if (!targetUserId) {
       const visible = source.userId === user.id || (await canView(user.id, source.userId));
       if (!visible) return res.status(404).json({ error: "Program not found" });
+      if (source.user.isPremium && source.userId !== user.id) {
+        return res.status(403).json({ error: "This split belongs to a premium member and can't be copied" });
+      }
     }
 
     const ownerId = targetUserId ?? user.id;

@@ -1175,6 +1175,7 @@ export interface PublicUserDto {
   cardExerciseIds: string[] | null;
   cardBackground: string | null;
   cardColor: string | null;
+  isPremium: boolean;
 }
 
 export interface PublicProfile {

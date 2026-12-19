@@ -210,7 +210,9 @@ export default function PublicProfile() {
           <div className="text-[13px] font-semibold px-1" style={{ color: "var(--color-neutral-400)" }}>
             Splits
           </div>
-          {(showAllRoutines ? programs : programs.slice(0, COLLAPSED_ROUTINE_COUNT)).map((p) => (
+          {(() => {
+            const authorIsPremium = data.profile.isPremium;
+            return (showAllRoutines ? programs : programs.slice(0, COLLAPSED_ROUTINE_COUNT)).map((p) => (
             <div key={p.id} className="flex items-center gap-3 rounded-2xl px-4 py-3" style={{ background: "var(--color-surface)" }}>
               <button
                 onClick={() => {
@@ -229,24 +231,35 @@ export default function PublicProfile() {
                 </div>
                 <MagnifyingGlass size={15} className="shrink-0" color="var(--color-neutral-500)" />
               </button>
-              <button
-                onClick={() => handleCopyProgram(p)}
-                disabled={copyingId === p.id}
-                className="shrink-0 h-9 px-3.5 rounded-full text-[13px] flex items-center gap-1.5"
-                style={{ background: "var(--color-neutral-900)" }}
-              >
-                {copiedId === p.id ? (
-                  <>
-                    <Check size={14} weight="bold" color="var(--neon)" /> Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy size={14} /> Copy
-                  </>
-                )}
-              </button>
+              {authorIsPremium ? (
+                <div
+                  className="shrink-0 h-9 px-3.5 rounded-full text-[13px] flex items-center gap-1.5"
+                  style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-500)" }}
+                  title="Premium member's split — can't be copied"
+                >
+                  <Lock size={14} /> Premium
+                </div>
+              ) : (
+                <button
+                  onClick={() => handleCopyProgram(p)}
+                  disabled={copyingId === p.id}
+                  className="shrink-0 h-9 px-3.5 rounded-full text-[13px] flex items-center gap-1.5"
+                  style={{ background: "var(--color-neutral-900)" }}
+                >
+                  {copiedId === p.id ? (
+                    <>
+                      <Check size={14} weight="bold" color="var(--neon)" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={14} /> Copy
+                    </>
+                  )}
+                </button>
+              )}
             </div>
-          ))}
+            ));
+          })()}
           {!showAllRoutines && programs.length > COLLAPSED_ROUTINE_COUNT && (
             <button onClick={() => setShowAllRoutines(true)} className="h-10 rounded-full text-[13px] font-semibold" style={{ background: "var(--color-surface)", color: "var(--color-accent)" }}>
               Show more

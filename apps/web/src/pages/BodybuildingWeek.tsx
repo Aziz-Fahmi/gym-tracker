@@ -247,6 +247,18 @@ export default function BodybuildingWeekPage() {
               {starting ? "Starting…" : `Start ${activeDay.label || `Day ${activeDay.dayNumber}`} workout`}
             </button>
           )}
+          {isReadOnly && activeDay && isFutureWeek && (
+            <div className="w-full h-11 rounded-full flex items-center justify-center gap-2 text-sm font-semibold" style={{ background: "var(--color-neutral-900)", color: "var(--color-neutral-500)" }}>
+              <Lock size={15} weight="bold" />
+              Locked for {forUserName} — finishes Week {realCurrentWeek} first
+            </div>
+          )}
+          {isReadOnly && activeDay && !isFutureWeek && (
+            <div className="w-full h-11 rounded-full flex items-center justify-center gap-2 text-sm font-semibold" style={{ background: "color-mix(in oklab, var(--neon) 15%, transparent)", color: "var(--neon)" }}>
+              <CheckCircle size={15} weight="bold" />
+              Open — ready for {forUserName} to start
+            </div>
+          )}
         </>
       )}
     </div>

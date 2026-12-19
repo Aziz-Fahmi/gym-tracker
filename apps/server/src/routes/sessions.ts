@@ -68,9 +68,9 @@ async function notifyAdminsOfBodybuildingWeekCompletion(
   if (!session.programId || !session.programDayId) return;
   const program = await prisma.program.findUnique({
     where: { id: session.programId },
-    select: { id: true, blockWeeks: true, weeks: { select: { days: { select: { id: true } } } } },
+    select: { id: true, weeks: { orderBy: { weekNumber: "asc" }, select: { days: { select: { id: true } } } } },
   });
-  if (!program || program.blockWeeks == null) return;
+  if (!program) return;
   const dayIds = program.weeks[0]?.days.map((d) => d.id) ?? [];
   if (dayIds.length === 0 || !dayIds.includes(session.programDayId)) return;
 
