@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Barbell, CaretDown, CaretUp, CheckCircle, CopySimple, Info, PencilSimple, Star, Trash } from "@phosphor-icons/react";
 import { getActivityIcon } from "../lib/activityIcons";
 import { formatHoursMinutes } from "./ActivityDurationPicker";
-import { createSession, deleteProgram, duplicateProgram, favoriteProgram, getProgram, getPrograms, listSessions, ProgramDetail, unfavoriteProgram } from "../api";
+import { createSession, deleteProgram, duplicateProgram, favoriteProgram, getProgram, getPrograms, getUser, listSessions, ProgramDetail, unfavoriteProgram } from "../api";
 import { useConfirm } from "./ConfirmDialog";
 import { Collapse } from "./Collapse";
 import { DropdownMenu } from "./DropdownMenu";
@@ -37,7 +37,17 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
   // least reads as "in progress" instead of looking identical whether it's
   // untouched or fully done every time it's opened.
   const [doneDayIds, setDoneDayIds] = useState<Set<string>>(new Set());
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
+  // The account's active coached Bodybuilding split (if any) — auto-opened
+  // below with its next not-done day already selected, same treatment
+  // StartWorkout's dedicated Powerlifting Split card gives its own block.
+  // Without this, a coached split assigned here (it's just a Program like
+  // any other) sat collapsed and required manually picking a day every time,
+  // unlike the Power Split card right above it on the same screen.
+  const [autoOpenProgramId, setAutoOpenProgramId] = useState<string | null>(null);
+  const autoOpenedRef = useRef(false);
+  const autoSelectedDayRef = useRef(false);
   // Which week's days are shown — a block can span 8-16 weeks, so dumping
   // every week's day grid inline (the old behavior) made the card scroll
   // forever before you ever reached a "Start workout" button. One week at a
@@ -80,7 +90,22 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
 
   useEffect(() => {
     refresh();
+    getUser()
+      .then((u) => setAutoOpenProgramId(u.bodybuildingProgramId ?? null))
+      .catch(() => {});
   }, []);
+
+  // Auto-opens the active coached split once the program list has loaded and
+  // actually contains it — including un-collapsing the list if it isn't
+  // among the first few shown.
+  useEffect(() => {
+    if (autoOpenedRef.current || !autoOpenProgramId || programs.length === 0) return;
+    const index = programs.findIndex((p) => p.id === autoOpenProgramId);
+    if (index === -1) return;
+    autoOpenedRef.current = true;
+    if (index >= COLLAPSED_COUNT) setShowAll(true);
+    setSelectedProgramId(autoOpenProgramId);
+  }, [autoOpenProgramId, programs]);
 
   // Scrolls the just-generated routine into view so the glow (below) is
   // actually visible without the user having to go hunting for it in a long
@@ -116,6 +141,7 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
     setSelectedDayId(null);
     setSelectedWeekNumber(null);
     setDoneDayIds(new Set());
+    setSessionsLoaded(false);
     if (!selectedProgramId) {
       setProgramDetail(null);
       return;
@@ -125,9 +151,22 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
       .then((sessions) => {
         const done = new Set(sessions.filter((s) => s.status === "completed" && s.programDayId).map((s) => s.programDayId as string));
         setDoneDayIds(done);
+        setSessionsLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => setSessionsLoaded(true));
   }, [selectedProgramId]);
+
+  // Pre-selects the first not-yet-done day of the auto-opened split, once
+  // both its detail and its completed-day set have actually loaded — mirrors
+  // StartWorkout's autoSelectedSplitRef for the Powerlifting Split card.
+  useEffect(() => {
+    if (autoSelectedDayRef.current || !autoOpenProgramId) return;
+    if (programDetail?.id !== autoOpenProgramId || !sessionsLoaded) return;
+    autoSelectedDayRef.current = true;
+    const week = programDetail.weeks[0];
+    const nextDay = week ? week.days.find((d) => !doneDayIds.has(d.id)) ?? week.days[0] ?? null : null;
+    if (nextDay) setSelectedDayId(nextDay.id);
+  }, [autoOpenProgramId, programDetail, sessionsLoaded, doneDayIds]);
 
   async function handleDuplicateProgram(programId: string) {
     try {
