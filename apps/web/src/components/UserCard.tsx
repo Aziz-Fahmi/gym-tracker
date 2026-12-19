@@ -193,18 +193,18 @@ export const UserCard = memo(function UserCard({
           </span>
           {fullRank ? (
             <span
-              className="flex items-center gap-1.5 mt-0.5 h-7 pl-1 pr-1.5 rounded-full w-full max-w-[220px]"
+              className="flex items-center gap-2 mt-1 h-10 pl-1.5 pr-2 rounded-full w-full max-w-[260px]"
               style={{ background: "color-mix(in oklab, var(--color-bg) 55%, transparent)" }}
             >
-              <BadgeCrest gradientFrom={fullRank.badge.gradientFrom} gradientTo={fullRank.badge.gradientTo} icon={fullRank.badge.icon} size={18} />
-              <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                <span className="flex items-center justify-between text-[10px] leading-none">
+              <BadgeCrest gradientFrom={fullRank.badge.gradientFrom} gradientTo={fullRank.badge.gradientTo} icon={fullRank.badge.icon} size={26} />
+              <span className="flex-1 min-w-0 flex flex-col gap-1">
+                <span className="flex items-center justify-between text-[12px] leading-none">
                   <span className="font-semibold" style={{ color: fullRank.badge.color }}>
                     Lvl {fullRank.level} · {fullRank.badge.name}
                   </span>
                   <span style={{ color: "var(--color-neutral-500)" }}>{xpPct}%</span>
                 </span>
-                <span className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--color-neutral-900)" }}>
+                <span className="h-2 rounded-full overflow-hidden" style={{ background: "var(--color-neutral-900)" }}>
                   <span className="block h-full rounded-full" style={{ width: `${xpPct}%`, background: "var(--neon)" }} />
                 </span>
               </span>
@@ -213,21 +213,21 @@ export const UserCard = memo(function UserCard({
                   e.stopPropagation();
                   setShowLadder(true);
                 }}
-                className="shrink-0 w-5 h-5 rounded-full flex items-center justify-center"
+                className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
                 style={{ color: "var(--color-neutral-500)" }}
                 aria-label="Level ladder"
               >
-                <Info size={12} />
+                <Info size={15} />
               </button>
             </span>
           ) : (
             rank && (
               <span
-                className="flex items-center gap-1 mt-0.5 h-6 pl-1 pr-2.5 rounded-full"
+                className="flex items-center gap-1.5 mt-1 h-8 pl-1.5 pr-3 rounded-full"
                 style={{ background: "color-mix(in oklab, var(--color-bg) 55%, transparent)" }}
               >
-                <BadgeCrest gradientFrom={rank.badge.gradientFrom} gradientTo={rank.badge.gradientTo} icon={rank.badge.icon} size={18} />
-                <span className="text-[11px] font-semibold" style={{ color: rank.badge.color }}>
+                <BadgeCrest gradientFrom={rank.badge.gradientFrom} gradientTo={rank.badge.gradientTo} icon={rank.badge.icon} size={22} />
+                <span className="text-[13px] font-semibold" style={{ color: rank.badge.color }}>
                   Lvl {rank.level} · {rank.badge.name}
                 </span>
               </span>

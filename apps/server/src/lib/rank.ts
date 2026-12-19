@@ -18,13 +18,67 @@ export async function awardXp(userId: string, amount: number) {
   await prisma.user.update({ where: { id: userId }, data: { xp: { increment: amount } } });
 }
 
+// Same Monday-first "consecutive weeks with a completed workout/activity,
+// current week doesn't break it just for being in progress" definition
+// Profile.tsx's computeWeekStreak shows on the user card — kept in sync by
+// hand since one lives in dates-already-fetched client state and the other
+// needs a fresh DB read at award time.
+function startOfWeek(d: Date): Date {
+  const offset = (d.getDay() + 6) % 7;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset);
+}
+
+export async function getWeekStreak(userId: string): Promise<number> {
+  const [sessions, activities] = await Promise.all([
+    prisma.workoutSession.findMany({ where: { userId, status: "completed" }, select: { date: true } }),
+    prisma.activityLog.findMany({ where: { userId, status: "completed" }, select: { date: true } }),
+  ]);
+  const weekStarts = new Set([...sessions, ...activities].map((i) => startOfWeek(new Date(i.date)).getTime()));
+  if (weekStarts.size === 0) return 0;
+  let cursor = startOfWeek(new Date());
+  if (!weekStarts.has(cursor.getTime())) cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 7);
+  let streak = 0;
+  while (weekStarts.has(cursor.getTime())) {
+    streak++;
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 7);
+  }
+  return streak;
+}
+
+// Reward showing up every week, not just showing up a lot — a grinder doing
+// 5 sessions in one week and nothing for the next three still nets less than
+// someone training consistently, once the streak crosses a couple weeks.
+const STREAK_XP_MULTIPLIER_TIERS: Array<{ minWeeks: number; multiplier: number }> = [
+  { minWeeks: 12, multiplier: 2 },
+  { minWeeks: 8, multiplier: 1.75 },
+  { minWeeks: 4, multiplier: 1.5 },
+  { minWeeks: 2, multiplier: 1.25 },
+];
+
+export function xpMultiplierForStreak(weekStreak: number): number {
+  for (const tier of STREAK_XP_MULTIPLIER_TIERS) {
+    if (weekStreak >= tier.minWeeks) return tier.multiplier;
+  }
+  return 1;
+}
+
+export interface StreakBonus {
+  weekStreak: number;
+  multiplier: number;
+}
+
+export async function getStreakBonus(userId: string): Promise<StreakBonus> {
+  const weekStreak = await getWeekStreak(userId);
+  return { weekStreak, multiplier: xpMultiplierForStreak(weekStreak) };
+}
+
 // One line item in the "how you earned it" breakdown shown on the
 // finish-workout/finish-activity XP animation — `kind` picks the icon/color
 // on the client, `label` and `amount` are rendered as-is.
 export interface XpGainBreakdownItem {
   label: string;
   amount: number;
-  kind: "workout" | "activity" | "pr";
+  kind: "workout" | "activity" | "pr" | "streak";
 }
 
 export interface XpGainResult {
@@ -42,13 +96,21 @@ export interface XpGainResult {
   xpIntoLevel: number;
   xpForNextLevel: number;
   badge: LevelBadge;
+  // Surfaced so the finish screen can caption "🔥 4-week streak · 1.5x XP" —
+  // the breakdown amounts above are already multiplied, this is just for
+  // the caller to explain *why* they're bigger than the base rates.
+  weekStreak: number;
+  xpMultiplier: number;
 }
 
 // Builds the finish-screen XP payload from a reconstructed "XP at the start
 // of this session" and the user's current (post-award) XP — see call sites
 // in sessions.ts/activityLogs.ts for how that start value is derived without
-// a dedicated DB column.
-export function buildXpGainResult(xpAtStart: number, xpAfterAll: number, breakdown: XpGainBreakdownItem[]): XpGainResult {
+// a dedicated DB column. `breakdown` amounts must already have the streak
+// multiplier applied (each call site does this at its own award point) —
+// this function only reconstructs levels/badges from the totals, it doesn't
+// apply the multiplier itself.
+export function buildXpGainResult(xpAtStart: number, xpAfterAll: number, breakdown: XpGainBreakdownItem[], streak: StreakBonus): XpGainResult {
   const totalGained = breakdown.reduce((sum, b) => sum + b.amount, 0);
   const before = levelForXp(Math.max(0, xpAtStart));
   const after = levelForXp(xpAfterAll);
@@ -63,6 +125,8 @@ export function buildXpGainResult(xpAtStart: number, xpAfterAll: number, breakdo
     xpIntoLevel: after.xpIntoLevel,
     xpForNextLevel: after.xpForNextLevel,
     badge,
+    weekStreak: streak.weekStreak,
+    xpMultiplier: streak.multiplier,
   };
 }
 

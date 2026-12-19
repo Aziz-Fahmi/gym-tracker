@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Barbell, Fire, Trophy } from "@phosphor-icons/react";
+import { Barbell, Fire, Flame, Trophy } from "@phosphor-icons/react";
 import { XpGainResult } from "../api";
 import { CelebrationOverlay } from "./PRCelebration";
 import { BadgeCrest } from "./BadgeCrest";
 
-const KIND_ICON = { workout: Barbell, activity: Fire, pr: Trophy } as const;
-const KIND_COLOR = { workout: "var(--neon)", activity: "#67e8f9", pr: "#fde047" } as const;
+const KIND_ICON = { workout: Barbell, activity: Fire, pr: Trophy, streak: Flame } as const;
+const KIND_COLOR = { workout: "var(--neon)", activity: "#67e8f9", pr: "#fde047", streak: "#fb923c" } as const;
 
 // Short, varied lines so the same card doesn't read identically every single
 // workout — picked once per mount, not re-rolled on re-render.
@@ -28,7 +28,7 @@ function useMotivationalLine(pool: string[]) {
 // source gets its own line) but capped at a glance: a handful of rows, one
 // bar, one caption, never a wall of numbers.
 export function XpGainCard({ xpGain }: { xpGain: XpGainResult }) {
-  const { breakdown, totalGained, levelAfter, leveledUp, xpIntoLevel, xpForNextLevel, badge } = xpGain;
+  const { breakdown, totalGained, levelAfter, leveledUp, xpIntoLevel, xpForNextLevel, badge, weekStreak, xpMultiplier } = xpGain;
   const line = useMotivationalLine(leveledUp ? LEVEL_UP_LINES : KEEP_GOING_LINES);
 
   // Bar animates from where it was before this session's gain to where it
@@ -52,6 +52,16 @@ export function XpGainCard({ xpGain }: { xpGain: XpGainResult }) {
           +{totalGained} XP
         </span>
       </div>
+
+      {xpMultiplier > 1 && (
+        <span
+          className="flex items-center gap-1.5 self-start text-[11px] font-semibold px-2 py-1 rounded-full"
+          style={{ background: "color-mix(in oklab, #fb923c 16%, transparent)", color: "#fb923c" }}
+        >
+          <Flame size={12} weight="fill" />
+          {weekStreak}-week streak · {xpMultiplier}x XP
+        </span>
+      )}
 
       <div className="flex flex-col gap-1.5">
         {breakdown.map((item, i) => {

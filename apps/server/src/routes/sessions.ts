@@ -5,7 +5,7 @@ import { Owned } from "../lib/ownership";
 import { canView } from "../lib/visibility";
 import { persistDataUrl } from "../lib/mediaStorage";
 import { batchSocialCounts } from "../lib/social";
-import { awardXp, buildXpGainResult, XP, XpGainBreakdownItem, XpGainResult } from "../lib/rank";
+import { awardXp, buildXpGainResult, getStreakBonus, XP, XpGainBreakdownItem, XpGainResult } from "../lib/rank";
 
 // Power Split day sessions are only ever linked back to their block/week/day
 // by this exact name (startPowerSplitDayWorkout, apps/web/src/lib/
@@ -475,38 +475,41 @@ sessionsRouter.patch(
     if (status === "completed" && owned.status !== "completed") {
       const beforeUser = await prisma.user.findUnique({ where: { id: user.id }, select: { xp: true } });
       const xpBeforeFinishBonus = beforeUser!.xp;
-      await awardXp(user.id, XP.finishWorkout);
+      const streak = await getStreakBonus(user.id);
+      const finishWorkoutXp = Math.round(XP.finishWorkout * streak.multiplier);
+      await awardXp(user.id, finishWorkoutXp);
 
       // PR badges and activity completions earned earlier in *this same*
-      // session were already awarded XP at their own call sites (per-set,
-      // per-activity-finish) — they're already baked into xpBeforeFinishBonus.
-      // Subtracting them back out reconstructs "XP at session start" for the
-      // level-bar animation, without a dedicated snapshot column.
+      // session were already awarded XP (with the same streak multiplier, at
+      // their own call sites — per-set, per-activity-finish) — they're
+      // already baked into xpBeforeFinishBonus. Subtracting them back out
+      // reconstructs "XP at session start" for the level-bar animation,
+      // without a dedicated snapshot column.
       const prBadgeCount = session.entries
         .flatMap((e) => e.sets)
         .reduce((sum, s) => sum + (s.prBadges ? (JSON.parse(s.prBadges) as number[]).length : 0), 0);
       const activityCount = session.activityLogs.filter((l) => l.status === "completed").length;
 
-      const breakdown: XpGainBreakdownItem[] = [{ label: "Workout finished", amount: XP.finishWorkout, kind: "workout" }];
+      const breakdown: XpGainBreakdownItem[] = [{ label: "Workout finished", amount: finishWorkoutXp, kind: "workout" }];
       if (prBadgeCount > 0) {
         breakdown.push({
           label: `${prBadgeCount} new PR${prBadgeCount > 1 ? "s" : ""}`,
-          amount: prBadgeCount * XP.prBadge,
+          amount: Math.round(prBadgeCount * XP.prBadge * streak.multiplier),
           kind: "pr",
         });
       }
       if (activityCount > 0) {
         breakdown.push({
           label: `${activityCount} activit${activityCount > 1 ? "ies" : "y"} logged`,
-          amount: activityCount * XP.finishActivity,
+          amount: Math.round(activityCount * XP.finishActivity * streak.multiplier),
           kind: "activity",
         });
       }
 
-      const xpAfterAll = xpBeforeFinishBonus + XP.finishWorkout;
+      const xpAfterAll = xpBeforeFinishBonus + finishWorkoutXp;
       const totalGained = breakdown.reduce((sum, b) => sum + b.amount, 0);
       const xpAtStart = xpAfterAll - totalGained;
-      xpGain = buildXpGainResult(xpAtStart, xpAfterAll, breakdown);
+      xpGain = buildXpGainResult(xpAtStart, xpAfterAll, breakdown, streak);
 
       await notifyAdminsOfWeekCompletion(user.id, session);
       await notifyAdminsOfBodybuildingWeekCompletion(user.id, session);
@@ -821,7 +824,10 @@ sessionsRouter.patch(
     if (isDone === true && !existing.isDone && !finalIsWarmup && finalWeight > 0 && finalReps > 0) {
       const badges = await computePrBadges(existing.entry.exerciseId, existing.entry.sessionId, finalWeight, finalReps);
       prBadges = badges.length ? JSON.stringify(badges) : null;
-      if (badges.length) await awardXp(user.id, XP.prBadge * badges.length);
+      if (badges.length) {
+        const streak = await getStreakBonus(user.id);
+        await awardXp(user.id, Math.round(XP.prBadge * badges.length * streak.multiplier));
+      }
     }
 
     const set = await prisma.setLog.update({

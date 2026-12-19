@@ -5,7 +5,7 @@ import { Owned } from "../lib/ownership";
 import { canView } from "../lib/visibility";
 import { persistDataUrl } from "../lib/mediaStorage";
 import { batchSocialCounts } from "../lib/social";
-import { awardXp, buildXpGainResult, XP, XpGainResult } from "../lib/rank";
+import { awardXp, buildXpGainResult, getStreakBonus, XP, XpGainResult } from "../lib/rank";
 
 export const activityLogsRouter = Router();
 
@@ -192,10 +192,15 @@ activityLogsRouter.patch(
     if (status === "completed" && owned.status !== "completed") {
       const beforeUser = await prisma.user.findUnique({ where: { id: user.id }, select: { xp: true } });
       const xpBeforeFinishBonus = beforeUser!.xp;
-      await awardXp(user.id, XP.finishActivity);
-      xpGain = buildXpGainResult(xpBeforeFinishBonus, xpBeforeFinishBonus + XP.finishActivity, [
-        { label: "Activity finished", amount: XP.finishActivity, kind: "activity" },
-      ]);
+      const streak = await getStreakBonus(user.id);
+      const finishActivityXp = Math.round(XP.finishActivity * streak.multiplier);
+      await awardXp(user.id, finishActivityXp);
+      xpGain = buildXpGainResult(
+        xpBeforeFinishBonus,
+        xpBeforeFinishBonus + finishActivityXp,
+        [{ label: "Activity finished", amount: finishActivityXp, kind: "activity" }],
+        streak
+      );
     }
 
     res.json({ ...toDto(log), xpGain });

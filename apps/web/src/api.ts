@@ -213,7 +213,7 @@ export interface ActivityMediaItem {
 export interface XpGainBreakdownItem {
   label: string;
   amount: number;
-  kind: "workout" | "activity" | "pr";
+  kind: "workout" | "activity" | "pr" | "streak";
 }
 
 export interface LevelBadge {
@@ -240,6 +240,8 @@ export interface XpGainResult {
   xpIntoLevel: number;
   xpForNextLevel: number;
   badge: LevelBadge;
+  weekStreak: number;
+  xpMultiplier: number;
 }
 
 export interface ActivityLogDto {
