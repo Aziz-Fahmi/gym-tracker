@@ -311,55 +311,56 @@ function FeedCardShell({
       className="rounded-[24px] p-3.5 flex flex-col gap-3 cursor-pointer transition-colors animate-gt-rise"
       style={{ background: "var(--color-surface)" }}
     >
-      <div className="flex flex-col">
-        <div className="flex items-center gap-2.5">
-          <span
-            className="flex items-center gap-2.5 flex-1 min-w-0"
-            onClick={
-              onOpenProfile
-                ? (e) => {
-                    e.stopPropagation();
-                    onOpenProfile();
-                  }
-                : undefined
-            }
-            style={onOpenProfile ? { cursor: "pointer" } : undefined}
-          >
-            {pictureUrl ? (
-              <img src={pictureUrl} alt="" className="w-11 h-11 rounded-full object-cover shrink-0" />
-            ) : (
-              <span
-                className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-base shrink-0"
-                style={{ background: "var(--neon)", color: "#0a0a0a" }}
-              >
-                {initial}
-              </span>
-            )}
-            <span className="flex-1 min-w-0 text-[13px] font-medium" style={{ color: "var(--color-neutral-300)" }}>
+      <div className="flex items-center gap-2.5">
+        <span
+          className="flex items-center gap-2.5 flex-1 min-w-0"
+          onClick={
+            onOpenProfile
+              ? (e) => {
+                  e.stopPropagation();
+                  onOpenProfile();
+                }
+              : undefined
+          }
+          style={onOpenProfile ? { cursor: "pointer" } : undefined}
+        >
+          {pictureUrl ? (
+            <img src={pictureUrl} alt="" className="w-11 h-11 rounded-full object-cover shrink-0" />
+          ) : (
+            <span
+              className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-base shrink-0"
+              style={{ background: "var(--neon)", color: "#0a0a0a" }}
+            >
+              {initial}
+            </span>
+          )}
+          {/* Name and date share this column so the date is always flush
+              under the name regardless of avatar size — a separate row below
+              with a hardcoded left-padding guessed at "avatar width + gap"
+              and drifted out of sync with the actual rendered avatar size. */}
+          <span className="flex-1 min-w-0 flex flex-col">
+            <span className="text-[13px] font-medium truncate" style={{ color: "var(--color-neutral-300)" }}>
               {who}
             </span>
+            <span className="text-xs leading-none" style={{ color: "var(--color-neutral-500)" }}>
+              {when}
+            </span>
           </span>
-          {onCopy && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onCopy();
-              }}
-              aria-label="Save as my split"
-              title="Save as my split"
-              className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
-              style={{ background: "var(--color-neutral-900)" }}
-            >
-              {copied ? <Check size={13} weight="bold" color="var(--neon)" /> : <Bookmark size={13} />}
-            </button>
-          )}
-        </div>
-        {/* Date now lives under the avatar/name row (Instagram-caption style)
-            instead of crowding the same line — left-indented to roughly align
-            under the name, not the avatar. */}
-        <span className="text-xs leading-none pl-[54px] -mt-1" style={{ color: "var(--color-neutral-500)" }}>
-          {when}
         </span>
+        {onCopy && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onCopy();
+            }}
+            aria-label="Save as my split"
+            title="Save as my split"
+            className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
+            style={{ background: "var(--color-neutral-900)" }}
+          >
+            {copied ? <Check size={13} weight="bold" color="var(--neon)" /> : <Bookmark size={13} />}
+          </button>
+        )}
       </div>
       <div className="flex items-center gap-3">
         {titleIcon && (
