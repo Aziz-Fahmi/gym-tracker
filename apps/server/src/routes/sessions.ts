@@ -61,7 +61,7 @@ async function notifyAdminsOfWeekCompletion(userId: string, session: { id: strin
 // completion-driven (see apps/web/src/lib/bodybuildingWeeks.ts's
 // assignBodybuildingWeeks, which this mirrors) — a week only closes once
 // every one of its days has been completed, never on a calendar cutoff.
-async function notifyAdminsOfBodybuildingWeekCompletion(
+export async function notifyAdminsOfBodybuildingWeekCompletion(
   userId: string,
   session: { id: string; programId: string | null; programDayId: string | null }
 ) {

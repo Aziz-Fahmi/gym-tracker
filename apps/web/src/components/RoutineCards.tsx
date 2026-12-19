@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Barbell, CaretDown, CaretUp, CopySimple, Info, PencilSimple, Star, Trash } from "@phosphor-icons/react";
+import { Barbell, CaretDown, CaretUp, CheckCircle, CopySimple, Info, PencilSimple, Star, Trash } from "@phosphor-icons/react";
 import { getActivityIcon } from "../lib/activityIcons";
 import { formatHoursMinutes } from "./ActivityDurationPicker";
-import { createSession, deleteProgram, duplicateProgram, favoriteProgram, getProgram, getPrograms, ProgramDetail, unfavoriteProgram } from "../api";
+import { createSession, deleteProgram, duplicateProgram, favoriteProgram, getProgram, getPrograms, listSessions, ProgramDetail, unfavoriteProgram } from "../api";
 import { useConfirm } from "./ConfirmDialog";
 import { Collapse } from "./Collapse";
 import { DropdownMenu } from "./DropdownMenu";
@@ -31,6 +31,12 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
   const [programs, setPrograms] = useState<Awaited<ReturnType<typeof getPrograms>>>([]);
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
   const [programDetail, setProgramDetail] = useState<ProgramDetail | null>(null);
+  // Days with at least one completed session for this program — the only
+  // completion signal this card shows, so a coached split assigned here (e.g.
+  // a Bodybuilding program, which is just a Program row like any other) at
+  // least reads as "in progress" instead of looking identical whether it's
+  // untouched or fully done every time it's opened.
+  const [doneDayIds, setDoneDayIds] = useState<Set<string>>(new Set());
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
   // Which week's days are shown — a block can span 8-16 weeks, so dumping
   // every week's day grid inline (the old behavior) made the card scroll
@@ -109,11 +115,18 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
   useEffect(() => {
     setSelectedDayId(null);
     setSelectedWeekNumber(null);
+    setDoneDayIds(new Set());
     if (!selectedProgramId) {
       setProgramDetail(null);
       return;
     }
     getProgram(selectedProgramId).then(setProgramDetail).catch((e) => setError(e.message));
+    listSessions({ programId: selectedProgramId })
+      .then((sessions) => {
+        const done = new Set(sessions.filter((s) => s.status === "completed" && s.programDayId).map((s) => s.programDayId as string));
+        setDoneDayIds(done);
+      })
+      .catch(() => {});
   }, [selectedProgramId]);
 
   async function handleDuplicateProgram(programId: string) {
@@ -279,6 +292,7 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                     <div className="grid grid-cols-2 gap-1.5">
                       {activeWeek.days.map((day) => {
                         const on = selectedDayId === day.id;
+                        const done = doneDayIds.has(day.id);
                         return (
                           <button
                             key={day.id}
@@ -288,9 +302,13 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
                           >
                             <span
                               className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center"
-                              style={{ background: on ? "rgba(10,10,10,.14)" : "var(--color-neutral-800)" }}
+                              style={{ background: on ? "rgba(10,10,10,.14)" : done ? "color-mix(in oklab, var(--neon) 20%, transparent)" : "var(--color-neutral-800)" }}
                             >
-                              <Barbell size={15} weight="bold" color={on ? "#0a0a0a" : "var(--color-accent)"} />
+                              {done ? (
+                                <CheckCircle size={15} weight="fill" color={on ? "#0a0a0a" : "var(--neon)"} />
+                              ) : (
+                                <Barbell size={15} weight="bold" color={on ? "#0a0a0a" : "var(--color-accent)"} />
+                              )}
                             </span>
                             <span className="text-sm font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
                               {day.label ?? `${t("workout.day")} ${day.dayNumber}`}

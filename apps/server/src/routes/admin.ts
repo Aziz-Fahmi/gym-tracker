@@ -5,7 +5,7 @@ import { createSessionToken, hashPassword, IMPERSONATOR_COOKIE_NAME, readCookie,
 import { computeDuplicateClusters } from "../lib/exerciseDedupe";
 import { parseMaxes, PowerSplitBlockRow } from "../lib/powerSplit";
 import { computeExerciseHistory, computeRepMaxes } from "./progress";
-import { listUserSessions, POWER_SPLIT_DAY_NAME } from "./sessions";
+import { listUserSessions, notifyAdminsOfBodybuildingWeekCompletion, POWER_SPLIT_DAY_NAME } from "./sessions";
 
 export const adminRouter = Router();
 
@@ -305,6 +305,33 @@ adminRouter.post(
     }
 
     res.json({ id: updated.id, bodybuildingProgram: updated.bodybuildingProgram });
+  })
+);
+
+// POST /api/admin/users/:id/resend-bodybuilding-notification — re-evaluates
+// this client's most recent completed session against their active
+// Bodybuilding program and (re-)notifies every admin if it closed a week.
+// Exists because notifyAdminsOfBodybuildingWeekCompletion used to silently
+// skip flat/indefinite programs (fixed), so a week that closed before that
+// fix shipped never notified anyone and can't retroactively fire on its own
+// — this replays the same check manually against the session that actually
+// closed it.
+adminRouter.post(
+  "/users/:id/resend-bodybuilding-notification",
+  asyncHandler(async (req, res) => {
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) return res.status(404).json({ error: "User not found" });
+    if (!target.bodybuildingProgramId) return res.status(400).json({ error: "This client has no active Bodybuilding program" });
+
+    const lastSession = await prisma.workoutSession.findFirst({
+      where: { userId: target.id, programId: target.bodybuildingProgramId, status: "completed", programDayId: { not: null } },
+      orderBy: { date: "desc" },
+      select: { id: true, programId: true, programDayId: true },
+    });
+    if (!lastSession) return res.status(400).json({ error: "No completed session found for this program" });
+
+    await notifyAdminsOfBodybuildingWeekCompletion(target.id, lastSession);
+    res.json({ ok: true });
   })
 );
 
