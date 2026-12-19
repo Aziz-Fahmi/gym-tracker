@@ -158,12 +158,22 @@ export function RoutineCards({ highlightId = null }: { highlightId?: string | nu
     Promise.all([getProgram(selectedProgramId), listSessions({ programId: selectedProgramId })])
       .then(([program, sessions]) => {
         setProgramDetail(program);
-        const done = new Set(sessions.filter((s) => s.status === "completed" && s.programDayId).map((s) => s.programDayId as string));
-        setDoneDayIds(done);
         if (program.weeks.length === 1) {
+          // Single-week-template (cycling) program — the same day ids get
+          // reused every week, so "ever completed" would stay checked off
+          // forever even after a week closes and a fresh one starts. Scope
+          // "done" to just the CURRENT week's bucket, same as
+          // BodybuildingWeek/Hub, so finishing a week actually unmarks the
+          // days again instead of looking permanently done.
           const dayIds = program.weeks[0].days.map((d) => d.id);
           const assignment = assignBodybuildingWeeks(sessions, program.id, dayIds);
+          setDoneDayIds(new Set(assignment[assignment.length - 1].sessionByDay.keys()));
           if (assignment.length > 1) setLastCompletedWeekNumber(assignment.length - 1);
+        } else {
+          // A real multi-week periodized routine has distinct day ids per
+          // week already, so "ever completed this exact day id" is correct.
+          const done = new Set(sessions.filter((s) => s.status === "completed" && s.programDayId).map((s) => s.programDayId as string));
+          setDoneDayIds(done);
         }
         setSessionsLoaded(true);
       })
